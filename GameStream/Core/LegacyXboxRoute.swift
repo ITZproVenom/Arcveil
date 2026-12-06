@@ -23,6 +23,10 @@ struct LegacyXboxRoute {
         // Allow the site's authentication callback; it is not a player route.
         if path.hasPrefix("/auth/") { return .allow }
         if path.hasPrefix("/login") || path.hasPrefix("/signin") { return .allow }
+        return requestReset()
+    }
+
+    mutating func requestReset() -> Decision {
         if resetAttempted { return .unavailable }
         resetAttempted = true
         awaitingLegacyHome = true

@@ -16,6 +16,9 @@ struct LegacyRouteChecks {
         precondition(route.decide(url("https://play.xbox.com/")) == .unavailable)
         var fresh = LegacyXboxRoute()
         precondition(fresh.decide(url("https://play.xbox.com/")) == .reset)
+        var store = LegacyXboxRoute()
+        precondition(store.requestReset() == .reset)
+        precondition(store.requestReset() == .unavailable)
         print("legacy migration route checks passed")
     }
 }

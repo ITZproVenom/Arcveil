@@ -644,11 +644,26 @@ struct XboxWebView: UIViewRepresentable {
             let href = webView.url?.absoluteString ?? ""
             if role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
                case .connecting = StreamCoordinator.shared.phase,
-               let page = webView.url, legacyRoute.consumeLegacyHome(page),
-               let target = loadedURL, target.host == "www.xbox.com" {
-                log.info("betterxcloud", "legacy home restored; reopening requested game")
-                webView.load(URLRequest(url: target))
-                return
+               let page = webView.url, let target = loadedURL, target.host == "www.xbox.com" {
+                if legacyRoute.consumeLegacyHome(page) {
+                    log.info("betterxcloud", "legacy home restored; reopening requested game")
+                    webView.load(URLRequest(url: target))
+                    return
+                }
+                // Server-side redirects can settle without an action-policy
+                // callback. The legacy launch can also land on its store page.
+                let isStore = page.host == "www.xbox.com" && page.path.contains("/play/games/")
+                let decision = isStore && !legacyRoute.resetAttempted
+                    ? legacyRoute.requestReset() : legacyRoute.decide(page)
+                if decision == .reset {
+                    log.info("betterxcloud", "legacy launch redirected; attempting migration reset")
+                    webView.load(URLRequest(url: LegacyXboxRoute.resetURL))
+                    return
+                }
+                if decision == .unavailable {
+                    StreamCoordinator.shared.streamFailed(message: "The modern Xbox player does not support Better xCloud. Use the standard player or try again.")
+                    return
+                }
             }
             if role == .stream { StreamCoordinator.shared.loadingChanged(false) }
             if href.lowercased().contains("/auth/msa") {
