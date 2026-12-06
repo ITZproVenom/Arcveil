@@ -321,6 +321,11 @@ struct StreamView: View {
                             Button("Try again") { stream.retry() }
                                 .buttonStyle(.glassProminent)
                                 .buttonBorderShape(.capsule)
+                            if stream.usesLegacyBetterXCloud {
+                                Button("Standard player") { stream.retryWithoutBetterXCloud() }
+                                    .buttonStyle(.glass)
+                                    .buttonBorderShape(.capsule)
+                            }
                         }
                     }
                     .padding(.top, 6)
@@ -481,7 +486,7 @@ struct StreamView: View {
                             stream.reconnectWithBetterXCloud()
                         }
                         .buttonStyle(.bordered)
-                        Text("Uses the upstream-compatible Xbox page and reconnects your session. The modern Xbox page is not supported by the pinned script.")
+                        Text("Reconnects to the legacy Xbox page and attempts migration recovery if redirected. The upstream script does not yet support the modern page.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if stream.usesLegacyBetterXCloud {

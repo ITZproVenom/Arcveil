@@ -93,6 +93,18 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 
+// Compile and exercise the same Swift route state machine used by WKWebView.
+try {
+    const binary = path.join(outdir, 'legacy-route-checks');
+    run('swiftc', [path.join(root, 'GameStream', 'Core', 'LegacyXboxRoute.swift'),
+                   path.join(root, 'scripts', 'tests', 'legacy_route.swift'), '-o', binary]);
+    console.log(run(binary, []).trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL legacy route checks');
+    console.log(String(e.stdout || '') + String(e.stderr || ''));
+}
+
 fs.rmSync(outdir, { recursive: true, force: true });
 console.log('\n' + (failed ? failed + ' failed' : 'everything passed'));
 process.exit(failed ? 1 : 0);

@@ -215,13 +215,14 @@ struct XboxWebView: UIViewRepresentable {
     private func loadStream(_ webView: WKWebView, coordinator: Coordinator) {
         let generation = coordinator.reloadToken
         let requestURL = url
-        let needsScript = AppSettings.shared.legacyBetterXCloud && requestURL.host == "www.xbox.com" && BetterXCloud.shared.cachedScript == nil
+        let needsScript = StreamCoordinator.shared.usesLegacyBetterXCloud && requestURL.host == "www.xbox.com" && BetterXCloud.shared.cachedScript == nil
         Task { @MainActor in
             if needsScript { await BetterXCloud.shared.refreshIfNeeded() }
             guard Registry.shared.streamView === webView,
                   webView.navigationDelegate === coordinator,
                   coordinator.reloadToken == generation,
                   coordinator.loadedURL == requestURL else { return }
+            coordinator.legacyRoute = LegacyXboxRoute()
             let controller = webView.configuration.userContentController
             controller.removeAllUserScripts()
             controller.removeScriptMessageHandler(forName: "gamestream")
@@ -342,7 +343,7 @@ struct XboxWebView: UIViewRepresentable {
                                               forMainFrameOnly: true))
         // Upstream Better xCloud runs only on the explicitly selected legacy
         // player. Keep it isolated from the native enhancement path.
-        if settings.legacyBetterXCloud {
+        if StreamCoordinator.shared.usesLegacyBetterXCloud {
             if UserDefaults.standard.bool(forKey: "betterXCloud.purgePending") {
                 UserDefaults.standard.set(false, forKey: "betterXCloud.purgePending")
                 controller.addUserScript(WKUserScript(source: BetterXCloud.purgeJS,
@@ -364,11 +365,11 @@ struct XboxWebView: UIViewRepresentable {
         }
         // The skin has to land after Better xCloud's own stylesheet, so it
         // goes in at document end like the rest of the page dressing.
-        if settings.legacyBetterXCloud {
+        if StreamCoordinator.shared.usesLegacyBetterXCloud {
             controller.addUserScript(WKUserScript(source: WebScripts.arcveilBxBridgeJS,
                 injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
-        if settings.legacyBetterXCloud && settings.matchStreamStyle {
+        if StreamCoordinator.shared.usesLegacyBetterXCloud && settings.matchStreamStyle {
             controller.addUserScript(WKUserScript(
                 source: WebScripts.betterXCloudSkinJS(
                     accentRGB: AppSettings.shared.accent.rgbTriple
@@ -411,6 +412,7 @@ struct XboxWebView: UIViewRepresentable {
         var onCloudCatalogue: (([Game]) -> Void)?
         var loadedURL: URL?
         var reloadToken = 0
+        var legacyRoute = LegacyXboxRoute()
         private weak var webView: WKWebView?
         private var signInPopups: [WKWebView] = []
         private let log = AppLog.shared
@@ -608,6 +610,30 @@ struct XboxWebView: UIViewRepresentable {
         // MARK: Navigation
 
         @MainActor
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
+                  case .connecting = StreamCoordinator.shared.phase,
+                  navigationAction.targetFrame?.isMainFrame == true,
+                  let url = navigationAction.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+            switch legacyRoute.decide(url) {
+            case .allow:
+                decisionHandler(.allow)
+            case .reset:
+                decisionHandler(.cancel)
+                log.info("betterxcloud", "Xbox migrated the legacy launch; trying upstream migration reset once")
+                webView.load(URLRequest(url: LegacyXboxRoute.resetURL))
+            case .unavailable:
+                decisionHandler(.cancel)
+                log.warn("betterxcloud", "legacy site unavailable after migration reset")
+                StreamCoordinator.shared.streamFailed(message: "Xbox still redirected to its modern player. Better xCloud is unavailable on that site. Use the standard player or try again.")
+            }
+        }
+
+        @MainActor
         func webView(_ webView: WKWebView,
                      didStartProvisionalNavigation navigation: WKNavigation!) {
             if role == .stream { StreamCoordinator.shared.loadingChanged(true) }
@@ -616,6 +642,14 @@ struct XboxWebView: UIViewRepresentable {
         @MainActor
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             let href = webView.url?.absoluteString ?? ""
+            if role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
+               case .connecting = StreamCoordinator.shared.phase,
+               let page = webView.url, legacyRoute.consumeLegacyHome(page),
+               let target = loadedURL, target.host == "www.xbox.com" {
+                log.info("betterxcloud", "legacy home restored; reopening requested game")
+                webView.load(URLRequest(url: target))
+                return
+            }
             if role == .stream { StreamCoordinator.shared.loadingChanged(false) }
             if href.lowercased().contains("/auth/msa") {
                 XboxAuth.shared.noteAuthRedirect()
