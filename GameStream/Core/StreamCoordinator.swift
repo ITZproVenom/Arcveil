@@ -313,7 +313,7 @@ final class StreamCoordinator: ObservableObject {
         phase = .idle
     }
 
-    /// Asked for by a double tap on the video, or the grip.
+    /// Asked for by the explicit controller shortcut.
     func requestOverlay() { overlayRequest &+= 1 }
 
     /// Ends the Xbox session itself rather than only leaving the app.
