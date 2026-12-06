@@ -415,7 +415,7 @@ struct StreamView: View {
         .frame(width: 290)
         .frame(maxHeight: heightClass == .compact ? 290 : 420)
         .foregroundStyle(.white)
-        .background(Color(red: 0.045, green: 0.055, blue: 0.08).opacity(0.96), in: RoundedRectangle(cornerRadius: 20))
+        .modifier(SmokeGlass(shape: RoundedRectangle(cornerRadius: 20), dark: true))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false))
         .padding(8)
     }

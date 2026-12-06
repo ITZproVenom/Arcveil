@@ -260,7 +260,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("Choose Glass for translucent cards, Tinted for an accent wash, or Solid for an opaque surface.")
+                Text("Choose Glass for softly frosted content cards, Tinted for an accent wash, or Solid for opaque surfaces. The floating dock and player menu use dedicated Liquid Glass.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

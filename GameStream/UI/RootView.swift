@@ -232,8 +232,11 @@ private struct ArcveilDock: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
         }
-        .background(Theme.panel(scheme).ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Divider() }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .modifier(SmokeGlass(shape: RoundedRectangle(cornerRadius: 27)))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
     }
 
     private func item(_ tab: RootView.MainTab, _ name: String, _ icon: String) -> some View {

@@ -19,6 +19,9 @@ extension EnvironmentValues {
 /// to a full-screen background, which is the fastest way to make a Liquid
 /// Glass interface look muddy.
 enum Theme {
+    /// Smoky glass for floating chrome, rather than full-page content.
+    static let smokeTint = Color(red: 0.045, green: 0.055, blue: 0.085)
+
     static let cardRadius: CGFloat = 18
     static let tileRadius: CGFloat = 14
     static let heroRadius: CGFloat = 22
@@ -164,7 +167,7 @@ struct CardSurfaceModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         switch settings.cardSurface {
         case .glass:
-            content.glassEffect(.regular, in: shape)
+            content.background(.thinMaterial, in: shape)
                 .overlay(shape.stroke(Color.primary.opacity(0.10), lineWidth: 1).allowsHitTesting(false))
         case .tinted:
             content.background(settings.accent.color.opacity(0.12), in: shape)
@@ -335,5 +338,25 @@ struct ArcveilPageHeader: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Native Liquid Glass with a restrained smoky tint. Reduce Transparency
+/// retains a solid, legible surface instead of a translucent one.
+struct SmokeGlass<S: Shape>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+    var dark = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let smoky = dark || scheme == .dark
+        let tint = smoky ? Theme.smokeTint : Color.white
+        if reduceTransparency {
+            content.background(smoky ? Theme.smokeTint : Theme.panel(scheme), in: shape)
+        } else {
+            content.glassEffect(.regular.tint(tint.opacity(smoky ? 0.68 : 0.18)), in: shape)
+        }
     }
 }
