@@ -621,6 +621,13 @@ final class StreamCoordinator: ObservableObject {
 
     /// Set the HUD's open state only after the page confirms it mounted the
     /// menu. A stale response from a reconnect must not update the new page.
+    func reconnectWithBetterXCloud() {
+        guard phase == .playing, game?.legacyLaunchURL != nil else { return }
+        AppSettings.shared.legacyBetterXCloud = true
+        usesLegacyBetterXCloud = true
+        retry()
+    }
+
     func toggleEnhancementMenu() {
         guard phase == .playing, !enhancementCommandPending else { return }
         enhancementCommandPending = true

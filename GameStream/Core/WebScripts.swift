@@ -780,6 +780,7 @@ enum WebScripts {
             // controls, and display:none would be a behaviour change on a
             // path that already works.
             "#StreamHud { opacity: 0 !important; pointer-events: none !important; }",
+            "#StreamHud button[class^=GripHandle], button[class^=GripHandle], button[class*=\" GripHandle\"] { opacity: 0 !important; pointer-events: none !important; }",
             "#bx-game-bar { display: none !important; }",
             // Better xCloud's own stats bar duplicates the app's, in a
             // different place and a different font, over the game.

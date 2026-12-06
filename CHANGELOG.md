@@ -1,5 +1,8 @@
 ## Unreleased (iOS beta)
 
+- Discover now debounces typing, cancels obsolete Xbox search views, rejects stale callbacks, and prioritizes live results over catalog fallback.
+- Added a direct Better xCloud player command and an explicit reconnect option for its supported legacy route. Hide the Xbox HUD grip without removing programmatic guide controls. Modern Xbox compatibility remains unverified.
+
 - Restored the system-native iOS Liquid Glass tab bar instead of the custom smoky dock. All five redesigned screens and theme settings are unchanged; Continue/Up next remains a native bottom accessory when applicable.
 
 - Experimental Microsoft passkey access: request iOS credential permission from the sign-in toolbar, preserve the login popup's browser identity, and keep the existing password/MFA fallback. Actual passkey availability depends on Apple signing and Microsoft's domain association; permission alone does not sign in.
