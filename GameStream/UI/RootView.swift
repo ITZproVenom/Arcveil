@@ -117,32 +117,35 @@ struct RootView: View {
 
     private var shell: some View {
         TabView(selection: $navigator.tab) {
-            Tab("Home", systemImage: "house.fill", value: .home) {
+            Tab("Play", systemImage: "gamecontroller.fill", value: .home) {
                 HomeView(showingBrowser: $showingBrowser)
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Library", systemImage: "square.stack.fill", value: .library) {
                 LibraryView()
+                    .toolbar(.hidden, for: .tabBar)
             }
 
-            Tab(value: .search, role: .search) {
+            Tab("Discover", systemImage: "magnifyingglass", value: .search) {
                 SearchView()
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Insights", systemImage: "chart.bar.fill", value: .stats) {
                 StatsView()
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
                 SettingsView(showingBrowser: $showingBrowser)
+                    .toolbar(.hidden, for: .tabBar)
             }
         }
         .environment(\.gameStreamSessionActive, stream.phase.isActive)
-        // Liquid Glass: the tab bar shrinks out of the way while reading, and
-        // the accessory above it keeps the last game one tap away.
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory {
-            ResumeAccessory()
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ArcveilDock(selection: $navigator.tab)
         }
         // The player covers everything, and dismissing it always ends the
         // session cleanly so Insights and the idle timer stay correct.
@@ -200,6 +203,66 @@ struct RootView: View {
                     }
             }
         }
+    }
+}
+
+/// Native tab selection still owns each navigation stack; only its visible
+/// chrome is replaced. The safe-area inset keeps scroll content and keyboard
+/// navigation separate from the dock.
+private struct ArcveilDock: View {
+    @Binding var selection: RootView.MainTab
+    @Environment(\.colorScheme) private var scheme
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if selection != .home && (library.queue.first != nil || library.recents.first != nil) {
+                ResumeAccessory()
+                    .padding(.vertical, 8)
+                Divider().opacity(0.5)
+            }
+            HStack(spacing: 0) {
+                item(.home, "Play", "gamecontroller.fill")
+                item(.library, "Library", "square.stack")
+                item(.search, "Discover", "magnifyingglass")
+                item(.stats, "Insights", "chart.bar.xaxis")
+                item(.settings, "Settings", "gearshape")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .modifier(SmokeGlass(shape: RoundedRectangle(cornerRadius: 27)))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+    }
+
+    private func item(_ tab: RootView.MainTab, _ name: String, _ icon: String) -> some View {
+        let selected = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            VStack(spacing: 3) {
+                Capsule()
+                    .fill(selected ? settings.accent.color : .clear)
+                    .frame(width: 20, height: 3)
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: selected ? .bold : .medium))
+                    .frame(height: 24)
+                Text(name)
+                    .font(.caption2.weight(selected ? .bold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(selected ? settings.accent.color : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 49)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 

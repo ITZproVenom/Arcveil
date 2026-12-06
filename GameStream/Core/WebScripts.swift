@@ -2220,7 +2220,8 @@ enum WebScripts {
                 // missing the menu simply did nothing.
                 var bx = "no";
                 try {
-                    if (window.__gsCommand) bx = window.__gsCommand("bxStatus");
+                    if (window.__arcveilBx) bx = window.__arcveilBx.status();
+                    else if (window.__gsCommand) bx = window.__gsCommand("bxStatus");
                     else if (typeof window.BX_EXPOSED !== "undefined") bx = "exported";
                     else if (typeof SettingsDialog !== "undefined") bx = "dialog only";
                 } catch (e) {}
@@ -2247,6 +2248,7 @@ enum WebScripts {
                     platform: platform,
                     userAgent: ua,
                     bx: bx,
+                    bxVisible: window.__arcveilBx ? window.__arcveilBx.visible() : false,
                     region: region,
                     buttons: labels,
                     dialogs: dialog
@@ -2400,6 +2402,76 @@ enum WebScripts {
                 post("not offered", "no /configuration answer supplied clientStreamingConfigOverrides");
             }
         }, 30000);
+    })();
+    """#
+
+    static let arcveilBxBridgeJS = #"""
+    (function() {
+        if (window.__arcveilBx) return;
+        function visible() {
+            var node = document.querySelector(".bx-navigation-dialog:not(.bx-gone)");
+            if (!node || !node.querySelector(".bx-settings-tabs")) return false;
+            var style = window.getComputedStyle(node);
+            var rect = node.getBoundingClientRect();
+            return style.display !== "none" && style.visibility !== "hidden" &&
+                rect.width > 8 && rect.height > 8 && rect.bottom > 0 && rect.right > 0;
+        }
+        function instance() {
+            try {
+                if (typeof SettingsDialog !== "undefined" && SettingsDialog.getInstance)
+                    return SettingsDialog.getInstance();
+            } catch (_) {}
+            return null;
+        }
+        function status() {
+            if (location.hostname !== "www.xbox.com" ||
+                !/^\/(?:[a-z]{2}-[a-z]{2}\/)?play(?:\/|$)/i.test(location.pathname))
+                return "unsupported-site";
+            if (document.querySelector(".bx-reload-overlay")) return "startup-failed";
+            if (instance() || document.querySelector(".bx-header-settings-button")) return "ready";
+            return window.__gsBxInstalled ? "initializing" : "missing-script";
+        }
+        function delay() { return new Promise(function(resolve) { setTimeout(resolve, 100); }); }
+        async function toggle() {
+            var initial = status();
+            if (initial === "unsupported-site" || initial === "startup-failed" || initial === "missing-script") return initial;
+            if (visible()) {
+                try {
+                    var dialog = instance();
+                    if (dialog && dialog.hide) dialog.hide();
+                    else if (window.BX_EXPOSED && window.BX_EXPOSED.backButtonPressed) window.BX_EXPOSED.backButtonPressed();
+                } catch (_) {}
+                for (var i = 0; i < 8 && visible(); i++) await delay();
+                return visible() ? "still-open" : "closed";
+            }
+            for (var j = 0; j < 20 && status() === "initializing"; j++) await delay();
+            if (status() !== "ready") return status();
+            var api = instance();
+            try {
+                if (api && api.show) api.show();
+                else {
+                    var button = document.querySelector(".bx-header-settings-button");
+                    if (button && !button.disabled) button.click();
+                }
+            } catch (_) {
+                var fallback = document.querySelector(".bx-header-settings-button");
+                if (fallback && !fallback.disabled) fallback.click();
+            }
+            for (var k = 0; k < 20; k++) {
+                var node = document.querySelector(".bx-navigation-dialog:not(.bx-gone)");
+                if (node && node.querySelector(".bx-settings-tabs")) {
+                    node.style.setProperty("position", "fixed", "important");
+                    node.style.setProperty("inset", "0 auto auto 0", "important");
+                    node.style.setProperty("max-height", "100dvh", "important");
+                    node.style.setProperty("max-width", "100vw", "important");
+                    node.style.setProperty("overflow-y", "auto", "important");
+                    if (visible()) return "opened";
+                }
+                await delay();
+            }
+            return "menu-not-mounted";
+        }
+        window.__arcveilBx = { status: status, visible: visible, toggle: toggle };
     })();
     """#
 

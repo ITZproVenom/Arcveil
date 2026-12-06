@@ -32,6 +32,7 @@ struct SettingsView: View {
 
     @Binding var showingBrowser: Bool
     @State private var category: Category = .account
+    @State private var showingCategory = false
 
     @State private var cacheSize = 0
     @State private var showingDiagnostics = false
@@ -47,8 +48,21 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    categoryPicker
-                    selectedCategory
+                    ArcveilPageHeader(eyebrow: "CONTROL CENTER", title: "Make it yours",
+                                      subtitle: "Streaming, input, appearance and your account.")
+                    if showingCategory {
+                        Button {
+                            showingCategory = false
+                        } label: {
+                            Label("All settings", systemImage: "chevron.left")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        selectedCategory
+                    } else {
+                        categoryPicker
+                    }
                 }
                 .padding(.horizontal, Theme.pageInset)
                 .padding(.top, 8)
@@ -61,6 +75,7 @@ struct SettingsView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .task { await measureCache() }
             .sheet(isPresented: $showingDiagnostics,
                    onDismiss: { crashSummary = CrashReporter.pendingSummary }) {
@@ -96,13 +111,7 @@ struct SettingsView: View {
     }
 
     private var categoryPicker: some View {
-        // A row of eight categories in a horizontal scroller hid everything
-        // but the first two, with no hint that there were eight at all. They
-        // are a grid now: every category is visible, and the one in use is
-        // marked.
-        let columnCount = dynamicTypeSize.isAccessibilitySize ? 1 : 2
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: columnCount)
-        return LazyVGrid(columns: columns, spacing: 10) {
+        VStack(spacing: 9) {
             ForEach(Category.allCases) { item in
                 categoryTile(item)
             }
@@ -111,21 +120,23 @@ struct SettingsView: View {
     }
 
     private func categoryTile(_ item: Category) -> some View {
-        let selected = category == item
+        let selected = showingCategory && category == item
         return Button {
-            withAnimation(.smooth(duration: 0.22)) { category = item }
+            withAnimation(.smooth(duration: 0.22)) { category = item; showingCategory = true }
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: item.icon)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(settings.accent.color)
-                    .frame(width: 24)
+                    .frame(width: 32, height: 32)
+                    .background(settings.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                 Text(item.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 13)
@@ -256,7 +267,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("Choose Glass for translucent cards, Tinted for an accent wash, or Solid for an opaque surface.")
+                Text("Choose Glass for softly frosted content cards, Tinted for an accent wash, or Solid for opaque surfaces. The floating dock and player menu use dedicated Liquid Glass.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

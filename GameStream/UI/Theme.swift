@@ -19,9 +19,21 @@ extension EnvironmentValues {
 /// to a full-screen background, which is the fastest way to make a Liquid
 /// Glass interface look muddy.
 enum Theme {
-    static let cardRadius: CGFloat = 22
-    static let tileRadius: CGFloat = 18
-    static let heroRadius: CGFloat = 28
+    /// Smoky glass for floating chrome, rather than full-page content.
+    static let smokeTint = Color(red: 0.045, green: 0.055, blue: 0.085)
+
+    static let cardRadius: CGFloat = 18
+    static let tileRadius: CGFloat = 14
+    static let heroRadius: CGFloat = 22
+
+    static func canvas(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.035, green: 0.045, blue: 0.065)
+            : Color(red: 0.95, green: 0.96, blue: 0.98)
+    }
+
+    static func panel(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.075, green: 0.088, blue: 0.12) : .white
+    }
 
     static let cardShape = RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
     static let tileShape = RoundedRectangle(cornerRadius: tileRadius, style: .continuous)
@@ -59,9 +71,9 @@ enum Theme {
     static let sectionSpacing = space32
     static let headerSpacing = space12
     static let playerControlInset = space16
-    static let cardContentInset = space12
+    static let cardContentInset = space8
     static let groupedSurfaceInset = space20
-    static let shelfGutter = space16
+    static let shelfGutter = space12
     static let pageBottomClearance = space40
     static let iconSlotWidth = space24
     static let iconLabelSpacing = space12
@@ -74,9 +86,7 @@ enum Theme {
         max(space4, outer - inset)
     }
 
-    static var posterRadius: CGFloat {
-        nestedRadius(outer: tileRadius, inset: cardContentInset)
-    }
+    static var posterRadius: CGFloat { tileRadius }
 }
 
 /// The animated backdrop every screen sits on.
@@ -93,7 +103,7 @@ struct AuroraBackground: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: .systemBackground)
+            Theme.canvas(scheme)
 
             if !gameStreamSessionActive {
                 MeshGradient(
@@ -108,7 +118,7 @@ struct AuroraBackground: View {
                 )
                 .ignoresSafeArea()
                 .blur(radius: settings.glowIntensity.blur)
-                .opacity(min(1, (scheme == .dark ? 0.85 : 0.55)
+                .opacity(min(0.65, (scheme == .dark ? 0.34 : 0.16)
                              * settings.glowIntensity.opacity / AppSettings.GlowIntensity.balanced.opacity))
             }
         }
@@ -134,7 +144,7 @@ struct AuroraBackground: View {
     }
 
     private var mesh: [Color] {
-        let base = Color(uiColor: .systemBackground)
+        let base = Theme.canvas(scheme)
         let palette = settings.backdrop.previewColors(accent: settings.accent.color)
         let glow = palette[0]
         let secondary = palette[1]
@@ -150,18 +160,22 @@ struct AuroraBackground: View {
 /// Applies the user's card treatment consistently to reusable content surfaces.
 struct CardSurfaceModifier<S: Shape>: ViewModifier {
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.colorScheme) private var scheme
     let shape: S
 
     @ViewBuilder
     func body(content: Content) -> some View {
         switch settings.cardSurface {
         case .glass:
-            content.glassEffect(.regular, in: shape)
+            content.background(.thinMaterial, in: shape)
+                .overlay(shape.stroke(Color.primary.opacity(0.10), lineWidth: 1).allowsHitTesting(false))
         case .tinted:
-            content.glassEffect(.regular.tint(settings.accent.color.opacity(0.22)), in: shape)
+            content.background(settings.accent.color.opacity(0.12), in: shape)
+                .background(Theme.panel(scheme), in: shape)
+                .overlay(shape.stroke(settings.accent.color.opacity(0.35), lineWidth: 1).allowsHitTesting(false))
         case .solid:
-            content.background(Color(uiColor: .secondarySystemBackground), in: shape)
-                .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            content.background(Theme.panel(scheme), in: shape)
+                .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 1).allowsHitTesting(false))
         }
     }
 }
@@ -259,7 +273,7 @@ struct FilterChip: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, Theme.space12)
                 .padding(.vertical, Theme.space8)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .foregroundStyle(isSelected ? settings.accent.color : Color.primary)
                 // The chip was thirty-eight points tall, which is under
                 // Apple's minimum: a filter is tapped one-handed, so the
                 // target is given the height a finger can find.
@@ -267,7 +281,8 @@ struct FilterChip: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .modifier(CardSurfaceModifier(shape: Capsule()))
+        .background(isSelected ? settings.accent.color.opacity(0.16) : Color.primary.opacity(0.045), in: Capsule())
+        .overlay(Capsule().stroke(isSelected ? settings.accent.color.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: 1).allowsHitTesting(false))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
@@ -283,7 +298,7 @@ struct SectionHeader: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: Theme.space4) {
                 Text(title)
-                    .font(.title3.weight(.bold))
+                    .font(.title2.weight(.bold))
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption)
@@ -294,9 +309,54 @@ struct SectionHeader: View {
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
             }
+        }
+    }
+}
+
+/// Editorial page heading shared by the main destinations.
+struct ArcveilPageHeader: View {
+    let eyebrow: String
+    let title: String
+    let subtitle: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(eyebrow.uppercased())
+                .font(.caption2.weight(.heavy).monospaced())
+                .tracking(2)
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(.largeTitle, design: .default).weight(.heavy))
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Native Liquid Glass with a restrained smoky tint. Reduce Transparency
+/// retains a solid, legible surface instead of a translucent one.
+struct SmokeGlass<S: Shape>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+    var dark = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let smoky = dark || scheme == .dark
+        let tint = smoky ? Theme.smokeTint : Color.white
+        if reduceTransparency {
+            content.background(smoky ? Theme.smokeTint : Theme.panel(scheme), in: shape)
+        } else {
+            content.glassEffect(.regular.tint(tint.opacity(smoky ? 0.68 : 0.18)), in: shape)
         }
     }
 }

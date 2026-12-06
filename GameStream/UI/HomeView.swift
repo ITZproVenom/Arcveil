@@ -25,42 +25,41 @@ struct HomeView: View {
                             .padding(.horizontal, Theme.pageInset)
                     }
 
-                    if !catalog.featured.isEmpty {
-                        heroCarousel
+                    masthead
+                        .padding(.horizontal, Theme.pageInset)
+                    if let game = library.queue.first ?? library.recents.first ?? catalog.featured.first {
+                        HeroCard(game: game) { stream.play(game) }
+                            .overlay(alignment: .topLeading) {
+                                Text(library.queue.first?.id == game.id ? "UP NEXT" : library.recents.first?.id == game.id ? "RESUME SESSION" : "SPOTLIGHT")
+                                    .font(.caption2.weight(.heavy).monospaced())
+                                    .tracking(1.3)
+                                    .foregroundStyle(.white)
+                                    .padding(10)
+                                    .background(.black.opacity(0.65), in: Capsule())
+                                    .padding(12)
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(.horizontal, Theme.pageInset)
                     }
-
-                    quickActions
-
+                    discoveryShortcuts
                     if !library.recents.isEmpty {
-                        section("Jump back in", subtitle: "Where you left off") {
-                            GameShelf(games: Array(library.recents.prefix(12))) { game in
-                                let played = library.playtime(forGameID: game.id)
-                                return played > 0 ? Format.duration(played) : nil
-                            }
-                        }
+                        launchIndex("Recently played", games: Array(library.recents.prefix(12)))
                     }
-
                     if !library.queue.isEmpty {
-                        section("Up next", subtitle: queueSummary) {
-                            GameShelf(games: library.queue) { game in
-                                let estimate = library.estimatedSessionLength(for: game)
-                                return estimate > 0 ? "about \(Format.duration(estimate))" : nil
-                            }
-                        }
+                        launchIndex("Play queue", games: library.queue)
                     }
-
+                    if !catalog.featured.isEmpty {
+                        launchIndex("Featured games", games: Array(catalog.featured.prefix(12)))
+                    }
                     if !library.favorites.isEmpty {
-                        section("Favorites", subtitle: "\(library.favorites.count) saved") {
-                            GameShelf(games: Array(library.favorites.prefix(14)))
-                        }
+                        launchIndex("Your favorites", games: Array(library.favorites.prefix(14)))
                     }
-
                     if !catalog.games.isEmpty {
-                        section("In the cloud",
-                                subtitle: "\(catalog.games.count) games ready to stream") {
-                            GameShelf(games: popular)
-                        }
+                        launchIndex("Cloud catalog", games: popular)
                     }
+                    SectionHeader(title: "Your activity")
+                        .padding(.horizontal, Theme.pageInset)
+                    quickActions
                 }
                 .padding(.vertical, 8)
                 .padding(.bottom, 36)
@@ -72,8 +71,8 @@ struct HomeView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
             .refreshable { await catalog.refresh() }
-            .navigationTitle(greeting)
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .navigationTitle("Arcveil")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -97,48 +96,57 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Hero
-
-    /// How long the queue is likely to take, from how long this player
-    /// usually plays.
-    private var queueSummary: String {
-        let count = library.queue.count
-        guard count > 0 else { return "" }
-        let noun = count == 1 ? "game" : "games"
-        let estimate = library.queueEstimatedLength
-        guard estimate > 0 else { return "\(count) \(noun) queued" }
-        return "\(count) \(noun) queued · about \(Format.duration(estimate)) left"
+    private var masthead: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ARCVEIL").font(.caption.weight(.heavy).monospaced())
+                    .tracking(4).foregroundStyle(.tint)
+                Text("Ready to play?").font(.largeTitle.weight(.heavy))
+                Text(greeting).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "bolt.horizontal.circle")
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(.tint).accessibilityHidden(true)
+        }
     }
 
-    private var heroCarousel: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: Theme.pageInset) {
-                ForEach(catalog.featured) { game in
-                    HeroCard(game: game) { stream.play(game) }
-                        .containerRelativeFrame(.horizontal, count: 1, spacing: 0)
-                        .scrollTransition { content, phase in
-                            content
-                                .opacity(phase.isIdentity ? 1 : 0.55)
-                                .scaleEffect(phase.isIdentity ? 1 : 0.93)
-                        }
-                }
+    private func launchIndex(_ title: String, games: [Game]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: title)
+            ForEach(games) { game in
+                ArcadeGameRow(game: game) { stream.play(game) }
             }
-            .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned)
-        // The inset belongs to the scroll view, not to the row inside it.
-        //
-        // containerRelativeFrame measures the scroll container, so padding
-        // the row gave every card the full width of the screen and then
-        // pushed it in by twenty points: the card ran off the right edge by
-        // exactly the padding, and the page looked shifted. As a safe area
-        // inset the container is measured after the inset, so the card is
-        // the width it is supposed to be.
-        .safeAreaPadding(.horizontal, Theme.pageInset)
+        .padding(.horizontal, Theme.pageInset)
     }
 
     // MARK: - Quick actions
+
+    private var discoveryShortcuts: some View {
+        HStack(spacing: 10) {
+            shortcut("Browse games", "square.grid.2x2") {
+                RootView.Navigator.shared.tab = .search
+            }
+            shortcut("Surprise me", "shuffle") { surpriseMe() }
+        }
+        .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func shortcut(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 9) {
+                Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(.tint)
+                Text(title).font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .modifier(CardSurfaceModifier(shape: Theme.cardShape))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
 
     private var quickActions: some View {
         // Three columns are used only when the scaled minimum fits. Narrow
@@ -204,7 +212,6 @@ struct HeroCard: View {
     let game: Game
     let play: () -> Void
 
-    @Namespace private var glass
     @Environment(\.verticalSizeClass) private var heightClass
     @State private var availableWidth: CGFloat = 0
 
@@ -214,9 +221,9 @@ struct HeroCard: View {
     private var height: CGFloat {
         let compact = heightClass == .compact
         let lower: CGFloat = compact ? 180 : 190
-        let upper: CGFloat = compact ? 250 : 340
+        let upper: CGFloat = compact ? 250 : 380
         guard availableWidth > 0 else { return lower }
-        let proportional = availableWidth * (compact ? 0.42 : 0.5625)
+        let proportional = availableWidth * (compact ? 0.42 : 0.88)
         return min(max(proportional, lower), upper)
     }
 
@@ -240,14 +247,11 @@ struct HeroCard: View {
                     .foregroundStyle(.white.opacity(0.75))
 
                 Text(game.title)
-                    .font(.title2.weight(.bold))
+                    .font(.system(.largeTitle, design: .default).weight(.heavy))
                     .foregroundStyle(.white)
                     .lineLimit(2)
 
-                // A glass container lets these two controls share one piece of
-                // glass and morph together instead of reading as two stickers.
-                GlassEffectContainer(spacing: 12) {
-                    HStack(spacing: 12) {
+                HStack(spacing: 12) {
                         Button(action: play) {
                             HStack(spacing: Theme.iconLabelSpacing) {
                                 Image(systemName: "play.fill")
@@ -258,9 +262,8 @@ struct HeroCard: View {
                             .padding(.horizontal, 6)
                             .frame(minHeight: 44)
                         }
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.capsule)
-                        .glassEffectID("play", in: glass)
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
 
                         NavigationLink(value: game) {
                             Text("Details")
@@ -268,10 +271,9 @@ struct HeroCard: View {
                                 .padding(.horizontal, 6)
                                 .frame(minHeight: 44)
                         }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.capsule)
-                        .glassEffectID("details", in: glass)
-                    }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
+                        .tint(.white)
                 }
             }
             .padding(20)

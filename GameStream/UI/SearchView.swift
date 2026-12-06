@@ -7,6 +7,7 @@ struct SearchView: View {
     @StateObject private var history = SearchHistory.shared
 
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var submittedSearchURL: URL?
     @State private var submittedSearchQuery = ""
     @State private var liveGames: [Game] = []
@@ -37,7 +38,11 @@ struct SearchView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
+                        searchField
                         if query.isEmpty {
+                            ArcveilPageHeader(eyebrow: "XBOX CLOUD", title: "Discover",
+                                              subtitle: "Find a new world to jump into.")
+                                .padding(.horizontal, Theme.pageInset)
                             idleContent
                         } else {
                             liveSearchContent
@@ -56,10 +61,9 @@ struct SearchView: View {
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .background { AuroraBackground() }
-                .navigationTitle("Search")
-                .searchable(text: $query, prompt: "Games on Xbox Cloud Gaming")
-                .searchToolbarBehavior(.minimize)
-                .onSubmit(of: .search) { openXboxResults() }
+                .navigationTitle("Discover")
+                .navigationBarTitleDisplayMode(.inline)
+
                 .onChange(of: navigator.searchSeed) { _, seed in
                     guard let seed, !seed.isEmpty else { return }
                     query = seed
@@ -76,6 +80,37 @@ struct SearchView: View {
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search Xbox games", text: $query)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit { searchFocused = false; openXboxResults() }
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+            Button {
+                searchFocused = false
+                openXboxResults()
+            } label: {
+                Image(systemName: "arrow.right").font(.headline)
+                    .frame(width: 44, height: 44)
+                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("Search Xbox")
+        }
+        .padding(10)
+        .modifier(CardSurfaceModifier(shape: Theme.cardShape))
+        .padding(.horizontal, Theme.pageInset)
     }
 
     @ViewBuilder
@@ -123,9 +158,9 @@ struct SearchView: View {
                     SectionHeader(title: "Xbox results",
                                   subtitle: "\(liveGames.count) live result\(liveGames.count == 1 ? "" : "s")")
                         .padding(.horizontal, Theme.pageInset)
-                    LazyVGrid(columns: columns, spacing: 22) {
+                    LazyVStack(spacing: 10) {
                         ForEach(liveGames) { game in
-                            GameTile(game: game) { stream.play(game) }
+                            ArcadeGameRow(game: game) { stream.play(game) }
                         }
                     }
                     .padding(.horizontal, Theme.pageInset)

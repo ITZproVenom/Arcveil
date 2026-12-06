@@ -613,6 +613,12 @@ final class StreamCoordinator: ObservableObject {
 
     private var enhancementCommandPending = false
 
+    func syncEnhancementVisibility(_ visible: Bool) {
+        guard phase == .playing, usesLegacyBetterXCloud, !enhancementCommandPending,
+              enhancementMenuOpen != visible else { return }
+        enhancementMenuOpen = visible
+    }
+
     /// Set the HUD's open state only after the page confirms it mounted the
     /// menu. A stale response from a reconnect must not update the new page.
     func toggleEnhancementMenu() {
@@ -622,18 +628,11 @@ final class StreamCoordinator: ObservableObject {
         let requestedReload = reloadToken
         let requestedGame = game
         let requestedPage = XboxWebView.Registry.shared.streamView
-        let wasOpen = enhancementMenuOpen
         Task { @MainActor in
             defer { enhancementCommandPending = false }
             let script = """
-                if (!window.__gsCommand) return "unavailable";
-                var close = \(wasOpen ? "true" : "false") && window.__gsCommand('bxVisible');
-                if (close) {
-                    window.__gsCommand('bxClose');
-                    return window.__gsCommand('bxVisible') ? "still-open" : "closed";
-                }
-                if (window.__gsCommand('bxMenu')) return "opened";
-                return window.__gsCommand('bxStatus') || "unavailable";
+                if (!window.__arcveilBx) return "unavailable";
+                return await window.__arcveilBx.toggle();
                 """
             let result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
             guard phase == .playing, sessionGeneration == requestedGeneration,

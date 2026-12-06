@@ -7,12 +7,13 @@ struct StreamView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: AppSettings
     @State private var showingControls = false
+    @State private var showingEnhancements = false
     @StateObject private var guardian = SessionGuard.shared
     @State private var hideTask: Task<Void, Never>?
     @State private var showingStats = false
     @StateObject private var recorder = StreamRecorder.shared
 
-    @Namespace private var glass
+    @Environment(\.verticalSizeClass) private var heightClass
     @StateObject private var gamepad = GamepadBridge.shared
     @State private var scrollingHUD = false
 
@@ -62,7 +63,7 @@ struct StreamView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .glassEffect(.regular, in: Capsule())
+                    .background(Color.black.opacity(0.65), in: Capsule())
                     .padding(.top, 10)
                     Spacer(minLength: 0)
                 }
@@ -75,9 +76,6 @@ struct StreamView: View {
                 // the button that turned them on looked like it did nothing.
                 // They are their own layer now and stay until turned off.
                 VStack(spacing: 10) {
-                    if showingControls {
-                        hud.transition(.opacity.combined(with: .move(edge: .top)))
-                    }
                     if showingStats {
                         // The statistics strip sat on top of Better
                         // xCloud's menu, which opens at the top of the
@@ -101,17 +99,30 @@ struct StreamView: View {
                 }
             }
 
-            if stream.phase == .playing, gamepad.virtualControlsEnabled, !stream.enhancementMenuOpen {
+            if stream.phase == .playing, gamepad.virtualControlsEnabled, !stream.enhancementMenuOpen, !showingEnhancements {
                 StreamTouchControls(bridge: gamepad)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
                     .onDisappear { gamepad.clearTouchInput() }
             }
 
+            // The command palette is above the virtual controller but claims
+            // only its own rectangle. No gesture is attached to the game.
+            if stream.phase == .playing, showingEnhancements {
+                enhancementPanel
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.opacity)
+            }
+            if stream.phase == .playing, showingControls, !showingEnhancements {
+                hud
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+            }
+
             // A guaranteed way back to the overlay. The page owns the touches
             // over the video, so there has to be something that is always
             // present and unambiguously ours.
-            if stream.phase == .playing, !showingControls {
+            if stream.phase == .playing, !showingControls, !showingEnhancements {
                 VStack {
                     Button {
                         withAnimation(.smooth(duration: 0.25)) { showingControls = true }
@@ -167,6 +178,7 @@ struct StreamView: View {
         // handle above brings them back.
         .onChange(of: stream.overlayRequest) { _, _ in
             guard stream.phase == .playing else { return }
+            showingEnhancements = false
             withAnimation(.smooth(duration: 0.25)) { showingControls = true }
             scheduleHide()
         }
@@ -180,6 +192,7 @@ struct StreamView: View {
             if phase != .playing {
                 hideTask?.cancel()
                 showingControls = false
+                showingEnhancements = false
                 gamepad.clearTouchInput()
             }
             if phase == .idle { gamepad.hideVirtualControls() }
@@ -325,25 +338,73 @@ struct StreamView: View {
     /// True whenever the app is drawing anything over the game.
     private var overlayShowing: Bool {
         stream.phase != .playing || showingControls
-            || showingStats || stream.notice != nil
+            || showingEnhancements || stream.enhancementMenuOpen || showingStats || stream.notice != nil
     }
 
     private var hud: some View {
-        GlassEffectContainer(spacing: 8) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    hudSessionControls
-                    hudButton(gamepad.virtualControlsEnabled ? "Hide touch" : "Touch",
-                              icon: "gamecontroller.fill", id: "touch-gamepad") {
-                        if gamepad.virtualControlsEnabled {
-                            gamepad.hideVirtualControls()
-                        } else {
-                            gamepad.showVirtualControls()
-                        }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("SESSION").font(.caption2.weight(.heavy).monospaced()).tracking(2)
+                        .foregroundStyle(Color.accentColor)
+                    Text(stream.game?.title ?? "Player")
+                        .font(.headline).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button { closeMenu() } label: {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.bold))
+                        .frame(width: 44, height: 44)
+                        .background(.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide player menu")
+            }
+
+            HStack(spacing: 8) {
+                sessionClock.font(.caption.monospacedDigit())
+                if let stats = stream.stats {
+                    Circle().fill(color(for: stats.quality)).frame(width: 7, height: 7)
+                    Text("\(stats.fps) fps").font(.caption.monospacedDigit())
+                }
+                if let remaining = guardian.remaining {
+                    Text("−\(Format.clock(remaining))").font(.caption.monospacedDigit())
+                        .foregroundStyle(remaining < 300 ? Color.orange : Color.white)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.white.opacity(0.75))
+
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                    command("Reconnect", "arrow.clockwise") { stream.retry() }
+                    command(gamepad.virtualControlsEnabled ? "Hide touch" : "Touch", "gamecontroller.fill",
+                            active: gamepad.virtualControlsEnabled) {
+                        if gamepad.virtualControlsEnabled { gamepad.hideVirtualControls() }
+                        else { gamepad.showVirtualControls() }
                     }
-                    .accessibilityLabel(gamepad.virtualControlsEnabled
-                                        ? "Hide on-screen gamepad" : "Show on-screen gamepad")
-                    hudReadouts
+                    command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
+                    command("Enhancements", "slider.horizontal.3") {
+                        closeMenu()
+                        withAnimation(.smooth(duration: 0.2)) { showingEnhancements = true }
+                    }
+                    command(recorder.isRecording ? "Stop clip" : "Record", "record.circle",
+                            active: recorder.isRecording) {
+                        closeMenu()
+                        Task { let outcome = await recorder.toggle(); stream.show(notice: outcome) }
+                    }
+                    command("Screenshot", "camera") {
+                        closeMenu()
+                        Task { let outcome = await StreamCapture.capture(); stream.show(notice: outcome.message) }
+                    }
+                    command(showingStats ? "Hide stats" : "Statistics", "chart.bar.xaxis", active: showingStats) {
+                        withAnimation(.smooth(duration: 0.25)) { showingStats.toggle() }
+                    }
+                    if !library.queue.isEmpty {
+                        command("Next game", "forward.end.fill") { stream.playNextInQueue() }
+                    }
+                    command("Quit game", "power", danger: true) { stream.quitGame() }
+                    command("Exit player", "rectangle.portrait.and.arrow.right", danger: true) { stream.exit() }
                 }
             }
             .scrollIndicators(.visible)
@@ -352,156 +413,124 @@ struct StreamView: View {
                 if scrollingHUD { hideTask?.cancel() }
                 else { scheduleHide() }
             }
+            if recorder.isRecording {
+                Label(Format.clock(recorder.elapsed), systemImage: "record.circle.fill")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.red)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(12)
+        .frame(width: 290)
+        .frame(maxHeight: heightClass == .compact ? 290 : 420)
+        .foregroundStyle(.white)
+        .modifier(SmokeGlass(shape: RoundedRectangle(cornerRadius: 20), dark: true))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false))
+        .padding(8)
     }
 
-    /// Put the most important actions first in the toolbar.
-    @ViewBuilder
-    private var hudSessionControls: some View {
-                    hudButton("Exit", icon: "xmark", id: "exit") { stream.exit() }
-
-                    if !library.queue.isEmpty {
-                        hudButton("Next", icon: "forward.end.fill", id: "next") {
-                            stream.playNextInQueue()
+    /// A native settings panel; opening it never depends on the web script.
+    private var enhancementPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("STREAM LAB").font(.caption2.weight(.heavy).monospaced()).tracking(2)
+                        .foregroundStyle(Color.accentColor)
+                    Text("Enhancements").font(.headline)
+                }
+                Spacer()
+                Button {
+                    showingEnhancements = false
+                } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close enhancements")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle("Picture adjustments", isOn: $settings.enhancerEnabled)
+                    if settings.enhancerEnabled {
+                        enhancementSlider("Sharpness", value: $settings.sharpness, range: 0...5)
+                        enhancementSlider("Saturation", value: $settings.saturation, range: 50...150)
+                        enhancementSlider("Contrast", value: $settings.contrast, range: 50...150)
+                        Button("Reset picture") {
+                            settings.sharpness = 0
+                            settings.saturation = 100
+                            settings.contrast = 100
                         }
+                        .buttonStyle(.bordered)
                     }
-
-                    hudIcon("arrow.clockwise", label: "Reconnect", id: "reload") {
+                    Divider()
+                    Toggle("Prefer HEVC", isOn: $settings.preferHEVC)
+                    enhancementSlider("Bitrate cap (Mbps)", value: $settings.maxBitrateMbps, range: 0...50)
+                    Text("0 = automatic. Codec and bitrate changes may require reconnecting.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Reconnect to apply") {
+                        showingEnhancements = false
                         stream.retry()
                     }
-    }
-
-    /// Read-outs and the controls that press the site's own buttons.
-    @ViewBuilder
-    private var hudReadouts: some View {
-                    sessionClock
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .glassEffect(.regular, in: Capsule())
-                        .glassEffectID("timer", in: glass)
-
-                    if let remaining = guardian.remaining {
-                        Text("−\(Format.clock(remaining))")
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(remaining < 300 ? .orange : .secondary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 9)
-                            .glassEffect(.regular, in: Capsule())
-                            .glassEffectID("limit", in: glass)
-                    }
-
-                    if !showingStats, let stats = stream.stats {
-                        qualityBadge(stats)
-                    }
-
-                    hudIcon("logo.xbox", label: "Xbox guide", id: "guide") {
-                        stream.pressGuide()
-                    }
-
-                    hudIcon("slider.horizontal.3",
-                            label: stream.enhancementMenuOpen
-                            ? "Close enhancements" : "Streaming enhancements",
-                            id: "enhance",
-                            active: stream.enhancementMenuOpen) {
-                        stream.toggleEnhancementMenu()
-                    }
-
-                    if recorder.isRecording {
-                        HStack(spacing: 5) {
-                            Circle().fill(.red).frame(width: 6, height: 6)
-                            Text(Format.clock(recorder.elapsed))
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                    .buttonStyle(.borderedProminent)
+                    if stream.usesLegacyBetterXCloud {
+                        Divider()
+                        Button(stream.enhancementMenuOpen ? "Close upstream Better xCloud" : "Open upstream Better xCloud") {
+                            showingEnhancements = false
+                            stream.toggleEnhancementMenu()
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 9)
-                        .glassEffect(.regular, in: Capsule())
-                        .glassEffectID("reclock", in: glass)
+                        .buttonStyle(.bordered)
+                        Text("Upstream options require a compatible legacy Xbox page.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-
-                    hudIcon(recorder.isRecording ? "stop.circle.fill" : "record.circle",
-                            label: recorder.isRecording ? "Stop recording" : "Record a clip",
-                            id: "record", active: recorder.isRecording) {
-                        Task {
-                            let outcome = await recorder.toggle()
-                            stream.show(notice: outcome)
-                        }
-                    }
-
-                    hudIcon("camera.fill", label: "Screenshot", id: "shot") {
-                        Task {
-                            let outcome = await StreamCapture.capture()
-                            stream.show(notice: outcome.message)
-                        }
-                    }
-
-                    hudIcon("power", label: "Quit the game", id: "quit") {
-                        stream.quitGame()
-                    }
-
-                    hudIcon(showingStats ? "chart.bar.fill" : "chart.bar",
-                            label: showingStats ? "Hide statistics" : "Show statistics",
-                            id: "stats", active: showingStats) {
-                        withAnimation(.smooth(duration: 0.25)) { showingStats.toggle() }
-                    }
-
-
-    }
-
-    private func hudButton(_ title: String, icon: String, id: String,
-                           action: @escaping () -> Void) -> some View {
-        // Every press restarts the four second timer. Without this the
-        // controls could vanish underneath a finger halfway through using
-        // them, which read as the button having failed.
-        Button { action(); scheduleHide() } label: {
-            Label(title, systemImage: icon)
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 4)
-                // A control that is pressed one-handed, while a game is
-                // running, should not be smaller than Apple's minimum.
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                }
+                .font(.subheadline)
+                .padding(.bottom, 8)
+            }
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .glassEffectID(id, in: glass)
+        .padding(14)
+        .frame(width: 310)
+        .frame(maxHeight: heightClass == .compact ? 290 : 470)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .background(Theme.smokeTint, in: RoundedRectangle(cornerRadius: 20))
+        .padding(8)
     }
 
-    private func hudIcon(_ icon: String, label: String, id: String,
-                         active: Bool = false,
+    private func enhancementSlider(_ title: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(value.wrappedValue)").monospacedDigit()
+            }
+            Slider(value: Binding(get: { Double(value.wrappedValue) },
+                                  set: { value.wrappedValue = Int($0) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
+                .accessibilityLabel(title)
+        }
+    }
+
+    private func closeMenu() {
+        hideTask?.cancel()
+        scrollingHUD = false
+        withAnimation(.smooth(duration: 0.2)) { showingControls = false }
+    }
+
+    private func command(_ title: String, _ icon: String, active: Bool = false, danger: Bool = false,
                          action: @escaping () -> Void) -> some View {
-        Button { action(); scheduleHide() } label: {
-            Image(systemName: icon)
-                .font(.footnote.weight(.semibold))
-                // Let the glass style add its inset to the compact icon.
-                .frame(width: 34, height: 34)
-                .contentShape(Rectangle())
+        Button {
+            scheduleHide()
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon).font(.subheadline.weight(.semibold))
+                Text(title).font(.caption.weight(.medium)).lineLimit(2)
+            }
+            .foregroundStyle(danger ? Color.red : active ? Color.accentColor : Color.white)
+            .padding(9)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .background(.white.opacity(active ? 0.15 : 0.06), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.glass)
-        .controlSize(.small)
-        .buttonBorderShape(.circle)
-        .tint(active ? Color.accentColor : nil)
-        .frame(minWidth: 44, minHeight: 44)
-        .glassEffectID(id, in: glass)
-        .accessibilityLabel(label)
-    }
-
-    private func qualityBadge(_ stats: StreamStats) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color(for: stats.quality))
-                .frame(width: 7, height: 7)
-            Text("\(stats.fps) fps")
-                .font(.caption.weight(.semibold).monospacedDigit())
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
-        .glassEffect(.regular, in: Capsule())
-        .glassEffectID("quality", in: glass)
-        .accessibilityLabel("\(stats.fps) frames per second")
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     /// The statistics panel: the numbers that explain a bad session.
@@ -542,7 +571,7 @@ struct StreamView: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .background(Color.black.opacity(0.65), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(statsAccessibilityLabel(stats))
     }
@@ -576,7 +605,7 @@ struct StreamView: View {
         content
             .padding(.horizontal, Theme.space12)
             .padding(.vertical, Theme.space8)
-            .glassEffect(.regular, in: Capsule())
+            .background(Color.black.opacity(0.65), in: Capsule())
     }
 
     private func statChip(_ value: String, _ caption: String) -> some View {
@@ -606,12 +635,12 @@ struct StreamView: View {
         }
     }
 
-    /// Hide only after the player is no longer scrolling the toolbar.
+    /// Keep the command palette available while the player is scrolling.
     private func scheduleHide() {
         hideTask?.cancel()
         guard !scrollingHUD else { return }
         hideTask = Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled, !scrollingHUD,
                   stream.phase == .playing else { return }
             withAnimation(.smooth(duration: 0.3)) { showingControls = false }

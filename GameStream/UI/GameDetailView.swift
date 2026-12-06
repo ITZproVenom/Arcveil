@@ -8,19 +8,17 @@ struct GameDetailView: View {
     @EnvironmentObject private var stream: StreamCoordinator
 
     @State private var showingLists = false
-    @Namespace private var glass
     /// A phone held sideways has about 390 points of height; a three
     /// hundred point hero took most of the screen.
     @Environment(\.verticalSizeClass) private var heightClass
 
-    private var heroHeight: CGFloat { heightClass == .compact ? 210 : 300 }
+    private var heroHeight: CGFloat { heightClass == .compact ? 210 : 350 }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 hero
                 actions
-                facts
 
                 if !game.tagline.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -32,6 +30,8 @@ struct GameDetailView: View {
                     }
                     .padding(.horizontal, Theme.pageInset)
                 }
+
+                facts
 
                 if !related.isEmpty {
                     VStack(alignment: .leading, spacing: 13) {
@@ -80,40 +80,23 @@ struct GameDetailView: View {
     // MARK: - Hero
 
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            // No background extension effect here. It widens the view beyond
-            // the screen, and because everything below shares the scroll
-            // view's content width, the whole page ended up shifted off the
-            // left edge with the poster and stat cards cut in half.
-            GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 0)
-                .frame(maxWidth: .infinity)
-                .frame(height: heroHeight)
+        VStack(alignment: .leading, spacing: 14) {
+            GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: Theme.heroRadius)
+                .frame(height: heightClass == .compact ? 140 : 210)
                 .clipped()
-                .overlay {
-                    LinearGradient(
-                        stops: [.init(color: .black.opacity(0), location: 0.35),
-                                .init(color: .black.opacity(0.85), location: 1)],
-                        startPoint: .top, endPoint: .bottom
-                    )
+            HStack(alignment: .center, spacing: 14) {
+                GameArtwork(url: game.posterURL, cornerRadius: 12)
+                    .frame(width: 76, height: 101)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("CLOUD PLAY").font(.caption2.weight(.heavy).monospaced())
+                        .tracking(2).foregroundStyle(.tint)
+                    Text(game.title).font(.title.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
+                    Text(game.genre).font(.subheadline).foregroundStyle(.secondary)
                 }
-
-            HStack(alignment: .bottom, spacing: 14) {
-                GameArtwork(url: game.posterURL, cornerRadius: 14)
-                    .frame(width: 86, height: 115)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(game.title)
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(3)
-                    Text(game.genre)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                }
+                Spacer(minLength: 0)
             }
-            .padding(Theme.pageInset)
         }
+        .padding(.horizontal, Theme.pageInset)
     }
 
     // MARK: - Actions
@@ -127,27 +110,24 @@ struct GameDetailView: View {
                 Button {
                     stream.play(game)
                 } label: {
-                    Label("Play", systemImage: "play.fill")
+                    Label("Play now", systemImage: "play.fill")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.capsule)
-                .glassEffectID("play", in: glass)
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
 
                 GlassIconButton(systemImage: library.isFavorite(game) ? "heart.fill" : "heart",
                                 label: library.isFavorite(game) ? "Remove favorite" : "Add favorite") {
                     withAnimation(.smooth) { library.toggleFavorite(game) }
                 }
-                .glassEffectID("favorite", in: glass)
 
                 GlassIconButton(systemImage: library.isQueued(game)
                                 ? "text.badge.minus" : "text.badge.plus",
                                 label: library.isQueued(game) ? "Remove from Up next" : "Add to Up next") {
                     withAnimation(.smooth) { library.toggleQueue(game) }
                 }
-                .glassEffectID("queue", in: glass)
             }
         }
         .padding(.horizontal, Theme.pageInset)

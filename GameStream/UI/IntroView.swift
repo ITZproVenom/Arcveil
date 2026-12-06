@@ -25,7 +25,7 @@ struct IntroView: View {
     @State private var scale: CGFloat = 1.06
     @State private var finished = false
 
-    private let title = "GAMESTREAM"
+    private let title = "ARCVEIL"
 
     var body: some View {
         ZStack {
@@ -48,14 +48,14 @@ struct IntroView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish() }
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("GameStream")
+        .accessibilityLabel("Arcveil")
         .accessibilityHint("Double tap to skip the opening animation")
         .onAppear { run() }
     }
 
     private var wordmark: some View {
         Text(title)
-            .font(.system(size: 42, weight: .heavy, design: .rounded))
+            .font(.system(size: 42, weight: .heavy, design: .default))
             .kerning(6)
             .foregroundStyle(.white.opacity(wordmarkIn ? 0.92 : 0))
             .overlay {
@@ -76,7 +76,7 @@ struct IntroView: View {
             }
             .mask {
                 Text(title)
-                    .font(.system(size: 42, weight: .heavy, design: .rounded))
+                    .font(.system(size: 42, weight: .heavy, design: .default))
                     .kerning(6)
             }
             .shadow(color: accent.opacity(0.55 * glow), radius: 22)

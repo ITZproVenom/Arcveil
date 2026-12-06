@@ -199,7 +199,6 @@ struct GameTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Theme.cardContentInset)
-        .modifier(CardSurfaceModifier(shape: Theme.tileShape))
     }
 }
 
@@ -209,7 +208,7 @@ struct GameCard: View {
     var width: CGFloat?
     var caption: String?
 
-    @ScaledMetric(relativeTo: .subheadline) private var defaultWidth = 128
+    @ScaledMetric(relativeTo: .subheadline) private var defaultWidth = 146
     @ScaledMetric(relativeTo: .subheadline) private var titleSlotHeight = 40
     @ScaledMetric(relativeTo: .caption) private var captionSlotHeight = 18
 
@@ -225,18 +224,17 @@ struct GameCard: View {
                                           fillsWidth: true))
                 // A blank caption still occupies its row. This keeps every
                 // card bottom and every following shelf on the same guide.
-                Text(caption ?? " ")
+                Text(caption ?? (game.genre.isEmpty ? " " : game.genre))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .modifier(CardTextRow(reservedHeight: captionSlotHeight,
                                           lines: 1,
                                           fillsWidth: true))
-                    .accessibilityHidden(caption == nil)
+                    .accessibilityHidden(caption == nil && game.genre.isEmpty)
             }
             .padding(Theme.cardContentInset)
             .frame(width: width ?? defaultWidth)
             .frame(maxHeight: .infinity, alignment: .topLeading)
-            .modifier(CardSurfaceModifier(shape: Theme.tileShape))
         }
         .buttonStyle(.plain)
     }
@@ -403,7 +401,7 @@ struct Pill: View {
         .font(.caption.weight(.semibold))
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .background(Color.primary.opacity(0.075), in: Capsule())
     }
 }
 
@@ -434,5 +432,47 @@ enum Format {
 
     static func bytes(_ count: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
+    }
+}
+
+struct ArcadeGameRow: View {
+    let game: Game
+    var detail: String? = nil
+    let play: () -> Void
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NavigationLink(value: game) {
+                HStack(spacing: 12) {
+                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 10)
+                        .frame(width: 96, height: 64).clipped()
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(game.title).font(.subheadline.weight(.bold))
+                            .foregroundStyle(.primary).lineLimit(2)
+                        Text(detail ?? game.genre).font(.caption)
+                            .foregroundStyle(.secondary).lineLimit(1)
+                        if library.isFavorite(game) {
+                            Image(systemName: "heart.fill").font(.caption2).foregroundStyle(.pink)
+                                .accessibilityLabel("Favorite")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: play) {
+                Image(systemName: "play.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Play \(game.title)")
+        }
+        .padding(8)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
     }
 }
