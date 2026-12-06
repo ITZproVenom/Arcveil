@@ -42,6 +42,12 @@ struct SearchView: View {
                         if query.isEmpty {
                             ArcveilPageHeader(eyebrow: "XBOX CLOUD", title: "Discover",
                                               subtitle: "Find a new world to jump into.")
+                                .foregroundStyle(.white)
+                                .environment(\.colorScheme, .dark)
+                                .padding(18)
+                                .frame(minHeight: 140)
+                                .background { ArcveilArt(name: "ArcveilPortal") }
+                                .clipShape(Theme.heroShape)
                                 .padding(.horizontal, Theme.pageInset)
                             idleContent
                         } else {

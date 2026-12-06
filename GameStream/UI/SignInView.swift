@@ -101,12 +101,9 @@ struct WelcomeView: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
-                        Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: 44, weight: .bold))
-                            .foregroundStyle(.tint)
-                            .padding(18)
-                            .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 24))
-                            .accessibilityHidden(true)
+                        ArcveilArt(name: "ArcveilPortal")
+                            .frame(height: 180)
+                            .clipShape(Theme.heroShape)
 
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Arcveil")

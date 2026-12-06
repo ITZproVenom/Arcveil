@@ -17,7 +17,7 @@ targets:
     info:
       path: GameStream/Info.plist
       properties:
-        CFBundleDisplayName: GameStream
+        CFBundleDisplayName: Arcveil
         CFBundleName: GameStream
         # The base version. CI adds the number of commits since this line last
         # changed, so bumping it here restarts the patch count.
