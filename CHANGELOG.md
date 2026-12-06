@@ -210,7 +210,7 @@ needs the token whose relying party is `gssv.xboxlive.com`. Checking the wrong
 thing is why sign-in looked like it worked and the player then asked the user
 to sign in again.
 
-GameStream no longer constructs a login URL and injects nothing into the
+Arcveil no longer constructs a login URL and injects nothing into the
 sign-in page. It loads xbox.com, lets Microsoft run its own flow, and reads
 that token back to confirm the session can actually stream.
 
@@ -312,7 +312,7 @@ The native rebuild keeps the project creator credit visible in the app and repos
 - **Build #602**
 - Commit: `2899350a02fbbd96005d2dd6da490d6ddda0ed7f`
 - GitHub Actions build: successful
-- IPA: `GameStream-unsigned.ipa`
+- IPA: `Arcveil-unsigned.ipa`
 - IPA size: 551,079 bytes
 - Release tag: `latest-ios`
 - Release is unsigned and intended for AltStore / Sideloadly / TrollStore.
