@@ -408,7 +408,7 @@ struct XboxWebView: UIViewRepresentable {
         /// otherwise write the same five lines over and over.
         private var lastPageSignals = ""
 
-            let role: Role
+        let role: Role
         var onSearchResults: ((URL, [Game], String, String) -> Void)?
         var onCloudCatalogue: (([Game]) -> Void)?
         var loadedURL: URL?
