@@ -332,6 +332,9 @@ struct StreamView: View {
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
+                    hudIcon("chevron.up", label: "Hide player menu", id: "hide-menu") {
+                        withAnimation(.smooth(duration: 0.2)) { showingControls = false }
+                    }
                     hudSessionControls
                     hudButton(gamepad.virtualControlsEnabled ? "Hide touch" : "Touch",
                               icon: "gamecontroller.fill", id: "touch-gamepad") {
@@ -344,9 +347,6 @@ struct StreamView: View {
                     .accessibilityLabel(gamepad.virtualControlsEnabled
                                         ? "Hide on-screen gamepad" : "Show on-screen gamepad")
                     hudReadouts
-                    hudIcon("chevron.up", label: "Hide player menu", id: "hide-menu") {
-                        withAnimation(.smooth(duration: 0.2)) { showingControls = false }
-                    }
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
