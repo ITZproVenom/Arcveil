@@ -1,5 +1,7 @@
 ## Unreleased (iOS beta)
 
+- Restored the system-native iOS Liquid Glass tab bar instead of the custom smoky dock. All five redesigned screens and theme settings are unchanged; Continue/Up next remains a native bottom accessory when applicable.
+
 - Experimental Microsoft passkey access: request iOS credential permission from the sign-in toolbar, preserve the login popup's browser identity, and keep the existing password/MFA fallback. Actual passkey availability depends on Apple signing and Microsoft's domain association; permission alone does not sign in.
 
 The stream starts and keeps running, the account stays signed in, and the
