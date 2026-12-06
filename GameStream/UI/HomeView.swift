@@ -10,6 +10,7 @@ struct HomeView: View {
     @Binding var showingBrowser: Bool
 
     @State private var showingActivity = false
+    @State private var recommendations: [Game] = []
 
     var body: some View {
         NavigationStack {
@@ -42,6 +43,14 @@ struct HomeView: View {
                             .padding(.horizontal, Theme.pageInset)
                     }
                     discoveryShortcuts
+                    if !library.pinned.isEmpty {
+                        launchIndex("Quick launch", games: library.pinned)
+                    }
+                    if !recommendations.isEmpty {
+                        section("For you", subtitle: "Unplayed titles in your favorite genres") {
+                            GameShelf(games: recommendations, width: 154)
+                        }
+                    }
                     if !library.recents.isEmpty {
                         launchIndex("Recently played", games: Array(library.recents.prefix(12)))
                     }
@@ -75,6 +84,7 @@ struct HomeView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
             .refreshable { await catalog.refresh() }
+            .task(id: recommendationKey) { refreshRecommendations() }
             .navigationTitle("Arcveil")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -100,6 +110,27 @@ struct HomeView: View {
         }
     }
 
+    private var recommendationKey: Int {
+        var hasher = Hasher()
+        catalog.games.hash(into: &hasher)
+        library.favorites.hash(into: &hasher)
+        library.recents.hash(into: &hasher)
+        library.queue.hash(into: &hasher)
+        library.pinned.hash(into: &hasher)
+        library.activity.hash(into: &hasher)
+        return hasher.finalize()
+    }
+
+    private func refreshRecommendations() {
+        let preferred = Set((library.favorites + library.recents + library.pinned).map(\.genre))
+            .subtracting(["", "Cloud"])
+        let excluded = Set((library.favorites + library.recents + library.queue + library.pinned).map { $0.id.lowercased() }
+            + library.activity.map { $0.gameID.lowercased() })
+        recommendations = Array(catalog.games.lazy.filter {
+            preferred.contains($0.genre) && !excluded.contains($0.id.lowercased())
+        }.prefix(12))
+    }
+
     private var masthead: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("ARCVEIL / PLAY")
@@ -122,6 +153,18 @@ struct HomeView: View {
             SectionHeader(title: title)
             ForEach(games) { game in
                 ArcadeGameRow(game: game) { stream.play(game) }
+                    .contextMenu {
+                        Button { library.togglePin(game) } label: {
+                            Label(library.isPinned(game) ? "Unpin" : "Pin to quick launch",
+                                  systemImage: library.isPinned(game) ? "pin.slash" : "pin")
+                        }
+                        Button { library.toggleFavorite(game) } label: {
+                            Label(library.isFavorite(game) ? "Remove favorite" : "Add favorite", systemImage: "heart")
+                        }
+                        Button { library.toggleQueue(game) } label: {
+                            Label(library.isQueued(game) ? "Remove from queue" : "Add to queue", systemImage: "text.badge.plus")
+                        }
+                    }
             }
         }
         .padding(.horizontal, Theme.pageInset)

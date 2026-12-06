@@ -53,6 +53,10 @@ struct GameDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { library.togglePin(game) } label: {
+                        Label(library.isPinned(game) ? "Unpin from home" : "Pin to quick launch",
+                              systemImage: library.isPinned(game) ? "pin.slash" : "pin")
+                    }
                     Button {
                         showingLists = true
                     } label: {

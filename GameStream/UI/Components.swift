@@ -450,9 +450,20 @@ struct ArcadeGameRow: View {
                             .foregroundStyle(.primary).lineLimit(2)
                         Text(detail ?? game.genre).font(.caption)
                             .foregroundStyle(.secondary).lineLimit(1)
-                        if library.isFavorite(game) {
-                            Image(systemName: "heart.fill").font(.caption2).foregroundStyle(.pink)
-                                .accessibilityLabel("Favorite")
+                        HStack(spacing: 6) {
+                            if library.isPinned(game) {
+                                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.tint)
+                                    .accessibilityLabel("Pinned")
+                            }
+                            if library.isFavorite(game) {
+                                Image(systemName: "heart.fill").font(.caption2).foregroundStyle(.pink)
+                                    .accessibilityLabel("Favorite")
+                            }
+                            if library.isQueued(game) {
+                                Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .accessibilityLabel("Queued")
+                            }
                         }
                     }
                     Spacer(minLength: 0)

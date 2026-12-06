@@ -10,6 +10,7 @@ import Combine
 final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
 
+    @Published private(set) var pinned: [Game] = []
     @Published private(set) var favorites: [Game] = []
     @Published private(set) var recents: [Game] = []
     @Published private(set) var queue: [Game] = []
@@ -32,6 +33,7 @@ final class LibraryStore: ObservableObject {
     private var sessionsByGame: [String: [TimeInterval]] = [:]
 
     private enum Key {
+        static let pinned = "library.pinned.v1"
         static let favorites = "library.favorites.v1"
         static let recents = "library.recents.v1"
         static let queue = "library.queue.v1"
@@ -45,6 +47,7 @@ final class LibraryStore: ObservableObject {
     private static let knownLimit = 600
 
     private init() {
+        pinned = Self.load([Game].self, Key.pinned) ?? []
         favorites = Self.load([Game].self, Key.favorites) ?? []
         recents = Self.load([Game].self, Key.recents) ?? []
         queue = Self.load([Game].self, Key.queue) ?? []
@@ -88,7 +91,7 @@ final class LibraryStore: ObservableObject {
         // Bounded, so a long-lived install cannot grow this without limit.
         if known.count > Self.knownLimit {
             let keep = Set(
-                (favorites + recents + queue).map { $0.id.lowercased() }
+                (pinned + favorites + recents + queue).map { $0.id.lowercased() }
                     + lists.flatMap { $0.gameIDs }.map { $0.lowercased() }
             )
             known = known.filter { keep.contains($0.key) }
@@ -97,6 +100,22 @@ final class LibraryStore: ObservableObject {
     }
 
     func knownGame(id: String) -> Game? { known[id.lowercased()] }
+
+    // MARK: - Quick launch pins
+
+    func isPinned(_ game: Game) -> Bool {
+        pinned.contains { $0.matches(id: game.id) }
+    }
+
+    func togglePin(_ game: Game) {
+        if isPinned(game) {
+            pinned.removeAll { $0.matches(id: game.id) }
+        } else {
+            pinned.insert(game, at: 0)
+        }
+        remember(game)
+        save(pinned, Key.pinned)
+    }
 
     // MARK: - Favourites
 
@@ -153,6 +172,22 @@ final class LibraryStore: ObservableObject {
         remember(game)
         save(queue, Key.queue)
         rebuildIndexes()
+    }
+
+    /// Move a queued game without removing it from the player's collection.
+    func moveQueue(_ game: Game, by offset: Int) {
+        guard let from = queue.firstIndex(where: { $0.matches(id: game.id) }) else { return }
+        let to = from + offset
+        guard queue.indices.contains(to), to != from else { return }
+        let item = queue.remove(at: from)
+        queue.insert(item, at: to)
+        save(queue, Key.queue)
+        rebuildIndexes()
+    }
+
+    func moveQueueToFront(_ game: Game) {
+        guard let index = queue.firstIndex(where: { $0.matches(id: game.id) }), index > 0 else { return }
+        moveQueue(game, by: -index)
     }
 
     func removeFromQueue(_ game: Game) {
