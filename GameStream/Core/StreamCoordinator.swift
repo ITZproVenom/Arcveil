@@ -97,6 +97,8 @@ final class StreamCoordinator: ObservableObject {
     private var leaveCheck: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempts = 0
+    // Invalidate callbacks from a previous launch, reconnect or exit.
+    private var sessionGeneration = 0
     /// Running totals, so a session can report how it actually played.
     private var sampleCount = 0
     private var fpsTotal = 0
@@ -175,6 +177,19 @@ final class StreamCoordinator: ObservableObject {
     /// Starts a game, on the server the player chose.
     func launch(_ game: Game, on server: CloudServer?) {
         serverPickerGame = nil
+        sessionGeneration &+= 1
+        lastLoggedPage = ""
+        noticeTask?.cancel()
+        notice = nil
+        if let pending = queuedNext, pending.id != game.id {
+            restorePendingQueueGame()
+        }
+        watchdog?.cancel()
+        watchdog = nil
+        leaveCheck?.cancel()
+        leaveCheck = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
         if let server {
             CloudServers.shared.chosen = server.name
             AppLog.shared.info("servers", "playing on \(server.shortName)")
@@ -190,6 +205,7 @@ final class StreamCoordinator: ObservableObject {
             needsSignIn = true
             phase = .failed("Sign in to your Microsoft account before starting a game.")
             self.game = game
+            restorePendingQueueGame()
             return
         }
 
@@ -199,15 +215,6 @@ final class StreamCoordinator: ObservableObject {
         // player had signed in and the failure was something else entirely.
         needsSignIn = false
         log.info("stream", "launching \(game.title) (\(game.id))")
-        // Whatever was watching the previous session has to stop watching:
-        // the leave check would end the new game the moment the page
-        // reported itself, and the reconnect would start a second session.
-        watchdog?.cancel()
-        watchdog = nil
-        leaveCheck?.cancel()
-        leaveCheck = nil
-        reconnectTask?.cancel()
-        reconnectTask = nil
         usesLegacyBetterXCloud = AppSettings.shared.legacyBetterXCloud
         self.game = game
         resolution = ""
@@ -226,9 +233,11 @@ final class StreamCoordinator: ObservableObject {
         // Measuring afterwards would be pointless; this runs alongside the
         // launch and only speaks up when the answer is bad.
         if AppSettings.shared.preflightCheck {
+            let generation = sessionGeneration
             Task { [weak self] in
                 let reading = await NetworkCheck.shared.measure()
-                guard let self, reading.isPoor else { return }
+                guard let self, self.sessionGeneration == generation,
+                      self.phase.isActive, reading.isPoor else { return }
                 self.show(notice: reading.verdict)
             }
         }
@@ -245,11 +254,13 @@ final class StreamCoordinator: ObservableObject {
     func retry(resettingBudget: Bool = true) {
         guard let game else { return }
         log.info("stream", "retrying \(game.title)")
-        if resettingBudget {
-            reconnectAttempts = 0
-            reconnectTask?.cancel()
-            reconnectTask = nil
-        }
+        if resettingBudget { reconnectAttempts = 0 }
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        leaveCheck?.cancel()
+        leaveCheck = nil
+        sessionGeneration &+= 1
+        lastLoggedPage = ""
         reducedQuality = false
         poorSince = nil
         enhancementMenuOpen = false
@@ -261,6 +272,10 @@ final class StreamCoordinator: ObservableObject {
 
     /// Leaves the stream and writes the session into Activity.
     func exit() {
+        sessionGeneration &+= 1
+        lastLoggedPage = ""
+        noticeTask?.cancel()
+        restorePendingQueueGame()
         watchdog?.cancel()
         watchdog = nil
         leaveCheck?.cancel()
@@ -312,9 +327,13 @@ final class StreamCoordinator: ObservableObject {
             "window.__gsCommand && window.__gsCommand('quit');"
         )
         // The page needs a moment to send the quit before the view goes away.
+        // A new launch or reconnect must not be closed by the old quit.
+        let generation = sessionGeneration
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(900))
-            await MainActor.run { self?.exit() }
+            guard let self, self.sessionGeneration == generation,
+                  self.phase.isActive else { return }
+            self.exit()
         }
     }
 
@@ -369,6 +388,7 @@ final class StreamCoordinator: ObservableObject {
 
     /// Rejoins after a drop, backing off and giving up rather than looping.
     func connectionLost(_ detail: String) {
+        guard phase == .playing, reconnectTask == nil else { return }
         guard AppSettings.shared.autoReconnect, reconnectAttempts < 3 else {
             phase = .failed(detail.isEmpty ? "The stream was interrupted." : detail)
             return
@@ -378,14 +398,15 @@ final class StreamCoordinator: ObservableObject {
         log.warn("stream", "connection lost (\(detail)); reconnecting in \(Int(wait))s "
                  + "(attempt \(reconnectAttempts) of 3)")
         phase = .connecting("Reconnecting… attempt \(reconnectAttempts) of 3")
-        reconnectTask?.cancel()
+        let generation = sessionGeneration
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard let self else { return }
+                guard let self, self.sessionGeneration == generation,
+                      !Task.isCancelled, case .connecting = self.phase else { return }
+                self.reconnectTask = nil
                 guard AppSettings.shared.autoReconnect else {
-                    self.reconnectTask = nil
                     self.phase = .failed("Automatic reconnection is off. You can retry manually.")
                     self.log.info("stream", "scheduled reconnect skipped because auto-reconnect was turned off")
                     return
@@ -408,16 +429,18 @@ final class StreamCoordinator: ObservableObject {
         // The game is taken off the queue but remembered, so a launch that
         // never starts can put it back. Taking it off for good meant a
         // failed launch quietly lost the game from the queue.
+        restorePendingQueueGame()
         guard let next = LibraryStore.shared.takeNextFromQueue() else {
             exit()
             return
         }
-        queuedNext = next
         guard XboxAuth.shared.state.isSignedIn else {
             exit()
+            queuedNext = next
             launch(next, on: nil)
             return
         }
+        queuedNext = next
 
         log.info("stream", "moving on to \(next.title) (\(next.id))")
         // The session that is ending is recorded and tidied up here; the
@@ -440,6 +463,12 @@ final class StreamCoordinator: ObservableObject {
         codecOutcome = ""
         touchInputOutcome = ""
         launch(next, on: nil)
+    }
+
+    private func restorePendingQueueGame() {
+        guard let next = queuedNext else { return }
+        queuedNext = nil
+        LibraryStore.shared.putBackOnQueue(next)
     }
 
     private func resetSessionMetrics() {
@@ -496,6 +525,11 @@ final class StreamCoordinator: ObservableObject {
         // not take. Saying so beats leaving a spinner on screen.
         if kind == "login", case .connecting = phase {
             needsSignIn = true
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            watchdog?.cancel()
+            watchdog = nil
+            restorePendingQueueGame()
             phase = .failed("Xbox asked for a sign-in. Your session may have expired.")
             // The session is not merely stale - the service has just turned
             // it away - so it is ended rather than checked again. A check
@@ -524,13 +558,16 @@ final class StreamCoordinator: ObservableObject {
     /// worse than showing the website for a moment. Ask the page again.
     private func confirmLeftTheGame(reportedKind: String) {
         guard leaveCheck == nil else { return }
+        let generation = sessionGeneration
         leaveCheck = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(1200))
             guard let self, !Task.isCancelled else { return }
             XboxWebView.Registry.shared.evaluate("String(location.href)") { href in
                 Task { @MainActor in
+                    guard self.sessionGeneration == generation else { return }
                     self.leaveCheck = nil
-                    guard self.phase == .playing else { return }
+                    // An evaluation error is not evidence of navigation.
+                    guard self.phase == .playing, !href.isEmpty else { return }
                     guard !href.contains("/play/launch"), !href.contains("/stream/") else {
                         self.log.debug("stream", "the page came back to the game")
                         return
@@ -581,6 +618,7 @@ final class StreamCoordinator: ObservableObject {
     func toggleEnhancementMenu() {
         guard phase == .playing, !enhancementCommandPending else { return }
         enhancementCommandPending = true
+        let requestedGeneration = sessionGeneration
         let requestedReload = reloadToken
         let requestedGame = game
         let requestedPage = XboxWebView.Registry.shared.streamView
@@ -598,7 +636,8 @@ final class StreamCoordinator: ObservableObject {
                 return window.__gsCommand('bxStatus') || "unavailable";
                 """
             let result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
-            guard phase == .playing, reloadToken == requestedReload,
+            guard phase == .playing, sessionGeneration == requestedGeneration,
+                  reloadToken == requestedReload,
                   game == requestedGame, XboxWebView.Registry.shared.streamView === requestedPage else { return }
             enhancementMenuOpen = result == "opened" || result == "still-open"
             switch result {
@@ -668,9 +707,11 @@ final class StreamCoordinator: ObservableObject {
         // Ignore late messages from a webview whose session has already ended.
         // Without this guard, a delayed page callback could resurrect an exited
         // stream and present a blank player over the library.
-        guard case .connecting = phase else { return }
+        guard case .connecting = phase, reconnectTask == nil else { return }
         watchdog?.cancel()
         watchdog = nil
+        // Once this game starts, it is no longer pending in the queue.
+        queuedNext = nil
         if width > 0, height > 0 {
             resolution = "\(width)×\(height)"
         }
@@ -685,7 +726,8 @@ final class StreamCoordinator: ObservableObject {
             connectionLost(message.trimmingCharacters(in: .whitespacesAndNewlines))
             return
         }
-        guard case .connecting = phase else { return }
+        // Ignore duplicate errors from the old page during the backoff.
+        guard case .connecting = phase, reconnectTask == nil else { return }
         watchdog?.cancel()
         watchdog = nil
         let detail = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -694,10 +736,7 @@ final class StreamCoordinator: ObservableObject {
         // A game that came off the queue and never started goes back on it.
         // Losing it meant a failed launch quietly removed it from the
         // player's queue.
-        if let next = queuedNext {
-            queuedNext = nil
-            LibraryStore.shared.putBackOnQueue(next)
-        }
+        restorePendingQueueGame()
     }
 
     /// A stream that never produces a picture should say so rather than
