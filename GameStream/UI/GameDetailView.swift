@@ -19,7 +19,6 @@ struct GameDetailView: View {
             VStack(alignment: .leading, spacing: 22) {
                 hero
                 actions
-                facts
 
                 if !game.tagline.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -31,6 +30,8 @@ struct GameDetailView: View {
                     }
                     .padding(.horizontal, Theme.pageInset)
                 }
+
+                facts
 
                 if !related.isEmpty {
                     VStack(alignment: .leading, spacing: 13) {
@@ -79,41 +80,22 @@ struct GameDetailView: View {
     // MARK: - Hero
 
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            // No background extension effect here. It widens the view beyond
-            // the screen, and because everything below shares the scroll
-            // view's content width, the whole page ended up shifted off the
-            // left edge with the poster and stat cards cut in half.
-            GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 0)
-                .frame(maxWidth: .infinity)
-                .frame(height: heroHeight)
+        VStack(alignment: .leading, spacing: 14) {
+            GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: Theme.heroRadius)
+                .frame(height: heightClass == .compact ? 140 : 210)
                 .clipped()
-                .overlay {
-                    LinearGradient(
-                        stops: [.init(color: .black.opacity(0), location: 0.35),
-                                .init(color: .black.opacity(0.85), location: 1)],
-                        startPoint: .top, endPoint: .bottom
-                    )
+            HStack(alignment: .center, spacing: 14) {
+                GameArtwork(url: game.posterURL, cornerRadius: 12)
+                    .frame(width: 76, height: 101)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("CLOUD PLAY").font(.caption2.weight(.heavy).monospaced())
+                        .tracking(2).foregroundStyle(.tint)
+                    Text(game.title).font(.title.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
+                    Text(game.genre).font(.subheadline).foregroundStyle(.secondary)
                 }
-
-            HStack(alignment: .bottom, spacing: 14) {
-                GameArtwork(url: game.posterURL, cornerRadius: 14)
-                    .frame(width: 86, height: 115)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(game.title)
-                        .font(.system(.title, design: .default).weight(.heavy))
-                        .foregroundStyle(.white)
-                        .lineLimit(3)
-                    Text(game.genre)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                }
+                Spacer(minLength: 0)
             }
-            .padding(Theme.pageInset)
         }
-        .clipShape(Theme.heroShape)
         .padding(.horizontal, Theme.pageInset)
     }
 

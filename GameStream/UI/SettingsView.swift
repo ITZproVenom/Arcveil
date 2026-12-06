@@ -32,6 +32,7 @@ struct SettingsView: View {
 
     @Binding var showingBrowser: Bool
     @State private var category: Category = .account
+    @State private var showingCategory = false
 
     @State private var cacheSize = 0
     @State private var showingDiagnostics = false
@@ -49,8 +50,19 @@ struct SettingsView: View {
                 VStack(spacing: 18) {
                     ArcveilPageHeader(eyebrow: "CONTROL CENTER", title: "Make it yours",
                                       subtitle: "Streaming, input, appearance and your account.")
-                    categoryPicker
-                    selectedCategory
+                    if showingCategory {
+                        Button {
+                            showingCategory = false
+                        } label: {
+                            Label("All settings", systemImage: "chevron.left")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        selectedCategory
+                    } else {
+                        categoryPicker
+                    }
                 }
                 .padding(.horizontal, Theme.pageInset)
                 .padding(.top, 8)
@@ -99,13 +111,7 @@ struct SettingsView: View {
     }
 
     private var categoryPicker: some View {
-        // A row of eight categories in a horizontal scroller hid everything
-        // but the first two, with no hint that there were eight at all. They
-        // are a grid now: every category is visible, and the one in use is
-        // marked.
-        let columnCount = dynamicTypeSize.isAccessibilitySize ? 1 : 2
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: columnCount)
-        return LazyVGrid(columns: columns, spacing: 10) {
+        VStack(spacing: 9) {
             ForEach(Category.allCases) { item in
                 categoryTile(item)
             }
@@ -114,9 +120,9 @@ struct SettingsView: View {
     }
 
     private func categoryTile(_ item: Category) -> some View {
-        let selected = category == item
+        let selected = showingCategory && category == item
         return Button {
-            withAnimation(.smooth(duration: 0.22)) { category = item }
+            withAnimation(.smooth(duration: 0.22)) { category = item; showingCategory = true }
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: item.icon)
@@ -130,6 +136,7 @@ struct SettingsView: View {
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 13)

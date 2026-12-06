@@ -10,6 +10,7 @@ struct StatsView: View {
     @EnvironmentObject private var catalog: Catalog
 
     @State private var showingActivity = false
+    @State private var insightMode = 0
 
     var body: some View {
         NavigationStack {
@@ -24,12 +25,26 @@ struct StatsView: View {
                                     message: "Play a game for more than fifteen seconds and it "
                                         + "will start showing up here.")
                     } else {
-                        totals
-                        weekChart
-                        performanceChart
-                        topGames
-                        if let longest = library.longestSession {
-                            longestCard(longest)
+                        Picker("Insights", selection: $insightMode) {
+                            Text("Activity").tag(0)
+                            Text("Quality").tag(1)
+                            Text("Games").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal, Theme.pageInset)
+                        if insightMode == 0 {
+                            totals
+                            weekChart
+                            if let longest = library.longestSession { longestCard(longest) }
+                        } else if insightMode == 1 {
+                            if library.activity.filter(\.hasPerformance).count >= 2 {
+                                performanceChart
+                            } else {
+                                EmptyNotice(systemImage: "waveform.path", title: "No performance history",
+                                            message: "Play more measured sessions to compare stream quality.")
+                            }
+                        } else {
+                            topGames
                         }
                     }
                 }

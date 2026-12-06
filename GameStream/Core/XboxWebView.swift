@@ -215,7 +215,7 @@ struct XboxWebView: UIViewRepresentable {
     private func loadStream(_ webView: WKWebView, coordinator: Coordinator) {
         let generation = coordinator.reloadToken
         let requestURL = url
-        let needsScript = requestURL.host == "www.xbox.com" && BetterXCloud.shared.cachedScript == nil
+        let needsScript = AppSettings.shared.legacyBetterXCloud && requestURL.host == "www.xbox.com" && BetterXCloud.shared.cachedScript == nil
         Task { @MainActor in
             if needsScript { await BetterXCloud.shared.refreshIfNeeded() }
             guard Registry.shared.streamView === webView,
@@ -340,37 +340,31 @@ struct XboxWebView: UIViewRepresentable {
         controller.addUserScript(WKUserScript(source: WebScripts.touchInputJS,
                                               injectionTime: .atDocumentStart,
                                               forMainFrameOnly: true))
-        controller.addUserScript(WKUserScript(source: WebScripts.betterXCloudPrefsJS(
-            global: AppSettings.shared.betterXCloudGlobalPreferences(),
-            stream: AppSettings.shared.betterXCloudStreamPreferences()),
-                                              injectionTime: .atDocumentStart,
-                                              forMainFrameOnly: true))
-        // A pending reinstall cleans the page before the script sees it, so
-        // the new copy cannot pick the old patch cache back up.
-        if UserDefaults.standard.bool(forKey: "betterXCloud.purgePending") {
-            UserDefaults.standard.set(false, forKey: "betterXCloud.purgePending")
-            controller.addUserScript(WKUserScript(source: BetterXCloud.purgeJS,
-                                                  injectionTime: .atDocumentStart,
-                                                  forMainFrameOnly: true))
-            AppLog.shared.info("betterxcloud", "the next page load starts from clean storage")
-        }
-        if let script = BetterXCloud.shared.cachedScript {
-            // Better xCloud rewrites the site's own JavaScript bundle as it
-            // loads, so it has to be in place before the page boots: given
-            // the finished page it says "Failed to run Better xCloud" and
-            // does nothing.
-            controller.addUserScript(WKUserScript(source: "window.__gsBxInstalled = true;",
-                                                  injectionTime: .atDocumentStart,
-                                                  forMainFrameOnly: true))
-            controller.addUserScript(WKUserScript(source: script,
-                                                  injectionTime: .atDocumentStart,
-                                                  forMainFrameOnly: true))
-        } else {
-            AppLog.shared.warn("betterxcloud", "verified userscript unavailable for this navigation")
+        // Upstream Better xCloud runs only on the explicitly selected legacy
+        // player. Keep it isolated from the native enhancement path.
+        if settings.legacyBetterXCloud {
+            if UserDefaults.standard.bool(forKey: "betterXCloud.purgePending") {
+                UserDefaults.standard.set(false, forKey: "betterXCloud.purgePending")
+                controller.addUserScript(WKUserScript(source: BetterXCloud.purgeJS,
+                                                      injectionTime: .atDocumentStart,
+                                                      forMainFrameOnly: true))
+            }
+            controller.addUserScript(WKUserScript(source: WebScripts.betterXCloudPrefsJS(
+                global: settings.betterXCloudGlobalPreferences(),
+                stream: settings.betterXCloudStreamPreferences()),
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if let script = BetterXCloud.shared.cachedScript {
+                controller.addUserScript(WKUserScript(source: "window.__gsBxInstalled = true;",
+                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                controller.addUserScript(WKUserScript(source: script,
+                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            } else {
+                AppLog.shared.warn("betterxcloud", "verified userscript unavailable for legacy navigation")
+            }
         }
         // The skin has to land after Better xCloud's own stylesheet, so it
         // goes in at document end like the rest of the page dressing.
-        if AppSettings.shared.matchStreamStyle {
+        if settings.legacyBetterXCloud && settings.matchStreamStyle {
             controller.addUserScript(WKUserScript(
                 source: WebScripts.betterXCloudSkinJS(
                     accentRGB: AppSettings.shared.accent.rgbTriple

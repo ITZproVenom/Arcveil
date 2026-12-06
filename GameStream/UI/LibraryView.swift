@@ -59,28 +59,38 @@ struct LibraryView: View {
     @State private var visibleGames: [Game] = []
     @State private var genres: [String] = []
 
-    private let columns = [GridItem(.adaptive(minimum: 116, maximum: 190), spacing: 16)]
+    @State private var collectionOverview = true
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    ArcveilPageHeader(eyebrow: "COLLECTION", title: "Your library",
-                                      subtitle: "Favorites, history, lists and your next games.")
-                        .padding(.horizontal, Theme.pageInset)
-
-                    shelfPicker
-
-                    if shelf == .lists {
-                        ListsSection(showingNewList: $showingNewList)
+                    if collectionOverview {
+                        ArcveilPageHeader(eyebrow: "COLLECTION", title: "Game vault",
+                                          subtitle: "Every game, every collection, in one place.")
+                            .padding(.horizontal, Theme.pageInset)
+                        collectionIndex
                     } else {
-                        if !genres.isEmpty {
-                            genreFilter
+                        Button {
+                            collectionOverview = true
+                        } label: {
+                            Label("All collections", systemImage: "chevron.left")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
                         }
-                        gamesGrid
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        .padding(.horizontal, Theme.pageInset)
+                        ArcveilPageHeader(eyebrow: "GAME VAULT", title: shelf.title,
+                                          subtitle: shelf == .lists ? "Your curated collections" : "\(games.count) games")
+                            .padding(.horizontal, Theme.pageInset)
+                        if shelf == .lists {
+                            ListsSection(showingNewList: $showingNewList)
+                        } else {
+                            if !genres.isEmpty { genreFilter }
+                            gamesGrid
+                        }
                     }
-
-                    dashboard
                 }
                 .padding(.top, 6)
                 .padding(.bottom, 36)
@@ -112,7 +122,7 @@ struct LibraryView: View {
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if shelf == .lists {
+                if shelf == .lists && !collectionOverview {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             showingNewList = true
@@ -154,32 +164,44 @@ struct LibraryView: View {
 
     // MARK: - Pieces
 
-    private var shelfPicker: some View {
-        // Five shelves do not fit across a phone, and the ones that were
-        // off the edge could not be found. The shelf in use is kept in view,
-        // and the row says that it can be scrolled.
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 9) {
-                    ForEach(Shelf.allCases) { option in
-                        FilterChip(title: option.title, isSelected: shelf == option) {
-                            withAnimation(.smooth) {
-                                shelf = option
-                                genre = nil
-                            }
+    private var collectionIndex: some View {
+        VStack(spacing: 10) {
+            ForEach(Shelf.allCases) { item in
+                Button {
+                    shelf = item
+                    genre = nil
+                    collectionOverview = false
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: item.icon)
+                            .font(.title2.weight(.medium))
+                            .foregroundStyle(.tint)
+                            .frame(width: 50, height: 50)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.title).font(.headline)
+                            Text(collectionCount(item)).font(.caption).foregroundStyle(.secondary)
                         }
-                        .id(option)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }
+                    .padding(14)
+                    .modifier(CardSurfaceModifier(shape: Theme.cardShape))
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, Theme.pageInset)
+                .buttonStyle(.plain)
             }
-            .scrollIndicators(.visible)
-            .onAppear {
-                proxy.scrollTo(shelf, anchor: .center)
-            }
-            .onChange(of: shelf) { _, value in
-                withAnimation(.smooth) { proxy.scrollTo(value, anchor: .center) }
-            }
+        }
+        .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func collectionCount(_ item: Shelf) -> String {
+        switch item {
+        case .allGames: return "\(catalog.games.count) games"
+        case .favorites: return "\(library.favorites.count) saved"
+        case .recents: return "\(library.recents.count) played"
+        case .queue: return "\(library.queue.count) queued"
+        case .lists: return "\(library.lists.count) lists"
         }
     }
 
@@ -224,9 +246,9 @@ struct LibraryView: View {
                 emptyState
             }
         } else {
-            LazyVGrid(columns: columns, spacing: 22) {
+            LazyVStack(spacing: 10) {
                 ForEach(games) { game in
-                    GameTile(game: game) { stream.play(game) }
+                    ArcadeGameRow(game: game) { stream.play(game) }
                         .contextMenu { menu(for: game) }
                 }
             }

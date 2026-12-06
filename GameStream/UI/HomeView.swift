@@ -25,52 +25,38 @@ struct HomeView: View {
                             .padding(.horizontal, Theme.pageInset)
                     }
 
-                    ArcveilPageHeader(eyebrow: "ARCV / CLOUD PLAY", title: greeting,
-                                      subtitle: "Your next game is one tap away.")
+                    masthead
                         .padding(.horizontal, Theme.pageInset)
-
-                    if let recent = library.queue.first ?? library.recents.first {
-                        resumeCard(recent)
+                    if let game = library.queue.first ?? library.recents.first ?? catalog.featured.first {
+                        HeroCard(game: game) { stream.play(game) }
+                            .overlay(alignment: .topLeading) {
+                                Text(library.queue.first?.id == game.id ? "UP NEXT" : library.recents.first?.id == game.id ? "RESUME SESSION" : "SPOTLIGHT")
+                                    .font(.caption2.weight(.heavy).monospaced())
+                                    .tracking(1.3)
+                                    .foregroundStyle(.white)
+                                    .padding(10)
+                                    .background(.black.opacity(0.65), in: Capsule())
+                                    .padding(12)
+                                    .allowsHitTesting(false)
+                            }
                             .padding(.horizontal, Theme.pageInset)
                     }
-
-                    if !catalog.featured.isEmpty {
-                        heroCarousel
-                    }
-
                     discoveryShortcuts
-
                     if !library.recents.isEmpty {
-                        section("Jump back in", subtitle: "Where you left off") {
-                            GameShelf(games: Array(library.recents.prefix(12))) { game in
-                                let played = library.playtime(forGameID: game.id)
-                                return played > 0 ? Format.duration(played) : nil
-                            }
-                        }
+                        launchIndex("Recently played", games: Array(library.recents.prefix(12)))
                     }
-
                     if !library.queue.isEmpty {
-                        section("Up next", subtitle: queueSummary) {
-                            GameShelf(games: library.queue) { game in
-                                let estimate = library.estimatedSessionLength(for: game)
-                                return estimate > 0 ? "about \(Format.duration(estimate))" : nil
-                            }
-                        }
+                        launchIndex("Play queue", games: library.queue)
                     }
-
+                    if !catalog.featured.isEmpty {
+                        launchIndex("Featured games", games: Array(catalog.featured.prefix(12)))
+                    }
                     if !library.favorites.isEmpty {
-                        section("Favorites", subtitle: "\(library.favorites.count) saved") {
-                            GameShelf(games: Array(library.favorites.prefix(14)))
-                        }
+                        launchIndex("Your favorites", games: Array(library.favorites.prefix(14)))
                     }
-
                     if !catalog.games.isEmpty {
-                        section("In the cloud",
-                                subtitle: "\(catalog.games.count) games ready to stream") {
-                            GameShelf(games: popular)
-                        }
+                        launchIndex("Cloud catalog", games: popular)
                     }
-
                     SectionHeader(title: "Your activity")
                         .padding(.horizontal, Theme.pageInset)
                     quickActions
@@ -110,71 +96,29 @@ struct HomeView: View {
         }
     }
 
-    private func resumeCard(_ game: Game) -> some View {
-        HStack(spacing: 14) {
-            GameArtwork(url: game.posterURL, cornerRadius: 10)
-                .frame(width: 54, height: 72)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(library.queue.first?.id == game.id ? "UP NEXT" : "CONTINUE PLAYING")
-                    .font(.caption2.weight(.bold).monospaced())
-                    .tracking(1)
-                    .foregroundStyle(.tint)
-                Text(game.title).font(.headline).lineLimit(2)
+    private var masthead: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("ARCVEIL").font(.caption.weight(.heavy).monospaced())
+                    .tracking(4).foregroundStyle(.tint)
+                Text("Ready to play?").font(.largeTitle.weight(.heavy))
+                Text(greeting).font(.subheadline).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 6)
-            Button { stream.play(game) } label: {
-                Image(systemName: "play.fill")
-                    .font(.headline)
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(.white)
-                    .background(Color.accentColor, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Play \(game.title)")
+            Spacer(minLength: 8)
+            Image(systemName: "bolt.horizontal.circle")
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(.tint).accessibilityHidden(true)
         }
-        .padding(12)
-        .modifier(CardSurfaceModifier(shape: Theme.cardShape))
     }
 
-    // MARK: - Hero
-
-    /// How long the queue is likely to take, from how long this player
-    /// usually plays.
-    private var queueSummary: String {
-        let count = library.queue.count
-        guard count > 0 else { return "" }
-        let noun = count == 1 ? "game" : "games"
-        let estimate = library.queueEstimatedLength
-        guard estimate > 0 else { return "\(count) \(noun) queued" }
-        return "\(count) \(noun) queued · about \(Format.duration(estimate)) left"
-    }
-
-    private var heroCarousel: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: Theme.pageInset) {
-                ForEach(catalog.featured) { game in
-                    HeroCard(game: game) { stream.play(game) }
-                        .containerRelativeFrame(.horizontal, count: 1, spacing: 0)
-                        .scrollTransition { content, phase in
-                            content
-                                .opacity(phase.isIdentity ? 1 : 0.55)
-                                .scaleEffect(phase.isIdentity ? 1 : 0.93)
-                        }
-                }
+    private func launchIndex(_ title: String, games: [Game]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: title)
+            ForEach(games) { game in
+                ArcadeGameRow(game: game) { stream.play(game) }
             }
-            .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned)
-        // The inset belongs to the scroll view, not to the row inside it.
-        //
-        // containerRelativeFrame measures the scroll container, so padding
-        // the row gave every card the full width of the screen and then
-        // pushed it in by twenty points: the card ran off the right edge by
-        // exactly the padding, and the page looked shifted. As a safe area
-        // inset the container is measured after the inset, so the card is
-        // the width it is supposed to be.
-        .safeAreaPadding(.horizontal, Theme.pageInset)
+        .padding(.horizontal, Theme.pageInset)
     }
 
     // MARK: - Quick actions

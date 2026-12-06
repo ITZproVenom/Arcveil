@@ -7,6 +7,7 @@ struct StreamView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: AppSettings
     @State private var showingControls = false
+    @State private var showingEnhancements = false
     @StateObject private var guardian = SessionGuard.shared
     @State private var hideTask: Task<Void, Never>?
     @State private var showingStats = false
@@ -98,7 +99,7 @@ struct StreamView: View {
                 }
             }
 
-            if stream.phase == .playing, gamepad.virtualControlsEnabled, !stream.enhancementMenuOpen {
+            if stream.phase == .playing, gamepad.virtualControlsEnabled, !stream.enhancementMenuOpen, !showingEnhancements {
                 StreamTouchControls(bridge: gamepad)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
@@ -107,7 +108,12 @@ struct StreamView: View {
 
             // The command palette is above the virtual controller but claims
             // only its own rectangle. No gesture is attached to the game.
-            if stream.phase == .playing, showingControls {
+            if stream.phase == .playing, showingEnhancements {
+                enhancementPanel
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.opacity)
+            }
+            if stream.phase == .playing, showingControls, !showingEnhancements {
                 hud
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
@@ -116,7 +122,7 @@ struct StreamView: View {
             // A guaranteed way back to the overlay. The page owns the touches
             // over the video, so there has to be something that is always
             // present and unambiguously ours.
-            if stream.phase == .playing, !showingControls {
+            if stream.phase == .playing, !showingControls, !showingEnhancements {
                 VStack {
                     Button {
                         withAnimation(.smooth(duration: 0.25)) { showingControls = true }
@@ -172,6 +178,7 @@ struct StreamView: View {
         // handle above brings them back.
         .onChange(of: stream.overlayRequest) { _, _ in
             guard stream.phase == .playing else { return }
+            showingEnhancements = false
             withAnimation(.smooth(duration: 0.25)) { showingControls = true }
             scheduleHide()
         }
@@ -185,6 +192,7 @@ struct StreamView: View {
             if phase != .playing {
                 hideTask?.cancel()
                 showingControls = false
+                showingEnhancements = false
                 gamepad.clearTouchInput()
             }
             if phase == .idle { gamepad.hideVirtualControls() }
@@ -330,7 +338,7 @@ struct StreamView: View {
     /// True whenever the app is drawing anything over the game.
     private var overlayShowing: Bool {
         stream.phase != .playing || showingControls
-            || showingStats || stream.notice != nil
+            || showingEnhancements || showingStats || stream.notice != nil
     }
 
     private var hud: some View {
@@ -376,10 +384,9 @@ struct StreamView: View {
                         else { gamepad.showVirtualControls() }
                     }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
-                    command(stream.enhancementMenuOpen ? "Close tweaks" : "Enhancements", "slider.horizontal.3",
-                            active: stream.enhancementMenuOpen) {
+                    command("Enhancements", "slider.horizontal.3") {
                         closeMenu()
-                        stream.toggleEnhancementMenu()
+                        withAnimation(.smooth(duration: 0.2)) { showingEnhancements = true }
                     }
                     command(recorder.isRecording ? "Stop clip" : "Record", "record.circle",
                             active: recorder.isRecording) {
@@ -418,6 +425,86 @@ struct StreamView: View {
         .modifier(SmokeGlass(shape: RoundedRectangle(cornerRadius: 20), dark: true))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.14), lineWidth: 1).allowsHitTesting(false))
         .padding(8)
+    }
+
+    /// A native settings panel; opening it never depends on the web script.
+    private var enhancementPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("STREAM LAB").font(.caption2.weight(.heavy).monospaced()).tracking(2)
+                        .foregroundStyle(Color.accentColor)
+                    Text("Enhancements").font(.headline)
+                }
+                Spacer()
+                Button {
+                    showingEnhancements = false
+                } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close enhancements")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle("Picture adjustments", isOn: $settings.enhancerEnabled)
+                    if settings.enhancerEnabled {
+                        enhancementSlider("Sharpness", value: $settings.sharpness, range: 0...5)
+                        enhancementSlider("Saturation", value: $settings.saturation, range: 50...150)
+                        enhancementSlider("Contrast", value: $settings.contrast, range: 50...150)
+                        Button("Reset picture") {
+                            settings.sharpness = 0
+                            settings.saturation = 100
+                            settings.contrast = 100
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Divider()
+                    Toggle("Prefer HEVC", isOn: $settings.preferHEVC)
+                    enhancementSlider("Bitrate cap (Mbps)", value: $settings.maxBitrateMbps, range: 0...50)
+                    Text("0 = automatic. Codec and bitrate changes may require reconnecting.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Reconnect to apply") {
+                        showingEnhancements = false
+                        stream.retry()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    if stream.usesLegacyBetterXCloud {
+                        Divider()
+                        Button(stream.enhancementMenuOpen ? "Close upstream Better xCloud" : "Open upstream Better xCloud") {
+                            showingEnhancements = false
+                            stream.toggleEnhancementMenu()
+                        }
+                        .buttonStyle(.bordered)
+                        Text("Upstream options require a compatible legacy Xbox page.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.bottom, 8)
+            }
+        }
+        .padding(14)
+        .frame(width: 310)
+        .frame(maxHeight: heightClass == .compact ? 290 : 470)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .background(Theme.smokeTint, in: RoundedRectangle(cornerRadius: 20))
+        .padding(8)
+    }
+
+    private func enhancementSlider(_ title: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(value.wrappedValue)").monospacedDigit()
+            }
+            Slider(value: Binding(get: { Double(value.wrappedValue) },
+                                  set: { value.wrappedValue = Int($0) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
+                .accessibilityLabel(title)
+        }
     }
 
     private func closeMenu() {

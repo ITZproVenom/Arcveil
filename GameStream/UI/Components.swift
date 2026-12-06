@@ -434,3 +434,45 @@ enum Format {
         ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
     }
 }
+
+struct ArcadeGameRow: View {
+    let game: Game
+    var detail: String? = nil
+    let play: () -> Void
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NavigationLink(value: game) {
+                HStack(spacing: 12) {
+                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 10)
+                        .frame(width: 96, height: 64).clipped()
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(game.title).font(.subheadline.weight(.bold))
+                            .foregroundStyle(.primary).lineLimit(2)
+                        Text(detail ?? game.genre).font(.caption)
+                            .foregroundStyle(.secondary).lineLimit(1)
+                        if library.isFavorite(game) {
+                            Image(systemName: "heart.fill").font(.caption2).foregroundStyle(.pink)
+                                .accessibilityLabel("Favorite")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button(action: play) {
+                Image(systemName: "play.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Play \(game.title)")
+        }
+        .padding(8)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
