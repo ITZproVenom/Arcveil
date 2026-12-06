@@ -8,13 +8,17 @@
 	     WEBCREDENTIALS service type before a WKWebView will create or use a
 	     passkey; applinks: alone does not enable WebAuthn, and without it the
 	     site's passkey button fails with NotAllowedError and Microsoft's page
-	     just reloads. Microsoft's consumer sign-in runs on login.live.com
+	     just reloads. These declarations alone do not grant access: Apple also
+	     verifies the site's association and the installed app's signing identity.
+	     Microsoft may use login.microsoft.com as a passkey relying party.
+	     Microsoft's consumer sign-in runs on login.live.com
 	     (work/school on login.microsoftonline.com, with account.microsoft.com
 	     in the redirect chain); Xbox itself is www.xbox.com / play.xbox.com.
 	     applinks: entries are kept alongside for universal-link behaviour. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:login.live.com</string>
+		<string>webcredentials:login.microsoft.com</string>
 		<string>webcredentials:login.microsoftonline.com</string>
 		<string>webcredentials:account.microsoft.com</string>
 		<string>webcredentials:www.xbox.com</string>

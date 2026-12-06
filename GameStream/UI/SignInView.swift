@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 
 /// The sign-in surface: Microsoft's own page, unmodified.
 ///
@@ -13,6 +14,9 @@ struct SignInView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var reloadToken = 0
+    @State private var passkeyMessage: String?
+    @State private var requestingPasskeys = false
+    @State private var showPasskeyHelp = false
 
     var body: some View {
         NavigationStack {
@@ -30,12 +34,30 @@ struct SignInView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
+                        Task { await preparePasskeys() }
+                    } label: {
+                        if requestingPasskeys {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "person.badge.key")
+                        }
+                    }
+                    .disabled(requestingPasskeys)
+                    .accessibilityLabel("Use a Microsoft passkey")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
                         reloadToken &+= 1
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                     .accessibilityLabel("Reload the page")
                 }
+            }
+            .alert("Microsoft passkeys", isPresented: $showPasskeyHelp) {
+                Button("Continue", role: .cancel) { }
+            } message: {
+                Text(passkeyMessage ?? "Choose a passkey on Microsoft's sign-in page.")
             }
             .task {
                 auth.beginWatching()
@@ -48,6 +70,34 @@ struct SignInView: View {
                 if state.isSignedIn { dismiss() }
             }
         }
+    }
+
+    /// WebKit owns the WebAuthn ceremony. Never manufacture an assertion,
+    /// intercept credentials, or treat access permission as an Xbox login.
+    @MainActor
+    private func preparePasskeys() async {
+        guard !requestingPasskeys else { return }
+        requestingPasskeys = true
+        defer { requestingPasskeys = false }
+
+        let manager = ASAuthorizationWebBrowserPublicKeyCredentialManager()
+        var state = manager.authorizationStateForPlatformCredentials
+        if state == .notDetermined {
+            state = await manager.requestAuthorizationForPublicKeyCredentials()
+        }
+        guard !Task.isCancelled, !auth.state.isSignedIn else { return }
+
+        switch state {
+        case .authorized:
+            passkeyMessage = "Passkey access is allowed. Choose Sign-in options, then your passkey on Microsoft's page. iOS will show its credential picker if the website and app are eligible."
+        case .denied:
+            passkeyMessage = "iOS did not grant browser passkey access. You can still try Microsoft's passkey option, or use your password, Authenticator, or another sign-in method. Sideloaded apps may not qualify for passkey access."
+        case .notDetermined:
+            passkeyMessage = "Passkey access has not been granted. Choose a sign-in method on Microsoft's page."
+        @unknown default:
+            passkeyMessage = "Choose a sign-in method on Microsoft's page."
+        }
+        showPasskeyHelp = true
     }
 
     private var statusBar: some View {
@@ -114,7 +164,7 @@ struct WelcomeView: View {
                         }
 
                         Text("Sign in with your Microsoft account to play the games included "
-                             + "with Xbox Game Pass Ultimate. The sign-in page is Microsoft's own.")
+                             + "with Xbox Game Pass Ultimate. Use your password or a passkey when Microsoft offers it.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

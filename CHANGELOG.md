@@ -1,5 +1,7 @@
 ## Unreleased (iOS beta)
 
+- Experimental Microsoft passkey access: request iOS credential permission from the sign-in toolbar, preserve the login popup's browser identity, and keep the existing password/MFA fallback. Actual passkey availability depends on Apple signing and Microsoft's domain association; permission alone does not sign in.
+
 The stream starts and keeps running, the account stays signed in, and the
 app has been made to work in the orientation and with the hands it is
 actually used with.

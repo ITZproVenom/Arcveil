@@ -673,7 +673,10 @@ struct XboxWebView: UIViewRepresentable {
                 // the rest of the app reads.
                 configuration.websiteDataStore = .default()
                 let popup = WKWebView(frame: webView.bounds, configuration: configuration)
-                popup.customUserAgent = XboxAuth.userAgent
+                // Preserve the opener's user agent: advertising a different,
+                // obsolete browser to the credential popup can change the
+                // provider's WebAuthn capabilities mid-flow.
+                popup.customUserAgent = webView.customUserAgent
                 popup.navigationDelegate = self
                 popup.uiDelegate = self
                 popup.autoresizingMask = [.flexibleWidth, .flexibleHeight]
