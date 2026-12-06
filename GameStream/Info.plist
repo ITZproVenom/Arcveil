@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>GameStream</string>
+	<string>Arcveil</string>
 	<key>CFBundleDisplayName</key>
-	<string>GameStream</string>
+	<string>Arcveil</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.gamestream.app</string>
 	<key>CFBundleExecutable</key>

@@ -29,7 +29,7 @@ enum StreamCapture {
                     ? "Saved to Photos at \(width)×\(height)."
                     : "Saved to Photos at \(width)×\(height) — \(method)."
             case .denied:
-                return "GameStream cannot add to Photos. Allow it in iOS Settings."
+                return "Arcveil cannot add to Photos. Allow it in iOS Settings."
             case .failed(let reason):
                 return "Screenshot failed: \(reason)"
             }

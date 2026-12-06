@@ -6,7 +6,7 @@
 
 # ▰ 01 / Jack in
 
-Arcveil (formerly GameStream) is a native Xbox Cloud Gaming client. Your game library, your controls, and room for exactly as much neon as you want.
+Arcveil is a native Xbox Cloud Gaming client. Your game library, your controls, and room for exactly as much neon as you want.
 
 | Platform | Stable | Beta |
 | :--- | :--- | :--- |

@@ -67,7 +67,7 @@ enum CrashReporter {
         descriptor = handle?.fileDescriptor ?? -1
         guard descriptor >= 0 else { return }
 
-        header = strdup("GameStream \(AppInfo.fullVersionLine) on \(AppInfo.deviceLine)\n")
+        header = strdup("Arcveil \(AppInfo.fullVersionLine) on \(AppInfo.deviceLine)\n")
         let buffer = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(
             capacity: Int(frameLimit)
         )
@@ -117,7 +117,7 @@ enum CrashReporter {
 
     private static func record(_ exception: NSException) {
         var lines = [
-            "GameStream \(AppInfo.fullVersionLine) on \(AppInfo.deviceLine)",
+            "Arcveil \(AppInfo.fullVersionLine) on \(AppInfo.deviceLine)",
             "",
             "=== uncaught exception ===",
             exception.name.rawValue,

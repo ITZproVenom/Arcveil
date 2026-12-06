@@ -1,4 +1,4 @@
-name: Build iOS Beta IPA
+name: Build Arcveil iOS Beta IPA
 
 # Every build from this workflow publishes to the BETA channel only.
 # The stable pointer (latest-ios) is never created, moved, or deleted here.
@@ -56,7 +56,7 @@ jobs:
           python3 -m venv .icon-venv
           .icon-venv/bin/pip install --quiet --upgrade pip
           .icon-venv/bin/pip install --quiet 'pillow>=10'
-          .icon-venv/bin/python scripts/install_icons.py
+          .icon-venv/bin/python scripts/install_icons.py --arcveil-ios
           python3 - <<'PY'
           import struct, sys
           path = "GameStream/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
@@ -205,12 +205,12 @@ jobs:
           mkdir -p build/Payload
           rm -rf build/Payload/GameStream.app
           cp -R "$APP" build/Payload/
-          (cd build && zip -qr GameStream-unsigned.ipa Payload)
-          ls -lh build/GameStream-unsigned.ipa
+          (cd build && zip -qr Arcveil-unsigned.ipa Payload)
+          ls -lh build/Arcveil-unsigned.ipa
 
           python3 - <<'PY'
           import plistlib, sys, zipfile
-          archive = zipfile.ZipFile("build/GameStream-unsigned.ipa")
+          archive = zipfile.ZipFile("build/Arcveil-unsigned.ipa")
           names = archive.namelist()
           if not any(name.endswith("Assets.car") for name in names):
               sys.exit("IPA has no asset catalog - the app icon would be blank")
@@ -219,6 +219,22 @@ jobs:
               sys.exit("IPA has no Info.plist")
           info = plistlib.loads(archive.read(plist[0]))
           print("version", info.get("CFBundleShortVersionString"), "build", info.get("CFBundleVersion"))
+          expected = {
+              "CFBundleDisplayName": "Arcveil",
+              "CFBundleName": "Arcveil",
+              "CFBundleIdentifier": "com.gamestream.app",
+              "CFBundleVersion": "${{ steps.version.outputs.build }}",
+              "CFBundleShortVersionString": "${{ steps.version.outputs.short }}",
+              "GSChannel": "beta",
+              "GSCommit": "${{ steps.version.outputs.commit }}",
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  sys.exit(f"wrong packaged identity: {key}={info.get(key)!r}, expected {value!r}")
+          primary = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+          if not primary.get("CFBundleIconName") and not primary.get("CFBundleIconFiles"):
+              sys.exit("packaged Info.plist has no primary app icon")
+          print("Arcveil name, upgrade-compatible identifier, build and icon metadata verified")
           if not info.get("CFBundleShortVersionString", "").startswith("2."):
               sys.exit("unexpected version in the packaged app")
           # Passkeys need the webcredentials associated-domains entitlement
@@ -289,7 +305,7 @@ jobs:
               "---",
               "",
               "### Install",
-              "Download **GameStream-unsigned.ipa** and sideload it with AltStore, "
+              "Download **Arcveil-unsigned.ipa** and sideload it with AltStore, "
               "Sideloadly, or TrollStore.",
               "",
               f"Always-current beta: [`latest-ios-beta`](https://github.com/{'${{ github.repository }}'}/releases/tag/latest-ios-beta)",
@@ -303,8 +319,8 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GameStream-beta-ipa
-          path: build/GameStream-unsigned.ipa
+          name: Arcveil-beta-ipa
+          path: build/Arcveil-unsigned.ipa
           if-no-files-found: error
 
       - name: Publish beta release
@@ -314,7 +330,7 @@ jobs:
           tag_name: ${{ steps.notes.outputs.tag }}
           name: ${{ steps.notes.outputs.name }}
           body_path: release_notes.md
-          files: build/GameStream-unsigned.ipa
+          files: build/Arcveil-unsigned.ipa
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: true
@@ -341,15 +357,15 @@ jobs:
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/latest-ios-beta" \
             | python3 -c "import sys,json;d=json.load(sys.stdin);print(next((a['browser_download_url'] for a in d.get('assets',[]) if a['name'].endswith('.ipa')),''))")
           if [ -n "$ASSET_URL" ]; then
-            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o backup/GameStream-unsigned.ipa "$ASSET_URL"
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o backup/Arcveil-unsigned.ipa "$ASSET_URL"
           fi
           set -e
-          if [ -s backup/GameStream-unsigned.ipa ]; then
+          if [ -s backup/Arcveil-unsigned.ipa ]; then
             # Neither of these may stop the build: the rollback is there
             # to be helpful, and the build is the point.
             gh release delete ios-known-good --yes --cleanup-tag 2>/dev/null || true
             gh release create ios-known-good \
-              backup/GameStream-unsigned.ipa \
+              backup/Arcveil-unsigned.ipa \
               --title "iOS - the build before the latest" \
               --notes "The build that was published before this one. Install it if the newest build does not work for you." \
               --prerelease || echo "the rollback could not be published"
@@ -366,7 +382,7 @@ jobs:
           set -euo pipefail
           gh release delete latest-ios-beta --yes --cleanup-tag 2>/dev/null || true
           gh release create latest-ios-beta \
-            build/GameStream-unsigned.ipa \
-            --title "iOS Beta - latest" \
+            build/Arcveil-unsigned.ipa \
+            --title "Arcveil iOS Beta - latest" \
             --notes-file release_notes.md \
             --prerelease

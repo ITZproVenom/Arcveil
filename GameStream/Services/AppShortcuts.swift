@@ -24,7 +24,7 @@ struct PlayGameIntent: AppIntent {
 
 struct OpenLibraryIntent: AppIntent {
     static var title: LocalizedStringResource = "Open my library"
-    static var description = IntentDescription("Opens your GameStream library.")
+    static var description = IntentDescription("Opens your Arcveil library.")
     static var openAppWhenRun = true
 
     @MainActor

@@ -170,7 +170,7 @@ final class AppLog: ObservableObject {
     /// was: which renderer, which controller, what the connection measured.
     func exportText(context: [String] = []) -> String {
         let header = [
-            "GameStream diagnostics",
+            "Arcveil diagnostics",
             "Version \(AppInfo.fullVersionLine)",
             "Device \(AppInfo.deviceLine)",
             "Exported \(Date().formatted(date: .abbreviated, time: .standard))",

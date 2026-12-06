@@ -30,7 +30,7 @@ enum SpotlightIndex {
             attributes.contentDescription = game.tagline.isEmpty
                 ? "\(game.genre) on Xbox Cloud Gaming"
                 : game.tagline
-            attributes.keywords = [game.genre, "Xbox", "cloud", "GameStream"]
+            attributes.keywords = [game.genre, "Xbox", "cloud", "Arcveil"]
             let item = CSSearchableItem(uniqueIdentifier: game.id,
                                         domainIdentifier: domain,
                                         attributeSet: attributes)
