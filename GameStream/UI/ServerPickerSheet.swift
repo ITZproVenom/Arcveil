@@ -18,6 +18,11 @@ struct ServerPickerSheet: View {
         NavigationStack {
             List {
                 Section {
+                    ArcveilPageHeader(eyebrow: "CONNECTION", title: "Choose a server",
+                                      subtitle: game.title)
+                        .listRowBackground(Color.clear)
+                }
+                Section {
                     if servers.servers.isEmpty {
                         // The list comes from the service's own answer, so
                         // it may not have arrived yet.
@@ -56,6 +61,8 @@ struct ServerPickerSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background { AuroraBackground() }
             .navigationTitle("Cloud server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -8,7 +8,6 @@ struct GameDetailView: View {
     @EnvironmentObject private var stream: StreamCoordinator
 
     @State private var showingLists = false
-    @Namespace private var glass
     /// A phone held sideways has about 390 points of height; a three
     /// hundred point hero took most of the screen.
     @Environment(\.verticalSizeClass) private var heightClass
@@ -136,20 +135,17 @@ struct GameDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle(radius: 12))
-                .glassEffectID("play", in: glass)
 
                 GlassIconButton(systemImage: library.isFavorite(game) ? "heart.fill" : "heart",
                                 label: library.isFavorite(game) ? "Remove favorite" : "Add favorite") {
                     withAnimation(.smooth) { library.toggleFavorite(game) }
                 }
-                .glassEffectID("favorite", in: glass)
 
                 GlassIconButton(systemImage: library.isQueued(game)
                                 ? "text.badge.minus" : "text.badge.plus",
                                 label: library.isQueued(game) ? "Remove from Up next" : "Add to Up next") {
                     withAnimation(.smooth) { library.toggleQueue(game) }
                 }
-                .glassEffectID("queue", in: glass)
             }
         }
         .padding(.horizontal, Theme.pageInset)

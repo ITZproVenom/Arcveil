@@ -29,16 +29,16 @@ struct HomeView: View {
                                       subtitle: "Your next game is one tap away.")
                         .padding(.horizontal, Theme.pageInset)
 
-                    if let recent = library.recents.first {
+                    if let recent = library.queue.first ?? library.recents.first {
                         resumeCard(recent)
                             .padding(.horizontal, Theme.pageInset)
                     }
 
                     if !catalog.featured.isEmpty {
-                        section("Featured", subtitle: "Explore the cloud catalog") {
-                            heroCarousel
-                        }
+                        heroCarousel
                     }
+
+                    discoveryShortcuts
 
                     if !library.recents.isEmpty {
                         section("Jump back in", subtitle: "Where you left off") {
@@ -115,7 +115,7 @@ struct HomeView: View {
             GameArtwork(url: game.posterURL, cornerRadius: 10)
                 .frame(width: 54, height: 72)
             VStack(alignment: .leading, spacing: 5) {
-                Text("CONTINUE PLAYING")
+                Text(library.queue.first?.id == game.id ? "UP NEXT" : "CONTINUE PLAYING")
                     .font(.caption2.weight(.bold).monospaced())
                     .tracking(1)
                     .foregroundStyle(.tint)
@@ -178,6 +178,31 @@ struct HomeView: View {
     }
 
     // MARK: - Quick actions
+
+    private var discoveryShortcuts: some View {
+        HStack(spacing: 10) {
+            shortcut("Browse games", "square.grid.2x2") {
+                RootView.Navigator.shared.tab = .search
+            }
+            shortcut("Surprise me", "shuffle") { surpriseMe() }
+        }
+        .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func shortcut(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 9) {
+                Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(.tint)
+                Text(title).font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .modifier(CardSurfaceModifier(shape: Theme.cardShape))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
 
     private var quickActions: some View {
         // Three columns are used only when the scaled minimum fits. Narrow
@@ -243,7 +268,6 @@ struct HeroCard: View {
     let game: Game
     let play: () -> Void
 
-    @Namespace private var glass
     @Environment(\.verticalSizeClass) private var heightClass
     @State private var availableWidth: CGFloat = 0
 
@@ -283,10 +307,7 @@ struct HeroCard: View {
                     .foregroundStyle(.white)
                     .lineLimit(2)
 
-                // A glass container lets these two controls share one piece of
-                // glass and morph together instead of reading as two stickers.
-                GlassEffectContainer(spacing: 12) {
-                    HStack(spacing: 12) {
+                HStack(spacing: 12) {
                         Button(action: play) {
                             HStack(spacing: Theme.iconLabelSpacing) {
                                 Image(systemName: "play.fill")
@@ -299,7 +320,6 @@ struct HeroCard: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.roundedRectangle(radius: 12))
-                        .glassEffectID("play", in: glass)
 
                         NavigationLink(value: game) {
                             Text("Details")
@@ -310,8 +330,6 @@ struct HeroCard: View {
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.roundedRectangle(radius: 12))
                         .tint(.white)
-                        .glassEffectID("details", in: glass)
-                    }
                 }
             }
             .padding(20)

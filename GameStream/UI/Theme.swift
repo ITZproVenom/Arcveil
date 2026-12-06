@@ -83,9 +83,7 @@ enum Theme {
         max(space4, outer - inset)
     }
 
-    static var posterRadius: CGFloat {
-        nestedRadius(outer: tileRadius, inset: cardContentInset)
-    }
+    static var posterRadius: CGFloat { tileRadius }
 }
 
 /// The animated backdrop every screen sits on.

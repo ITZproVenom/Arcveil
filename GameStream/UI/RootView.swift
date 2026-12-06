@@ -119,30 +119,33 @@ struct RootView: View {
         TabView(selection: $navigator.tab) {
             Tab("Play", systemImage: "gamecontroller.fill", value: .home) {
                 HomeView(showingBrowser: $showingBrowser)
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Library", systemImage: "square.stack.fill", value: .library) {
                 LibraryView()
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Discover", systemImage: "magnifyingglass", value: .search) {
                 SearchView()
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Insights", systemImage: "chart.bar.fill", value: .stats) {
                 StatsView()
+                    .toolbar(.hidden, for: .tabBar)
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
                 SettingsView(showingBrowser: $showingBrowser)
+                    .toolbar(.hidden, for: .tabBar)
             }
         }
         .environment(\.gameStreamSessionActive, stream.phase.isActive)
-        // Keep the five destinations stable instead of shifting them as the
-        // user scrolls. The resume accessory remains available on each tab.
-        .tabBarMinimizeBehavior(.never)
-        .tabViewBottomAccessory {
-            ResumeAccessory()
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ArcveilDock(selection: $navigator.tab)
         }
         // The player covers everything, and dismissing it always ends the
         // session cleanly so Insights and the idle timer stay correct.
@@ -200,6 +203,63 @@ struct RootView: View {
                     }
             }
         }
+    }
+}
+
+/// Native tab selection still owns each navigation stack; only its visible
+/// chrome is replaced. The safe-area inset keeps scroll content and keyboard
+/// navigation separate from the dock.
+private struct ArcveilDock: View {
+    @Binding var selection: RootView.MainTab
+    @Environment(\.colorScheme) private var scheme
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if selection != .home && (library.queue.first != nil || library.recents.first != nil) {
+                ResumeAccessory()
+                    .padding(.vertical, 8)
+                Divider().opacity(0.5)
+            }
+            HStack(spacing: 0) {
+                item(.home, "Play", "gamecontroller.fill")
+                item(.library, "Library", "square.stack")
+                item(.search, "Discover", "magnifyingglass")
+                item(.stats, "Insights", "chart.bar.xaxis")
+                item(.settings, "Settings", "gearshape")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+        }
+        .background(Theme.panel(scheme).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func item(_ tab: RootView.MainTab, _ name: String, _ icon: String) -> some View {
+        let selected = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            VStack(spacing: 3) {
+                Capsule()
+                    .fill(selected ? settings.accent.color : .clear)
+                    .frame(width: 20, height: 3)
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: selected ? .bold : .medium))
+                    .frame(height: 24)
+                Text(name)
+                    .font(.caption2.weight(selected ? .bold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(selected ? settings.accent.color : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 49)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
