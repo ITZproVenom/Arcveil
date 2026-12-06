@@ -158,7 +158,18 @@ def write_android(data: bytes) -> None:
 
 
 def main() -> None:
-    # Always generate a fresh opaque multi-size icon set in CI
+    # Arcveil beta's icon is independent of the legacy Android artwork.
+    if sys.argv[1:] == ["--arcveil-ios"]:
+        from generate_arcveil_icon import make_icon
+        import io
+        buffer = io.BytesIO()
+        make_icon(1024).save(buffer, "PNG", optimize=True)
+        data = buffer.getvalue()
+        require_icon(data, "Arcveil beta icon")
+        write_ios(data)
+        return
+    if sys.argv[1:]:
+        raise SystemExit("unknown arguments")
     data = try_generate()
     require_icon(data, "final icon")
     write_ios(data)

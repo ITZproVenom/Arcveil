@@ -184,7 +184,7 @@ struct GameStreamApp: App {
     private let memoryWarning = MemoryWarningObserver()
 
     private func startUp() async {
-        AppLog.shared.info("app", "GameStream \(AppInfo.versionLine) starting")
+        AppLog.shared.info("app", "Arcveil \(AppInfo.versionLine) starting")
         if let summary = CrashReporter.pendingSummary {
             AppLog.shared.error("app", "the previous run ended in \(summary); "
                                 + "the report is in Settings, Diagnostics")

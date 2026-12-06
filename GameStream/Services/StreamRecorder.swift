@@ -272,7 +272,7 @@ final class StreamRecorder: NSObject, ObservableObject {
 
         state = .starting
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("gamestream-\(Int(Date().timeIntervalSince1970)).mp4")
+            .appendingPathComponent("arcveil-\(Int(Date().timeIntervalSince1970)).mp4")
         try? FileManager.default.removeItem(at: url)
         outputURL = url
 
@@ -440,7 +440,7 @@ final class StreamRecorder: NSObject, ObservableObject {
             PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
         }
         guard status == .authorized || status == .limited else {
-            return "GameStream cannot add to Photos. Allow it in iOS Settings."
+            return "Arcveil cannot add to Photos. Allow it in iOS Settings."
         }
         do {
             try await PHPhotoLibrary.shared().performChanges {
@@ -477,7 +477,7 @@ final class StreamRecorder: NSObject, ObservableObject {
         }
 
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("gamestream-\(Int(Date().timeIntervalSince1970)).mp4")
+            .appendingPathComponent("arcveil-\(Int(Date().timeIntervalSince1970)).mp4")
         try? FileManager.default.removeItem(at: url)
         guard FileManager.default.createFile(atPath: url.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: url) else { return false }

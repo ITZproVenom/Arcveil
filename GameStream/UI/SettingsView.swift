@@ -407,7 +407,7 @@ struct SettingsView: View {
             return "Xbox decides. The on-screen pad appears for the games "
                 + "Microsoft built a layout for."
         case .everyGame:
-            return "GameStream asks for touch input on every game by rewriting the "
+            return "Arcveil asks for touch input on every game by rewriting the "
                 + "session configuration on its way to Xbox. Games without a layout "
                 + "of their own get the generic overlay, and if the server refuses "
                 + "it is reported here rather than ignored. Applies to the next launch."
@@ -518,7 +518,7 @@ struct SettingsView: View {
             }
             SettingsDivider()
             VStack(alignment: .leading, spacing: 5) {
-                setting("Match the in-stream menus to GameStream", icon: "paintbrush",
+                setting("Match the in-stream menus to Arcveil", icon: "paintbrush",
                        isOn: $settings.matchStreamStyle)
                 Text("Restyles the streaming enhancement's own menus with the app's "
                      + "accent colour, translucency and type. Takes effect the next "
@@ -778,7 +778,7 @@ struct SettingsView: View {
 
             SettingsDivider()
 
-            setting("GameStream enhancements", icon: "slider.horizontal.3",
+            setting("Arcveil enhancements", icon: "slider.horizontal.3",
                        isOn: $settings.enhancerEnabled)
             Text("Our own in-page layer. It edits the session description before "
                  + "the stream is negotiated, which is where the codec and the "
