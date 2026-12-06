@@ -613,6 +613,12 @@ final class StreamCoordinator: ObservableObject {
 
     private var enhancementCommandPending = false
 
+    func syncEnhancementVisibility(_ visible: Bool) {
+        guard phase == .playing, usesLegacyBetterXCloud, !enhancementCommandPending,
+              enhancementMenuOpen != visible else { return }
+        enhancementMenuOpen = visible
+    }
+
     /// Set the HUD's open state only after the page confirms it mounted the
     /// menu. A stale response from a reconnect must not update the new page.
     func toggleEnhancementMenu() {

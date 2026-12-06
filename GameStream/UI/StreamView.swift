@@ -338,7 +338,7 @@ struct StreamView: View {
     /// True whenever the app is drawing anything over the game.
     private var overlayShowing: Bool {
         stream.phase != .playing || showingControls
-            || showingEnhancements || showingStats || stream.notice != nil
+            || showingEnhancements || stream.enhancementMenuOpen || showingStats || stream.notice != nil
     }
 
     private var hud: some View {

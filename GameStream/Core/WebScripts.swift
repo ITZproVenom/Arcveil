@@ -2220,7 +2220,8 @@ enum WebScripts {
                 // missing the menu simply did nothing.
                 var bx = "no";
                 try {
-                    if (window.__gsCommand) bx = window.__gsCommand("bxStatus");
+                    if (window.__arcveilBx) bx = window.__arcveilBx.status();
+                    else if (window.__gsCommand) bx = window.__gsCommand("bxStatus");
                     else if (typeof window.BX_EXPOSED !== "undefined") bx = "exported";
                     else if (typeof SettingsDialog !== "undefined") bx = "dialog only";
                 } catch (e) {}
@@ -2247,6 +2248,7 @@ enum WebScripts {
                     platform: platform,
                     userAgent: ua,
                     bx: bx,
+                    bxVisible: window.__arcveilBx ? window.__arcveilBx.visible() : false,
                     region: region,
                     buttons: labels,
                     dialogs: dialog
