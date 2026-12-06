@@ -235,7 +235,7 @@ jobs:
           if not primary.get("CFBundleIconName") and not primary.get("CFBundleIconFiles"):
               sys.exit("packaged Info.plist has no primary app icon")
           print("Arcveil name, new Arcveil identifier, build and icon metadata verified")
-          if not info.get("CFBundleShortVersionString", "").startswith("2."):
+          if not info.get("CFBundleShortVersionString", "").startswith("3."):
               sys.exit("unexpected version in the packaged app")
           # Passkeys need the webcredentials associated-domains entitlement
           # embedded in the binary's signature; an IPA without it cannot use

@@ -1,5 +1,9 @@
 ## Unreleased (iOS beta)
 
+### Arcveil 3.0
+
+- Start the 3.0 beta release series with the independent Arcveil iOS identity, the redesigned native interface, Liquid Glass navigation, and the latest player and Discover improvements. This is a beta, not a stable promotion.
+
 - Changed the iOS bundle identifier to `com.arcveil.app`, including the packaging signature identifier and IPA validation. This is a new app identity: existing GameStream installs and data may not migrate automatically. The existing URL scheme remains for shortcut compatibility; stable is unchanged.
 
 - Discover now debounces typing, cancels obsolete Xbox search views, rejects stale callbacks, and prioritizes live results over catalog fallback.
