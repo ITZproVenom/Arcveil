@@ -11,6 +11,7 @@ struct SearchView: View {
     @State private var submittedSearchURL: URL?
     @State private var submittedSearchQuery = ""
     @State private var liveGames: [Game] = []
+    @State private var localGames: [Game] = []
     @State private var liveSearchStatus = "idle"
     @State private var liveSearchMessage = ""
     @State private var searchReloadToken = 0
@@ -83,6 +84,8 @@ struct SearchView: View {
                     }
                     genreCounts = counts
                 }
+                .task(id: query) { refreshLocalResults() }
+                .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
         }
@@ -128,6 +131,21 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let direct = directTarget(for: clean) {
                     directLaunchCard(direct)
+                }
+                if !localGames.isEmpty {
+                    let liveIDs = Set(submittedSearchQuery.caseInsensitiveCompare(clean) == .orderedSame
+                                      ? liveGames.map { $0.id.lowercased() } : [])
+                    let matches = localGames.filter { !liveIDs.contains($0.id.lowercased()) }
+                    if !matches.isEmpty {
+                        SectionHeader(title: "On your catalog", subtitle: "Instant matches")
+                            .padding(.horizontal, Theme.pageInset)
+                        LazyVStack(spacing: 10) {
+                            ForEach(matches) { game in
+                                ArcadeGameRow(game: game) { stream.play(game) }
+                            }
+                        }
+                        .padding(.horizontal, Theme.pageInset)
+                    }
                 }
                 catalogSearchContent(for: clean)
             }
@@ -212,6 +230,11 @@ struct SearchView: View {
             }
         }
         .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func refreshLocalResults() {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        localGames = clean.isEmpty ? [] : Array(catalog.search(clean).prefix(20))
     }
 
     private func openXboxResults(for value: String? = nil) {

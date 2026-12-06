@@ -51,6 +51,8 @@ struct LibraryView: View {
         nonmutating set { shelfSelection = newValue.rawValue }
     }
     @State private var sort: Sort = .custom
+    @State private var collectionQuery = ""
+    @AppStorage("arcveil.library.grid") private var artworkGrid = false
     @State private var genre: String?
     @State private var newListName = ""
     @State private var showingNewList = false
@@ -88,6 +90,7 @@ struct LibraryView: View {
                         if shelf == .lists {
                             ListsSection(showingNewList: $showingNewList)
                         } else {
+                            collectionTools
                             if !genres.isEmpty { genreFilter }
                             gamesGrid
                         }
@@ -182,6 +185,8 @@ struct LibraryView: View {
         Button {
             shelf = item
             genre = nil
+            collectionQuery = ""
+            sort = .custom
             collectionOverview = false
         } label: {
             VStack(alignment: .leading, spacing: 8) {
@@ -231,6 +236,33 @@ struct LibraryView: View {
         }
     }
 
+    private var collectionTools: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Filter this collection", text: $collectionQuery)
+                .autocorrectionDisabled()
+            if !collectionQuery.isEmpty {
+                Button { collectionQuery = "" } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear collection filter")
+            }
+            if shelf != .queue {
+                Button { artworkGrid.toggle() } label: {
+                    Image(systemName: artworkGrid ? "list.bullet" : "square.grid.2x2")
+                        .frame(width: 44, height: 44)
+                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(artworkGrid ? "Switch to list" : "Switch to artwork grid")
+            }
+        }
+        .padding(8)
+        .background(Color.primary.opacity(0.06), in: Theme.cardShape)
+        .padding(.horizontal, Theme.pageInset)
+    }
+
     private var genreFilter: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
@@ -261,7 +293,12 @@ struct LibraryView: View {
     @ViewBuilder
     private var gamesGrid: some View {
         if games.isEmpty {
-            if shelf == .allGames, catalog.isLoading {
+            if !collectionQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                EmptyNotice(systemImage: "magnifyingglass", title: "No matching games",
+                            message: "Try another title or clear the filter.",
+                            actionTitle: "Clear filter") { collectionQuery = "" }
+                    .padding(.horizontal, Theme.pageInset)
+            } else if shelf == .allGames, catalog.isLoading {
                 LoadingNotice()
             } else if shelf == .allGames, let error = catalog.errorMessage {
                 ErrorNotice(title: "Catalog unavailable", message: error) {
@@ -271,15 +308,36 @@ struct LibraryView: View {
             } else {
                 emptyState
             }
+        } else if artworkGrid && shelf != .queue {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 220), spacing: 12)], spacing: 16) {
+                ForEach(games) { game in
+                    GameTile(game: game) { stream.play(game) }
+                        .contextMenu { menu(for: game) }
+                }
+            }
+            .padding(.horizontal, Theme.pageInset)
         } else {
             LazyVStack(spacing: 10) {
+                if shelf == .queue {
+                    Text(queueDetail)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Hold a game to reorder the actual play queue.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 ForEach(games) { game in
-                    ArcadeGameRow(game: game) { stream.play(game) }
+                    ArcadeGameRow(game: game, detail: queuePosition(game)) { stream.play(game) }
                         .contextMenu { menu(for: game) }
                 }
             }
             .padding(.horizontal, Theme.pageInset)
         }
+    }
+
+    private func queuePosition(_ game: Game) -> String? {
+        guard shelf == .queue, let position = library.queue.firstIndex(where: { $0.matches(id: game.id) }) else { return nil }
+        return "#\(position + 1) · \(game.genre)"
     }
 
     @ViewBuilder
@@ -300,6 +358,24 @@ struct LibraryView: View {
         } label: {
             Label(library.isQueued(game) ? "Remove from Up next" : "Add to Up next",
                   systemImage: library.isQueued(game) ? "minus.circle" : "text.badge.plus")
+        }
+        Button { library.togglePin(game) } label: {
+            Label(library.isPinned(game) ? "Unpin" : "Pin to quick launch", systemImage: "pin")
+        }
+        if shelf == .queue, let index = library.queue.firstIndex(where: { $0.matches(id: game.id) }) {
+            if index > 0 {
+                Button { library.moveQueueToFront(game) } label: {
+                    Label("Move to front", systemImage: "arrow.up.to.line")
+                }
+                Button { library.moveQueue(game, by: -1) } label: {
+                    Label("Move up", systemImage: "arrow.up")
+                }
+            }
+            if index + 1 < library.queue.count {
+                Button { library.moveQueue(game, by: 1) } label: {
+                    Label("Move down", systemImage: "arrow.down")
+                }
+            }
         }
     }
 
@@ -410,6 +486,7 @@ struct LibraryView: View {
         shelf.hash(into: &hasher)
         sort.hash(into: &hasher)
         genre.hash(into: &hasher)
+        collectionQuery.hash(into: &hasher)
         library.favorites.hash(into: &hasher)
         library.recents.hash(into: &hasher)
         library.queue.hash(into: &hasher)
@@ -424,6 +501,10 @@ struct LibraryView: View {
         var result = all
         if let genre {
             result = result.filter { $0.genre == genre }
+        }
+        let query = collectionQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
+            result = result.filter { $0.title.localizedStandardContains(query) || $0.genre.localizedStandardContains(query) }
         }
         switch sort {
         case .custom:
