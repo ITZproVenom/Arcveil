@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Arcveil</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.gamestream.app</string>
+	<string>com.arcveil.app</string>
 	<key>CFBundleExecutable</key>
 	<string>GameStream</string>
 	<key>CFBundlePackageType</key>

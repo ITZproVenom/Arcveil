@@ -182,7 +182,7 @@ jobs:
           APP="build/GameStream.xcarchive/Products/Applications/GameStream.app"
           codesign --remove-signature "$APP" 2>/dev/null || true
           codesign --sign - --force --deep \
-            --identifier com.gamestream.app \
+            --identifier com.arcveil.app \
             --entitlements GameStream/GameStream.entitlements \
             "$APP"
           echo "Embedded entitlements:"
@@ -222,7 +222,7 @@ jobs:
           expected = {
               "CFBundleDisplayName": "Arcveil",
               "CFBundleName": "Arcveil",
-              "CFBundleIdentifier": "com.gamestream.app",
+              "CFBundleIdentifier": "com.arcveil.app",
               "CFBundleVersion": "${{ steps.version.outputs.build }}",
               "CFBundleShortVersionString": "${{ steps.version.outputs.short }}",
               "GSChannel": "beta",
@@ -234,7 +234,7 @@ jobs:
           primary = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
           if not primary.get("CFBundleIconName") and not primary.get("CFBundleIconFiles"):
               sys.exit("packaged Info.plist has no primary app icon")
-          print("Arcveil name, upgrade-compatible identifier, build and icon metadata verified")
+          print("Arcveil name, new Arcveil identifier, build and icon metadata verified")
           if not info.get("CFBundleShortVersionString", "").startswith("2."):
               sys.exit("unexpected version in the packaged app")
           # Passkeys need the webcredentials associated-domains entitlement

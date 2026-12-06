@@ -1,5 +1,7 @@
 ## Unreleased (iOS beta)
 
+- Changed the iOS bundle identifier to `com.arcveil.app`, including the packaging signature identifier and IPA validation. This is a new app identity: existing GameStream installs and data may not migrate automatically. The existing URL scheme remains for shortcut compatibility; stable is unchanged.
+
 - Discover now debounces typing, cancels obsolete Xbox search views, rejects stale callbacks, and prioritizes live results over catalog fallback.
 - Added a direct Better xCloud player command and an explicit reconnect option for its supported legacy route. Hide the Xbox HUD grip without removing programmatic guide controls. Modern Xbox compatibility remains unverified.
 
