@@ -122,7 +122,7 @@ struct StreamView: View {
             // A guaranteed way back to the overlay. The page owns the touches
             // over the video, so there has to be something that is always
             // present and unambiguously ours.
-            if stream.phase == .playing, !showingControls, !showingEnhancements {
+            if stream.phase == .playing, !showingControls, !showingEnhancements, !stream.enhancementMenuOpen {
                 VStack {
                     Button {
                         withAnimation(.smooth(duration: 0.25)) { showingControls = true }
@@ -384,6 +384,11 @@ struct StreamView: View {
                         else { gamepad.showVirtualControls() }
                     }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
+                    command("Better xCloud", "slider.horizontal.2.square") {
+                        closeMenu()
+                        if stream.usesLegacyBetterXCloud { stream.toggleEnhancementMenu() }
+                        else { showingEnhancements = true }
+                    }
                     command("Enhancements", "slider.horizontal.3") {
                         closeMenu()
                         withAnimation(.smooth(duration: 0.2)) { showingEnhancements = true }
@@ -469,8 +474,17 @@ struct StreamView: View {
                         stream.retry()
                     }
                     .buttonStyle(.borderedProminent)
+                    Divider()
+                    if !stream.usesLegacyBetterXCloud {
+                        Button("Reconnect with Better xCloud") {
+                            showingEnhancements = false
+                            stream.reconnectWithBetterXCloud()
+                        }
+                        .buttonStyle(.bordered)
+                        Text("Uses the upstream-compatible Xbox page and reconnects your session. The modern Xbox page is not supported by the pinned script.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if stream.usesLegacyBetterXCloud {
-                        Divider()
                         Button(stream.enhancementMenuOpen ? "Close upstream Better xCloud" : "Open upstream Better xCloud") {
                             showingEnhancements = false
                             stream.toggleEnhancementMenu()

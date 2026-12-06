@@ -27,10 +27,16 @@ struct SearchView: View {
     var body: some View {
         ZStack {
             if let submittedSearchURL {
+                let generation = searchReloadToken
                 XboxWebView(role: .searchResults,
                             url: submittedSearchURL,
                             reloadToken: searchReloadToken,
-                            onSearchResults: receiveXboxResults)
+                            onSearchResults: { url, games, status, message in
+                                guard generation == searchReloadToken else { return }
+                                receiveXboxResults(url, games, status, message)
+                            })
+                    .id(generation)
+                    .frame(width: 1, height: 1)
                     .opacity(0.001)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -38,9 +44,9 @@ struct SearchView: View {
 
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+                    LazyVStack(alignment: .leading, spacing: 20) {
                         searchField
-                        if query.isEmpty {
+                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             ArcveilPageHeader(eyebrow: "XBOX CLOUD", title: "Discover",
                                               subtitle: "Find a new world to jump into.")
                                 .foregroundStyle(.white)
@@ -84,7 +90,27 @@ struct SearchView: View {
                     }
                     genreCounts = counts
                 }
-                .task(id: query) { refreshLocalResults() }
+                .onChange(of: query) { _, value in
+                    let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if submittedSearchQuery != clean {
+                        searchReloadToken &+= 1
+                        submittedSearchURL = nil
+                        submittedSearchQuery = ""
+                        liveGames = []
+                        localGames = []
+                        liveSearchStatus = "idle"
+                    }
+                }
+                .task(id: query) {
+                    let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !clean.isEmpty else { return }
+                    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                    guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                    refreshLocalResults()
+                    do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+                    guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines), submittedSearchQuery != clean else { return }
+                    openXboxResults(for: clean, recordHistory: false)
+                }
                 .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
@@ -132,22 +158,15 @@ struct SearchView: View {
                 if let direct = directTarget(for: clean) {
                     directLaunchCard(direct)
                 }
-                if !localGames.isEmpty {
-                    let liveIDs = Set(submittedSearchQuery.caseInsensitiveCompare(clean) == .orderedSame
-                                      ? liveGames.map { $0.id.lowercased() } : [])
-                    let matches = localGames.filter { !liveIDs.contains($0.id.lowercased()) }
-                    if !matches.isEmpty {
-                        SectionHeader(title: "On your catalog", subtitle: "Instant matches")
-                            .padding(.horizontal, Theme.pageInset)
-                        LazyVStack(spacing: 10) {
-                            ForEach(matches) { game in
-                                ArcadeGameRow(game: game) { stream.play(game) }
-                            }
-                        }
+                catalogSearchContent(for: clean)
+                if !localGames.isEmpty && (submittedSearchQuery != clean || liveGames.isEmpty) {
+                    SectionHeader(title: "Catalog matches")
                         .padding(.horizontal, Theme.pageInset)
+                    ForEach(localGames) { game in
+                        ArcadeGameRow(game: game) { stream.play(game) }
+                            .padding(.horizontal, Theme.pageInset)
                     }
                 }
-                catalogSearchContent(for: clean)
             }
         }
     }
@@ -237,10 +256,10 @@ struct SearchView: View {
         localGames = clean.isEmpty ? [] : Array(catalog.search(clean).prefix(20))
     }
 
-    private func openXboxResults(for value: String? = nil) {
+    private func openXboxResults(for value: String? = nil, recordHistory: Bool = true) {
         let clean = (value ?? query).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
-        history.record(clean)
+        if recordHistory { history.record(clean) }
         var components = URLComponents(string: "https://www.xbox.com/play/search")
         components?.queryItems = [URLQueryItem(name: "q", value: clean)]
         guard let url = components?.url else {
@@ -277,7 +296,8 @@ struct SearchView: View {
     private func receiveXboxResults(_ sourceURL: URL, _ games: [Game],
                                    _ status: String, _ message: String) {
         // A search must be on screen for an answer to belong to it.
-        guard submittedSearchURL != nil else { return }
+        guard submittedSearchURL != nil,
+              submittedSearchQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
         // When the page still carries the query text, it has to be the text
         // that was searched for. The redirect can rewrite the URL and drop
         // the query it carried, and then the answer is the one the search
