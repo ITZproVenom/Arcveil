@@ -166,11 +166,11 @@ struct CardSurfaceModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         switch settings.cardSurface {
         case .glass:
-            content.background(.thinMaterial, in: shape)
+            content.glassEffect(.regular, in: shape)
                 .overlay(shape.stroke(Color.primary.opacity(0.10), lineWidth: 1).allowsHitTesting(false))
         case .tinted:
-            content.background(Theme.panel(scheme), in: shape)
-                .background(settings.accent.color.opacity(0.12), in: shape)
+            content.background(settings.accent.color.opacity(0.12), in: shape)
+                .background(Theme.panel(scheme), in: shape)
                 .overlay(shape.stroke(settings.accent.color.opacity(0.35), lineWidth: 1).allowsHitTesting(false))
         case .solid:
             content.background(Theme.panel(scheme), in: shape)
