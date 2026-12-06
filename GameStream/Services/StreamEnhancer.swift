@@ -47,7 +47,6 @@ enum StreamEnhancer {
         window.__gsEnhance = true;
 
         var config = window.__gsEnhanceConfig || {};
-        if (!config.enabled) return;
 
         var report = { codecs: [], chosen: null, bitrate: null, notes: [] };
         window.__gsEnhanceReport = report;
@@ -148,7 +147,7 @@ enum StreamEnhancer {
         }
 
         function edit(sdp) {
-            if (typeof sdp !== "string" || !sdp.length) return sdp;
+            if (!config.enabled || typeof sdp !== "string" || !sdp.length) return sdp;
             var lines = sdp.split(/\r\n|\n/);
             var section = videoSection(lines);
             if (!section) return sdp;
@@ -280,13 +279,13 @@ enum StreamEnhancer {
 
         function applyPicture() {
             var parts = [];
-            if (config.saturation && config.saturation !== 100) {
+            if (config.enabled && config.saturation && config.saturation !== 100) {
                 parts.push("saturate(" + (config.saturation / 100) + ")");
             }
-            if (config.contrast && config.contrast !== 100) {
+            if (config.enabled && config.contrast && config.contrast !== 100) {
                 parts.push("contrast(" + (config.contrast / 100) + ")");
             }
-            if (installSharpen(config.sharpness || 0)) {
+            if (installSharpen(config.enabled ? (config.sharpness || 0) : 0)) {
                 parts.push("url(#gamestream-sharpen-filter)");
             }
 

@@ -364,6 +364,10 @@ struct XboxWebView: UIViewRepresentable {
         }
         // The skin has to land after Better xCloud's own stylesheet, so it
         // goes in at document end like the rest of the page dressing.
+        if settings.legacyBetterXCloud {
+            controller.addUserScript(WKUserScript(source: WebScripts.arcveilBxBridgeJS,
+                injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         if settings.legacyBetterXCloud && settings.matchStreamStyle {
             controller.addUserScript(WKUserScript(
                 source: WebScripts.betterXCloudSkinJS(

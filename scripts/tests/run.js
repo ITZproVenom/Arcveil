@@ -46,6 +46,7 @@ const suites = [
     ['cloud_servers.test.js', 'cloudServersJS.js'],
     ['gamepad.test.js', 'gamepadBridgeJS.js'],
     ['stream_commands.test.js', 'streamCommandsJS.js'],
+    ['arcveil_bx.test.js', 'arcveilBxBridgeJS.js'],
     ['search.test.js', 'xboxSearchResultsJS.js']
 ];
 for (const [test, script] of suites) {
