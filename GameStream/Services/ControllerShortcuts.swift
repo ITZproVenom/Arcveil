@@ -4,9 +4,9 @@ import GameController
 /// Opens GameStream's overlay from the controller.
 ///
 /// The player's own controls are drawn over a web page that owns every touch
-/// on the video, which is why reaching them needs a two-finger tap or the
-/// grab handle at the top. Neither is any use to someone playing on a pad
-/// across the room, so the View button can be asked to do it instead.
+/// on the video. The dedicated menu handle at the top is not useful to
+/// someone playing on a pad across the room, so the View button can be
+/// asked to open the overlay instead.
 ///
 /// This observes the button rather than claiming it. The page still receives
 /// the same input, so the game keeps whatever it does with View; this only
