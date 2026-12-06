@@ -2,9 +2,8 @@ import SwiftUI
 
 /// The short animation that plays when the app is launched cold.
 ///
-/// Drawn entirely in SwiftUI from the app's own accent colour: there is no
-/// video, no audio and no asset to ship, so it cannot fail to load and costs
-/// nothing in the bundle. It covers the session check that is happening
+/// Drawn in SwiftUI with bundled vector art and no video or audio.
+/// It covers the session check that is happening
 /// behind it, which means the first thing a player sees is the app rather
 /// than a spinner.
 ///
@@ -30,6 +29,9 @@ struct IntroView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+            ArcveilArt(name: "ArcveilPortal")
+                .opacity(0.65)
+                .ignoresSafeArea()
 
             // A faint pool of accent light behind the letters, so the sweep
             // has something to come out of rather than appearing on nothing.

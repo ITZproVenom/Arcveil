@@ -49,13 +49,17 @@ struct HomeView: View {
                         launchIndex("Play queue", games: library.queue)
                     }
                     if !catalog.featured.isEmpty {
-                        launchIndex("Featured games", games: Array(catalog.featured.prefix(12)))
+                        section("Featured games", subtitle: "Discover something new") {
+                            GameShelf(games: Array(catalog.featured.prefix(12)), width: 154)
+                        }
                     }
                     if !library.favorites.isEmpty {
                         launchIndex("Your favorites", games: Array(library.favorites.prefix(14)))
                     }
                     if !catalog.games.isEmpty {
-                        launchIndex("Cloud catalog", games: popular)
+                        section("Cloud catalog", subtitle: "\(catalog.games.count) available titles") {
+                            GameShelf(games: popular, width: 142)
+                        }
                     }
                     SectionHeader(title: "Your activity")
                         .padding(.horizontal, Theme.pageInset)
@@ -97,18 +101,20 @@ struct HomeView: View {
     }
 
     private var masthead: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("ARCVEIL").font(.caption.weight(.heavy).monospaced())
-                    .tracking(4).foregroundStyle(.tint)
-                Text("Ready to play?").font(.largeTitle.weight(.heavy))
-                Text(greeting).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "bolt.horizontal.circle")
-                .font(.system(size: 38, weight: .light))
-                .foregroundStyle(.tint).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 9) {
+            Text("ARCVEIL / PLAY")
+                .font(.caption2.weight(.heavy).monospaced())
+                .tracking(3).foregroundStyle(Color.cyan)
+            Text("Enter the cloud")
+                .font(.system(.largeTitle, design: .default).weight(.heavy))
+                .foregroundStyle(.white)
+            Text(greeting).font(.subheadline).foregroundStyle(.white.opacity(0.8))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .frame(minHeight: 142, alignment: .leading)
+        .background { ArcveilArt(name: "ArcveilPortal") }
+        .clipShape(Theme.heroShape)
     }
 
     private func launchIndex(_ title: String, games: [Game]) -> some View {

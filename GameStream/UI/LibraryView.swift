@@ -60,6 +60,7 @@ struct LibraryView: View {
     @State private var genres: [String] = []
 
     @State private var collectionOverview = true
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -165,34 +166,59 @@ struct LibraryView: View {
     // MARK: - Pieces
 
     private var collectionIndex: some View {
-        VStack(spacing: 10) {
-            ForEach(Shelf.allCases) { item in
-                Button {
-                    shelf = item
-                    genre = nil
-                    collectionOverview = false
-                } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: item.icon)
-                            .font(.title2.weight(.medium))
-                            .foregroundStyle(.tint)
-                            .frame(width: 50, height: 50)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(item.title).font(.headline)
-                            Text(collectionCount(item)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    .padding(14)
-                    .modifier(CardSurfaceModifier(shape: Theme.cardShape))
-                    .contentShape(Rectangle())
+        VStack(spacing: 12) {
+            collectionTile(.allGames, featured: true)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
+                                     count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+                ForEach(Shelf.allCases.filter { $0 != .allGames }) { item in
+                    collectionTile(item)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func collectionTile(_ item: Shelf, featured: Bool = false) -> some View {
+        Button {
+            shelf = item
+            genre = nil
+            collectionOverview = false
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: item.icon).font(.title3.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                }
+                .foregroundStyle(.white.opacity(0.9))
+                Spacer(minLength: 8)
+                Text(item.title)
+                    .font(featured ? .title2.weight(.heavy) : .headline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(collectionCount(item))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: featured ? 152 : 128, alignment: .leading)
+            .background { ArcveilArt(name: collectionArt(item)) }
+            .clipShape(Theme.cardShape)
+            .contentShape(Theme.cardShape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityValue(collectionCount(item))
+    }
+
+    private func collectionArt(_ item: Shelf) -> String {
+        switch item {
+        case .allGames: return "ArcveilCollection"
+        case .favorites: return "ArcveilFavorites"
+        case .recents: return "ArcveilHistory"
+        case .queue: return "ArcveilQueue"
+        case .lists: return "ArcveilLists"
+        }
     }
 
     private func collectionCount(_ item: Shelf) -> String {

@@ -82,9 +82,7 @@ struct GameArtwork: View {
                         .scaledToFill()
                         .transition(.opacity)
                 } else {
-                    Image(systemName: "gamecontroller.fill")
-                        .font(.system(size: 24))
-                        .foregroundStyle(.tertiary)
+                    ArcveilArt(name: "ArcveilPortal")
                         // A placeholder is a picture of nothing: a screen
                         // reader should say the title, not "game controller
                         // fill", before it.
@@ -474,5 +472,22 @@ struct ArcadeGameRow: View {
         }
         .padding(8)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+
+/// Bundled decorative art. The fixed host size prevents wide images from
+/// affecting scroll layout. No network request, animation or image cache.
+struct ArcveilArt: View {
+    let name: String
+    var body: some View {
+        Rectangle().fill(Theme.smokeTint)
+            .overlay {
+                Image(name).resizable().scaledToFill()
+                    .accessibilityHidden(true)
+            }
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
