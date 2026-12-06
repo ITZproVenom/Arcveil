@@ -101,17 +101,17 @@ struct WelcomeView: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
-                        Image(systemName: "cloud.fill")
+                        Image(systemName: "gamecontroller.fill")
                             .font(.system(size: 44, weight: .bold))
                             .foregroundStyle(.tint)
                             .padding(18)
-                            .glassEffect(.regular, in: Circle())
+                            .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 24))
                             .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("GameStream")
+                            Text("Arcveil")
                                 .font(.system(size: headingSize, weight: .bold, design: .rounded))
-                            Text("Xbox Cloud Gaming, without the clutter.")
+                            Text("Your games. Anywhere.")
                                 .font(.title3)
                                 .foregroundStyle(.secondary)
                         }
@@ -133,8 +133,8 @@ struct WelcomeView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 16)
                         }
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.capsule)
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.roundedRectangle(radius: 14))
 
                         if auth.isChecking {
                             HStack(spacing: 8) {

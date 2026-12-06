@@ -65,7 +65,9 @@ struct LibraryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    dashboard
+                    ArcveilPageHeader(eyebrow: "COLLECTION", title: "Your library",
+                                      subtitle: "Favorites, history, lists and your next games.")
+                        .padding(.horizontal, Theme.pageInset)
 
                     shelfPicker
 
@@ -77,6 +79,8 @@ struct LibraryView: View {
                         }
                         gamesGrid
                     }
+
+                    dashboard
                 }
                 .padding(.top, 6)
                 .padding(.bottom, 36)
@@ -106,6 +110,7 @@ struct LibraryView: View {
             }
             .task(id: refreshKey) { await refresh() }
             .navigationTitle("Library")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if shelf == .lists {
                     ToolbarItem(placement: .topBarTrailing) {

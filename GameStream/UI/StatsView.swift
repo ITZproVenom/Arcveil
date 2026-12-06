@@ -15,6 +15,9 @@ struct StatsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    ArcveilPageHeader(eyebrow: "PLAYER INTELLIGENCE", title: "Your sessions",
+                                      subtitle: "Playtime, performance and trends over time.")
+                        .padding(.horizontal, Theme.pageInset)
                     if library.activity.isEmpty {
                         EmptyNotice(systemImage: "chart.bar",
                                     title: "Nothing to chart yet",
@@ -40,6 +43,7 @@ struct StatsView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
             .navigationTitle("Insights")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !library.activity.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {

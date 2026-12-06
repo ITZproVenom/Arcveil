@@ -117,7 +117,7 @@ struct RootView: View {
 
     private var shell: some View {
         TabView(selection: $navigator.tab) {
-            Tab("Home", systemImage: "house.fill", value: .home) {
+            Tab("Play", systemImage: "gamecontroller.fill", value: .home) {
                 HomeView(showingBrowser: $showingBrowser)
             }
 
@@ -125,7 +125,7 @@ struct RootView: View {
                 LibraryView()
             }
 
-            Tab(value: .search, role: .search) {
+            Tab("Discover", systemImage: "magnifyingglass", value: .search) {
                 SearchView()
             }
 
@@ -138,9 +138,9 @@ struct RootView: View {
             }
         }
         .environment(\.gameStreamSessionActive, stream.phase.isActive)
-        // Liquid Glass: the tab bar shrinks out of the way while reading, and
-        // the accessory above it keeps the last game one tap away.
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // Keep the five destinations stable instead of shifting them as the
+        // user scrolls. The resume accessory remains available on each tab.
+        .tabBarMinimizeBehavior(.never)
         .tabViewBottomAccessory {
             ResumeAccessory()
         }

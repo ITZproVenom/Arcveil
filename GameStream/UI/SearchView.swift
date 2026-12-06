@@ -38,6 +38,9 @@ struct SearchView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if query.isEmpty {
+                            ArcveilPageHeader(eyebrow: "XBOX CLOUD", title: "Discover",
+                                              subtitle: "Find a new world to jump into.")
+                                .padding(.horizontal, Theme.pageInset)
                             idleContent
                         } else {
                             liveSearchContent
@@ -56,9 +59,9 @@ struct SearchView: View {
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .background { AuroraBackground() }
-                .navigationTitle("Search")
-                .searchable(text: $query, prompt: "Games on Xbox Cloud Gaming")
-                .searchToolbarBehavior(.minimize)
+                .navigationTitle("Discover")
+                .navigationBarTitleDisplayMode(.inline)
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search games")
                 .onSubmit(of: .search) { openXboxResults() }
                 .onChange(of: navigator.searchSeed) { _, seed in
                     guard let seed, !seed.isEmpty else { return }

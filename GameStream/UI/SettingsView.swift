@@ -47,6 +47,8 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
+                    ArcveilPageHeader(eyebrow: "CONTROL CENTER", title: "Make it yours",
+                                      subtitle: "Streaming, input, appearance and your account.")
                     categoryPicker
                     selectedCategory
                 }
@@ -61,6 +63,7 @@ struct SettingsView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .task { await measureCache() }
             .sheet(isPresented: $showingDiagnostics,
                    onDismiss: { crashSummary = CrashReporter.pendingSummary }) {
@@ -119,7 +122,8 @@ struct SettingsView: View {
                 Image(systemName: item.icon)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(settings.accent.color)
-                    .frame(width: 24)
+                    .frame(width: 32, height: 32)
+                    .background(settings.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                 Text(item.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)

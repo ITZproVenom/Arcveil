@@ -62,7 +62,7 @@ struct StreamView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .glassEffect(.regular, in: Capsule())
+                    .background(Color.black.opacity(0.65), in: Capsule())
                     .padding(.top, 10)
                     Spacer(minLength: 0)
                 }
@@ -329,9 +329,9 @@ struct StreamView: View {
     }
 
     private var hud: some View {
-        GlassEffectContainer(spacing: 8) {
+        VStack(spacing: 0) {
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     hudSessionControls
                     hudButton(gamepad.virtualControlsEnabled ? "Hide touch" : "Touch",
                               icon: "gamecontroller.fill", id: "touch-gamepad") {
@@ -344,7 +344,12 @@ struct StreamView: View {
                     .accessibilityLabel(gamepad.virtualControlsEnabled
                                         ? "Hide on-screen gamepad" : "Show on-screen gamepad")
                     hudReadouts
+                    hudIcon("chevron.up", label: "Hide player menu", id: "hide-menu") {
+                        withAnimation(.smooth(duration: 0.2)) { showingControls = false }
+                    }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
             }
             .scrollIndicators(.visible)
             .onScrollPhaseChange { _, phase in
@@ -353,9 +358,12 @@ struct StreamView: View {
                 else { scheduleHide() }
             }
         }
+        .foregroundStyle(.white)
+        .background(Color.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.15), lineWidth: 1).allowsHitTesting(false))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 
     /// Put the most important actions first in the toolbar.
@@ -381,8 +389,7 @@ struct StreamView: View {
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .glassEffect(.regular, in: Capsule())
-                        .glassEffectID("timer", in: glass)
+                        .background(Color.black.opacity(0.65), in: Capsule())
 
                     if let remaining = guardian.remaining {
                         Text("−\(Format.clock(remaining))")
@@ -390,8 +397,7 @@ struct StreamView: View {
                             .foregroundStyle(remaining < 300 ? .orange : .secondary)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 9)
-                            .glassEffect(.regular, in: Capsule())
-                            .glassEffectID("limit", in: glass)
+                            .background(Color.black.opacity(0.65), in: Capsule())
                     }
 
                     if !showingStats, let stats = stream.stats {
@@ -418,8 +424,7 @@ struct StreamView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 9)
-                        .glassEffect(.regular, in: Capsule())
-                        .glassEffectID("reclock", in: glass)
+                        .background(Color.black.opacity(0.65), in: Capsule())
                     }
 
                     hudIcon(recorder.isRecording ? "stop.circle.fill" : "record.circle",
@@ -465,9 +470,10 @@ struct StreamView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .glassEffectID(id, in: glass)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 6)
+        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func hudIcon(_ icon: String, label: String, id: String,
@@ -480,12 +486,10 @@ struct StreamView: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.glass)
-        .controlSize(.small)
-        .buttonBorderShape(.circle)
-        .tint(active ? Color.accentColor : nil)
+        .buttonStyle(.plain)
+        .foregroundStyle(active ? Color.accentColor : Color.white)
         .frame(minWidth: 44, minHeight: 44)
-        .glassEffectID(id, in: glass)
+        .background(.white.opacity(active ? 0.18 : 0.07), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityLabel(label)
     }
 
@@ -499,8 +503,7 @@ struct StreamView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .glassEffect(.regular, in: Capsule())
-        .glassEffectID("quality", in: glass)
+        .background(Color.black.opacity(0.65), in: Capsule())
         .accessibilityLabel("\(stats.fps) frames per second")
     }
 
@@ -542,7 +545,7 @@ struct StreamView: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .background(Color.black.opacity(0.65), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(statsAccessibilityLabel(stats))
     }
@@ -576,7 +579,7 @@ struct StreamView: View {
         content
             .padding(.horizontal, Theme.space12)
             .padding(.vertical, Theme.space8)
-            .glassEffect(.regular, in: Capsule())
+            .background(Color.black.opacity(0.65), in: Capsule())
     }
 
     private func statChip(_ value: String, _ caption: String) -> some View {

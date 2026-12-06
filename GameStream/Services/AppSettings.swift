@@ -469,10 +469,10 @@ final class AppSettings: ObservableObject {
 
     private init() {
         let defaults = UserDefaults.standard
-        theme = Theme(rawValue: defaults.string(forKey: Key.theme) ?? "") ?? .system
-        accent = Accent(rawValue: defaults.string(forKey: Key.accent) ?? "") ?? .purple
+        theme = Theme(rawValue: defaults.string(forKey: Key.theme) ?? "") ?? .dark
+        accent = Accent(rawValue: defaults.string(forKey: Key.accent) ?? "") ?? .cyan
         backdrop = Backdrop(rawValue: defaults.string(forKey: Key.backdrop) ?? "") ?? .aurora
-        cardSurface = CardSurface(rawValue: defaults.string(forKey: Key.cardSurface) ?? "") ?? .glass
+        cardSurface = CardSurface(rawValue: defaults.string(forKey: Key.cardSurface) ?? "") ?? .solid
         backgroundMotion = BackgroundMotion(rawValue: defaults.string(forKey: Key.backgroundMotion) ?? "") ?? .still
         glowIntensity = GlowIntensity(rawValue: defaults.string(forKey: Key.glowIntensity) ?? "") ?? .soft
         keepAwake = defaults.object(forKey: Key.keepAwake) as? Bool ?? true

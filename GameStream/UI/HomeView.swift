@@ -25,11 +25,20 @@ struct HomeView: View {
                             .padding(.horizontal, Theme.pageInset)
                     }
 
-                    if !catalog.featured.isEmpty {
-                        heroCarousel
+                    ArcveilPageHeader(eyebrow: "ARCV / CLOUD PLAY", title: greeting,
+                                      subtitle: "Your next game is one tap away.")
+                        .padding(.horizontal, Theme.pageInset)
+
+                    if let recent = library.recents.first {
+                        resumeCard(recent)
+                            .padding(.horizontal, Theme.pageInset)
                     }
 
-                    quickActions
+                    if !catalog.featured.isEmpty {
+                        section("Featured", subtitle: "Explore the cloud catalog") {
+                            heroCarousel
+                        }
+                    }
 
                     if !library.recents.isEmpty {
                         section("Jump back in", subtitle: "Where you left off") {
@@ -61,6 +70,10 @@ struct HomeView: View {
                             GameShelf(games: popular)
                         }
                     }
+
+                    SectionHeader(title: "Your activity")
+                        .padding(.horizontal, Theme.pageInset)
+                    quickActions
                 }
                 .padding(.vertical, 8)
                 .padding(.bottom, 36)
@@ -72,8 +85,8 @@ struct HomeView: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
             .refreshable { await catalog.refresh() }
-            .navigationTitle(greeting)
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .navigationTitle("Arcveil")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -95,6 +108,32 @@ struct HomeView: View {
             .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             .sheet(isPresented: $showingActivity) { ActivityView() }
         }
+    }
+
+    private func resumeCard(_ game: Game) -> some View {
+        HStack(spacing: 14) {
+            GameArtwork(url: game.posterURL, cornerRadius: 10)
+                .frame(width: 54, height: 72)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("CONTINUE PLAYING")
+                    .font(.caption2.weight(.bold).monospaced())
+                    .tracking(1)
+                    .foregroundStyle(.tint)
+                Text(game.title).font(.headline).lineLimit(2)
+            }
+            Spacer(minLength: 6)
+            Button { stream.play(game) } label: {
+                Image(systemName: "play.fill")
+                    .font(.headline)
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(.white)
+                    .background(Color.accentColor, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Play \(game.title)")
+        }
+        .padding(12)
+        .modifier(CardSurfaceModifier(shape: Theme.cardShape))
     }
 
     // MARK: - Hero
@@ -214,9 +253,9 @@ struct HeroCard: View {
     private var height: CGFloat {
         let compact = heightClass == .compact
         let lower: CGFloat = compact ? 180 : 190
-        let upper: CGFloat = compact ? 250 : 340
+        let upper: CGFloat = compact ? 250 : 380
         guard availableWidth > 0 else { return lower }
-        let proportional = availableWidth * (compact ? 0.42 : 0.5625)
+        let proportional = availableWidth * (compact ? 0.42 : 0.88)
         return min(max(proportional, lower), upper)
     }
 
@@ -240,7 +279,7 @@ struct HeroCard: View {
                     .foregroundStyle(.white.opacity(0.75))
 
                 Text(game.title)
-                    .font(.title2.weight(.bold))
+                    .font(.system(.largeTitle, design: .default).weight(.heavy))
                     .foregroundStyle(.white)
                     .lineLimit(2)
 
@@ -258,8 +297,8 @@ struct HeroCard: View {
                             .padding(.horizontal, 6)
                             .frame(minHeight: 44)
                         }
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.capsule)
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
                         .glassEffectID("play", in: glass)
 
                         NavigationLink(value: game) {
@@ -268,8 +307,9 @@ struct HeroCard: View {
                                 .padding(.horizontal, 6)
                                 .frame(minHeight: 44)
                         }
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.capsule)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
+                        .tint(.white)
                         .glassEffectID("details", in: glass)
                     }
                 }

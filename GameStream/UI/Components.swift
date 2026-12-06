@@ -199,7 +199,6 @@ struct GameTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Theme.cardContentInset)
-        .modifier(CardSurfaceModifier(shape: Theme.tileShape))
     }
 }
 
@@ -209,7 +208,7 @@ struct GameCard: View {
     var width: CGFloat?
     var caption: String?
 
-    @ScaledMetric(relativeTo: .subheadline) private var defaultWidth = 128
+    @ScaledMetric(relativeTo: .subheadline) private var defaultWidth = 146
     @ScaledMetric(relativeTo: .subheadline) private var titleSlotHeight = 40
     @ScaledMetric(relativeTo: .caption) private var captionSlotHeight = 18
 
@@ -225,18 +224,17 @@ struct GameCard: View {
                                           fillsWidth: true))
                 // A blank caption still occupies its row. This keeps every
                 // card bottom and every following shelf on the same guide.
-                Text(caption ?? " ")
+                Text(caption ?? (game.genre.isEmpty ? " " : game.genre))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .modifier(CardTextRow(reservedHeight: captionSlotHeight,
                                           lines: 1,
                                           fillsWidth: true))
-                    .accessibilityHidden(caption == nil)
+                    .accessibilityHidden(caption == nil && game.genre.isEmpty)
             }
             .padding(Theme.cardContentInset)
             .frame(width: width ?? defaultWidth)
             .frame(maxHeight: .infinity, alignment: .topLeading)
-            .modifier(CardSurfaceModifier(shape: Theme.tileShape))
         }
         .buttonStyle(.plain)
     }
@@ -403,7 +401,7 @@ struct Pill: View {
         .font(.caption.weight(.semibold))
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .glassEffect(.regular, in: Capsule())
+        .background(Color.primary.opacity(0.075), in: Capsule())
     }
 }
 

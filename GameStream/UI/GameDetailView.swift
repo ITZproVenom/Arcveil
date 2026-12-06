@@ -13,7 +13,7 @@ struct GameDetailView: View {
     /// hundred point hero took most of the screen.
     @Environment(\.verticalSizeClass) private var heightClass
 
-    private var heroHeight: CGFloat { heightClass == .compact ? 210 : 300 }
+    private var heroHeight: CGFloat { heightClass == .compact ? 210 : 350 }
 
     var body: some View {
         ScrollView {
@@ -104,7 +104,7 @@ struct GameDetailView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(game.title)
-                        .font(.title2.weight(.bold))
+                        .font(.system(.title, design: .default).weight(.heavy))
                         .foregroundStyle(.white)
                         .lineLimit(3)
                     Text(game.genre)
@@ -114,6 +114,8 @@ struct GameDetailView: View {
             }
             .padding(Theme.pageInset)
         }
+        .clipShape(Theme.heroShape)
+        .padding(.horizontal, Theme.pageInset)
     }
 
     // MARK: - Actions
@@ -127,13 +129,13 @@ struct GameDetailView: View {
                 Button {
                     stream.play(game)
                 } label: {
-                    Label("Play", systemImage: "play.fill")
+                    Label("Play now", systemImage: "play.fill")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.roundedRectangle(radius: 12))
                 .glassEffectID("play", in: glass)
 
                 GlassIconButton(systemImage: library.isFavorite(game) ? "heart.fill" : "heart",
