@@ -452,6 +452,11 @@ struct XboxWebView: UIViewRepresentable {
                 GamepadBridge.shared.resendSnapshot()
                 return
             }
+            if type == "pageSignals", role == .stream, message.frameInfo.isMainFrame,
+               let webView = message.webView, webView === Registry.shared.streamView,
+               let visible = body["bxVisible"] as? Bool {
+                StreamCoordinator.shared.syncEnhancementVisibility(visible)
+            }
             handle(type: type, body: body)
         }
 
@@ -546,11 +551,6 @@ struct XboxWebView: UIViewRepresentable {
                 let platform = body["platform"] as? String ?? ""
                 let userAgent = body["userAgent"] as? String ?? ""
                 let better = body["bx"] as? String ?? ""
-                if role == .stream, message.frameInfo.isMainFrame,
-                   message.webView === Registry.shared.streamView,
-                   let visible = body["bxVisible"] as? Bool {
-                    StreamCoordinator.shared.syncEnhancementVisibility(visible)
-                }
                 // The host that will carry the stream, so the connection
                 // check measures the machine the game will run on rather
                 // than the website's CDN.
