@@ -6,7 +6,7 @@ struct StreamView: View {
     @EnvironmentObject private var stream: StreamCoordinator
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: AppSettings
-    @State private var showingControls = true
+    @State private var showingControls = false
     @StateObject private var guardian = SessionGuard.shared
     @State private var hideTask: Task<Void, Never>?
     @State private var showingStats = false
@@ -117,19 +117,20 @@ struct StreamView: View {
                         withAnimation(.smooth(duration: 0.25)) { showingControls = true }
                         scheduleHide()
                     } label: {
-                        Capsule()
-                            .fill(.white.opacity(0.28))
-                            .frame(width: 46, height: 5)
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 12)
-                            // The handle is only five points tall; the
-                            // touch area around it is what a thumb has to
-                            // find, so it is given the full height.
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.down")
+                            Text("Menu")
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.black.opacity(0.45), in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Show the GameStream controls")
+                    .accessibilityLabel("Show player menu")
                     Spacer()
                 }
                 .transition(.opacity)
@@ -145,10 +146,7 @@ struct StreamView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .glassEffect(.regular, in: .rect(cornerRadius: 16))
-                        // The handle that brings the controls back sits at
-                        // the bottom of the screen too, and the two were on
-                        // top of each other. The message is above it.
-                        .padding(.bottom, stream.phase == .playing && !showingControls ? 56 : 26)
+                        .padding(.bottom, 26)
                         .padding(.horizontal, 20)
                 }
                 .allowsHitTesting(false)
@@ -168,6 +166,7 @@ struct StreamView: View {
         // worked. The controls hide themselves on a timer and the grab
         // handle above brings them back.
         .onChange(of: stream.overlayRequest) { _, _ in
+            guard stream.phase == .playing else { return }
             withAnimation(.smooth(duration: 0.25)) { showingControls = true }
             scheduleHide()
         }
@@ -178,11 +177,14 @@ struct StreamView: View {
         }
         .onChange(of: stream.phase) { _, phase in
             scrollingHUD = false
-            if phase != .playing { gamepad.clearTouchInput() }
+            if phase != .playing {
+                hideTask?.cancel()
+                showingControls = false
+                gamepad.clearTouchInput()
+            }
             if phase == .idle { gamepad.hideVirtualControls() }
             if phase == .playing {
                 showingStats = AppSettings.shared.showStreamStats
-                scheduleHide()
             }
         }
         .onChange(of: scenePhase) { _, phase in

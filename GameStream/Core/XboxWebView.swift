@@ -175,19 +175,10 @@ struct XboxWebView: UIViewRepresentable {
             // the mirroring starts with the page and stops with it.
             GamepadBridge.shared.attach()
 
-            // A SwiftUI tap gesture on the view behind this one never fires:
-            // the web view consumes the touch, and with touch controls drawn
-            // over the video it consumes all of them. That is why the overlay
-            // vanished after a few seconds and could not be brought back —
-            // every button on it was unreachable for the rest of the session.
-            let tap = UITapGestureRecognizer(target: context.coordinator,
-                                             action: #selector(Coordinator.handleOverlayTap))
-            tap.numberOfTapsRequired = 2
-            tap.cancelsTouchesInView = false
-            tap.delaysTouchesBegan = false
-            tap.delaysTouchesEnded = false
-            tap.delegate = context.coordinator
-            webView.addGestureRecognizer(tap)
+            // Every touch on the game belongs to Xbox. A global double-tap
+            // recognizer reopened the native HUD during rapid gameplay taps.
+            // StreamView's dedicated menu handle and the controller shortcut
+            // provide access without interpreting gameplay touches.
         }
 
         context.coordinator.attach(to: webView)
@@ -410,25 +401,12 @@ struct XboxWebView: UIViewRepresentable {
     // MARK: - Coordinator
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
-                             UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 
         /// The last page signals written to the log. The page reports itself
         /// every two seconds, and a stream that runs for an hour would
         /// otherwise write the same five lines over and over.
         private var lastPageSignals = ""
-
-        /// Two fingers-free taps toggle the app's overlay. It runs alongside
-        /// the page's own handling rather than instead of it, so touch
-        /// controls keep working.
-        @objc func handleOverlayTap() {
-            StreamCoordinator.shared.requestOverlay()
-        }
-
-        nonisolated func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool { true }
 
         let role: Role
         var onSearchResults: ((URL, [Game], String, String) -> Void)?
