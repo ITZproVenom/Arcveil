@@ -1,5 +1,8 @@
 ## Unreleased (iOS beta)
 
+- Tap the active Discover tab again to scroll to search and open the keyboard. Preserve the typed query and native Liquid Glass bar.
+- Align genre cards, shorten the MOBA display label, improve search and hero contrast, and add bottom scrolling space.
+
 - Added a hidden Beta Debug menu: tap Settings seven times. Includes build information, stream and Better xCloud state, pinned script refresh, network testing, guided rumble diagnostics and redacted log export. Native Liquid Glass navigation is retained.
 
 ### Arcveil 3.0
