@@ -416,6 +416,10 @@ struct SettingsView: View {
 
     private var streaming: some View {
         SettingsGroup("Streaming", icon: "cloud.fill") {
+            if AppInfo.channel == "labs" {
+                LabsProfileControls()
+                SettingsDivider()
+            }
             Picker(selection: $settings.quality) {
                 ForEach(AppSettings.Quality.allCases) { quality in
                     Text(quality.title).tag(quality)
