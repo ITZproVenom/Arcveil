@@ -31,6 +31,7 @@ struct SettingsView: View {
     @StateObject private var connectivity = Connectivity.shared
 
     @Binding var showingBrowser: Bool
+    var onBetaDebug: () -> Void = {}
     @State private var category: Category = .account
     @State private var showingCategory = false
 
@@ -50,6 +51,9 @@ struct SettingsView: View {
                 VStack(spacing: 18) {
                     ArcveilPageHeader(eyebrow: "CONTROL CENTER", title: "Make it yours",
                                       subtitle: "Streaming, input, appearance and your account.")
+                        .onTapGesture(count: 7) {
+                            if AppInfo.channel == "beta" { onBetaDebug() }
+                        }
                     if showingCategory {
                         Button {
                             showingCategory = false

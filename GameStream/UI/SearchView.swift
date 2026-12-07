@@ -7,6 +7,10 @@ struct SearchView: View {
     @StateObject private var history = SearchHistory.shared
 
     @State private var query = ""
+    @State private var navigationPath: [Game] = []
+    @State private var handledFocusRequest = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var genreTileHeight: CGFloat = 66
     @FocusState private var searchFocused: Bool
     @State private var submittedSearchURL: URL?
     @State private var submittedSearchQuery = ""
@@ -42,10 +46,11 @@ struct SearchView: View {
                     .accessibilityHidden(true)
             }
 
-            NavigationStack {
+            NavigationStack(path: $navigationPath) {
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 20) {
-                        searchField
+                        searchField.id("discover-search-field")
                         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             ArcveilPageHeader(eyebrow: "XBOX CLOUD", title: "Discover",
                                               subtitle: "Find a new world to jump into.")
@@ -53,7 +58,12 @@ struct SearchView: View {
                                 .environment(\.colorScheme, .dark)
                                 .padding(18)
                                 .frame(minHeight: 140)
-                                .background { ArcveilArt(name: "ArcveilPortal") }
+                                .background {
+                                    ArcveilArt(name: "ArcveilPortal")
+                                        .overlay {
+                                            LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
+                                        }
+                                }
                                 .clipShape(Theme.heroShape)
                                 .padding(.horizontal, Theme.pageInset)
                             idleContent
@@ -62,7 +72,7 @@ struct SearchView: View {
                         }
                     }
                     .padding(.top, 6)
-                    .padding(.bottom, 36)
+                    .padding(.bottom, 84)
                     .containerRelativeFrame(.horizontal)
                 }
                 .refreshable {
@@ -77,6 +87,21 @@ struct SearchView: View {
                 .navigationTitle("Discover")
                 .navigationBarTitleDisplayMode(.inline)
 
+                .task(id: navigator.searchFocusRequest) {
+                    let request = navigator.searchFocusRequest
+                    guard request > 0, request != handledFocusRequest, navigator.tab == .search else { return }
+                    handledFocusRequest = request
+                    navigationPath.removeAll()
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo("discover-search-field", anchor: .top)
+                    }
+                    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                    guard navigator.tab == .search else { return }
+                    searchFocused = true
+                }
+                .onChange(of: navigator.tab) { _, tab in
+                    if tab != .search { searchFocused = false }
+                }
                 .onChange(of: navigator.searchSeed) { _, seed in
                     guard let seed, !seed.isEmpty else { return }
                     query = seed
@@ -112,6 +137,7 @@ struct SearchView: View {
                     openXboxResults(for: clean, recordHistory: false)
                 }
                 .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
+                }
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
         }
@@ -120,7 +146,7 @@ struct SearchView: View {
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search Xbox games", text: $query)
+            TextField("Search Xbox games", text: $query, prompt: Text("Search Xbox games").foregroundStyle(.secondary))
                 .focused($searchFocused)
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false; openXboxResults() }
@@ -383,7 +409,7 @@ struct SearchView: View {
                 SectionHeader(title: "Browse by genre")
                     .padding(.horizontal, Theme.pageInset)
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 12) {
                     ForEach(catalog.genres, id: \.self) { name in
                         Button {
                             // The tile says how many games are in the genre,
@@ -392,18 +418,22 @@ struct SearchView: View {
                             genreFilter = name
                         } label: {
                             HStack {
-                                Text(name)
+                                Text(name == "Multi-player Online Battle Arena" ? "MOBA" : name)
                                     .font(.subheadline.weight(.semibold))
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.8)
                                 Spacer(minLength: 0)
-                                Text("\(catalog.games(inGenre: name).count)")
+                                Text("\(genreCounts[name, default: 0])")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 14)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: .infinity, minHeight: genreTileHeight, maxHeight: genreTileHeight, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .modifier(CardSurfaceModifier(shape: Theme.tileShape))
+                        .accessibilityLabel("\(name), \(genreCounts[name, default: 0]) games")
                     }
                 }
                 .padding(.horizontal, Theme.pageInset)
