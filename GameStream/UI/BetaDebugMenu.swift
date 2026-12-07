@@ -150,7 +150,7 @@ struct BetaDebugMenu: View {
                     case .finished(let message):
                         Text(message)
                         Button("Test again") { rumble.beginGuidedTest() }
-                    case .waitingForInput, .playing:
+                    case .waitingForTrigger, .playing:
                         Text("Use the controller triggers to test vibration.")
                         Button("Cancel test") { rumble.cancelTest() }
                     }
