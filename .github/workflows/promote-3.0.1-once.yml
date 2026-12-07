@@ -1,144 +1,44 @@
-name: One-time Arcveil 3.0.1 stable promotion
+name: Publish Arcveil 3.0.1 stable
 on:
   push:
-    branches: [main]
-    paths: ['.github/workflows/promote-3.0.1-once.yml']
+    branches:
+      - main
+    paths:
+      - '.github/workflows/promote-3.0.1-once.yml'
 permissions:
   contents: write
-
-concurrency:
-  group: ios-stable
-  cancel-in-progress: false
-
 jobs:
-  promote:
-    if: ${{ github.event.head_commit.message == 'Release: retry Arcveil 3.0.1 stable' }}
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Resolve the beta build
-        id: source
+      - name: Promote exact verified IPA
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BETA_TAG: ios-beta-20261207-0246-fe927a9
-          VERSION: '3.0.1'
         run: |
           set -euo pipefail
-          TAG="$BETA_TAG"
-          if [ -z "$TAG" ]; then TAG="latest-ios-beta"; fi
-          [[ "$TAG" == latest-ios-beta || "$TAG" == ios-beta-* ]] || { echo "Not a beta tag"; exit 1; }
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version"; exit 1; }
-          gh release view "$TAG" --json isPrerelease,isDraft --jq '.isPrerelease and ( .isDraft | not )' | grep -qx true
-          test "$(git rev-list -n 1 "$TAG")" = fe927a947844b83f94d2b4ec8b726189952314c0
-          if gh release view ios-3.0.1 >/dev/null 2>&1; then echo 'Version already exists; refusing repeat promotion'; exit 1; fi
-          echo "Promoting $TAG"
-          mkdir -p out
-          gh release download "$TAG" --pattern 'Arcveil-unsigned.ipa' --dir out
-          test -s out/Arcveil-unsigned.ipa
-
+          test "$(git log -1 --format=%s)" = "Release Arcveil 3.0.1 stable once"
+          TAG=ios-beta-20261207-0246-fe927a9
+          SHA=fe927a947844b83f94d2b4ec8b726189952314c0
+          test "$(git rev-list -n 1 "$TAG")" = "$SHA"
+          mkdir -p out backup
+          gh release download "$TAG" -p Arcveil-unsigned.ipa -D out
           python3 - <<'PY'
-          import os, plistlib, sys, zipfile
-          archive = zipfile.ZipFile("out/Arcveil-unsigned.ipa")
-          names = archive.namelist()
-          plist = [n for n in names if n.endswith("GameStream.app/Info.plist")]
-          if not plist:
-              sys.exit("the beta IPA has no Info.plist")
-          info = plistlib.loads(archive.read(plist[0]))
-          if not any(n.endswith("Assets.car") for n in names):
-              sys.exit("the beta IPA has no asset catalog")
-          if info.get("CFBundleShortVersionString") != os.environ["VERSION"]:
-              sys.exit("requested stable version does not match the beta IPA")
-          if info.get("CFBundleIdentifier") != "com.arcveil.app" or info.get("GSChannel") != "beta":
-              sys.exit("expected the new Arcveil beta identity")
-          if not info.get("GSCommit"):
-              sys.exit("missing source commit")
-          print("promoting", info.get("CFBundleShortVersionString"),
-                "build", info.get("CFBundleVersion"),
-                "commit", info.get("GSCommit"))
+          import zipfile, plistlib
+          with zipfile.ZipFile('out/Arcveil-unsigned.ipa') as z:
+              p = next(n for n in z.namelist() if n.startswith('Payload/') and n.count('/') == 2 and n.endswith('.app/Info.plist'))
+              i = plistlib.loads(z.read(p))
+              assert i['CFBundleIdentifier'] == 'com.arcveil.app'
+              assert i['CFBundleShortVersionString'] == '3.0.1'
+              assert str(i['CFBundleVersion']) == '969'
+              assert str(i['GSCommit']).startswith('fe927a9')
           PY
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - name: Notes
-        env:
-          VERSION: '3.0.1'
-          SOURCE_TAG: ${{ steps.source.outputs.tag }}
-        run: |
-          set -euo pipefail
-          {
-            echo "## Arcveil ${VERSION}"
-            echo
-            echo "Promoted from the beta channel by explicit release request. This is the same"
-            echo "binary that was published as \`$SOURCE_TAG\`,"
-            echo "not a rebuild."
-            echo
-            echo "### Install"
-            echo "Download **Arcveil-unsigned.ipa** and sideload it with AltStore,"
-            echo "Sideloadly, or TrollStore."
-            echo
-            echo "_Unsigned. Not affiliated with Microsoft._"
-          } > notes.md
-
-      - name: Keep the stable build that is published now
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          # The stable build in place now is kept as a rollback, so a
-          # promotion can be undone with one tap.
-          mkdir -p backup
-          # The rollback is fetched with the API rather than with the
-          # command line tool: the tool's download has failed for reasons
-          # of its own, and a rollback that only sometimes works is not a
-          # rollback. A failure here must never stop the promotion.
-          set +e
-          ASSET_URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/latest-ios" \
-            | python3 -c "import sys,json;d=json.load(sys.stdin);print(next((a['browser_download_url'] for a in d.get('assets',[]) if a['name'].endswith('.ipa')),''))")
-          if [ -n "$ASSET_URL" ]; then
-            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o backup/Arcveil-unsigned.ipa "$ASSET_URL"
-          fi
-          set -e
-          if [ -s backup/Arcveil-unsigned.ipa ]; then
-            # Neither of these may stop the promotion: the rollback is
-            # there to be helpful, and the promotion is the point.
-            gh release delete ios-stable-known-good --yes --cleanup-tag 2>/dev/null || true
-            gh release create ios-stable-known-good \
-              backup/Arcveil-unsigned.ipa \
-              --title "iOS stable - the build before this one" \
-              --notes "The stable build that was published before this one. Install it if the new stable does not work for you." \
-              || echo "the rollback could not be published"
-            echo "the previous stable was kept as ios-stable-known-good"
-          else
-            echo "there was no previous stable to keep"
-          fi
-
-      - name: Publish the stable release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ios-3.0.1
-          name: 'Arcveil 3.0.1'
-          body_path: notes.md
-          files: out/Arcveil-unsigned.ipa
-          target_commitish: fe927a947844b83f94d2b4ec8b726189952314c0
-          prerelease: false
-          make_latest: true
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Move the latest-ios pointer
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh release delete latest-ios --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest-ios \
-            out/Arcveil-unsigned.ipa \
-            --target fe927a947844b83f94d2b4ec8b726189952314c0 \
-            --title "iOS - latest stable" \
-            --notes-file notes.md \
-            --latest
+          if gh release view ios-3.0.1 >/dev/null 2>&1; then exit 1; fi
+          gh release download latest-ios -p '*.ipa' -D backup
+          gh release create ios-stable-before-3.0.1 backup/*.ipa --title 'Previous stable rollback' --notes 'Stable before Arcveil 3.0.1' --latest=false
+          gh release create ios-3.0.1 out/Arcveil-unsigned.ipa --target "$SHA" --title 'Arcveil 3.0.1' --notes 'Promoted unchanged from verified beta build 969. Better xCloud device testing remains pending.' --latest
+          gh release upload latest-ios out/Arcveil-unsigned.ipa --clobber
+          gh release edit latest-ios --title 'Arcveil 3.0.1 stable' --notes 'Arcveil 3.0.1 build 969. Download Arcveil-unsigned.ipa.' --latest
+          gh release delete-asset latest-ios GameStream-unsigned.ipa --yes
