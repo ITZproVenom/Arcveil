@@ -31,7 +31,6 @@ enum LabsWebProfile: String, CaseIterable, Identifiable {
 
 struct LabsProfileControls: View {
     @AppStorage(LabsWebProfile.key) private var profile = LabsWebProfile.standard.rawValue
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -43,14 +42,6 @@ struct LabsProfileControls: View {
                 }
             }
             Text("Changes the browser user agent on new Xbox pages. Restart the app after changing profiles. Does not change the underlying WebKit engine, ownership, entitlement or server eligibility. GTA VI playback is unverified.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button {
-                openURL(URL(string: "https://play.xbox.com/remoteplay")!)
-            } label: {
-                Label("Official Xbox Remote Play", systemImage: "gamecontroller")
-            }
-            Text("Remote Play requires your own compatible Xbox console with remote features enabled.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
