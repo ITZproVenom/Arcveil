@@ -8,6 +8,8 @@ struct SearchView: View {
 
     @State private var query = ""
     @State private var navigationPath: [Game] = []
+    @State private var handledFocusRequest = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var genreTileHeight: CGFloat = 66
     @FocusState private var searchFocused: Bool
     @State private var submittedSearchURL: URL?
@@ -86,7 +88,9 @@ struct SearchView: View {
                 .navigationBarTitleDisplayMode(.inline)
 
                 .task(id: navigator.searchFocusRequest) {
-                    guard navigator.searchFocusRequest > 0, navigator.tab == .search else { return }
+                    let request = navigator.searchFocusRequest
+                    guard request > 0, request != handledFocusRequest, navigator.tab == .search else { return }
+                    handledFocusRequest = request
                     navigationPath.removeAll()
                     withAnimation(.easeOut(duration: 0.18)) {
                         proxy.scrollTo("discover-search-field", anchor: .top)
@@ -405,7 +409,7 @@ struct SearchView: View {
                 SectionHeader(title: "Browse by genre")
                     .padding(.horizontal, Theme.pageInset)
 
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), alignment: .leading, spacing: 12) {
                     ForEach(catalog.genres, id: \.self) { name in
                         Button {
                             // The tile says how many games are in the genre,
