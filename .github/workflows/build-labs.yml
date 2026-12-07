@@ -1,0 +1,249 @@
+name: Build Arcveil Labs IPA
+on:
+  push:
+    branches: [experiment/xbox-client-profile]
+    paths:
+      - 'GameStream/**'
+      - 'project.yml'
+      - '.github/workflows/build-labs.yml'
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-labs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: App icon
+        run: |
+          set -euo pipefail
+          python3 -m venv .icon-venv
+          .icon-venv/bin/pip install --quiet --upgrade pip
+          .icon-venv/bin/pip install --quiet 'pillow>=10'
+          .icon-venv/bin/python scripts/install_icons.py --arcveil-ios
+          python3 - <<'PY'
+          import struct, sys
+          path = "GameStream/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+          data = open(path, "rb").read()
+          assert data[:8] == b"\x89PNG\r\n\x1a\n", "app icon is not a PNG"
+          width, height = struct.unpack(">II", data[16:24])
+          print(f"icon {width}x{height}, {len(data)} bytes")
+          if (width, height) != (1024, 1024) or len(data) < 20000:
+              sys.exit("invalid app icon - refusing to continue")
+          PY
+
+      - name: Stamp Labs version
+        id: version
+        run: |
+          set -euo pipefail
+          # project.yml holds the base version. The patch number is how many
+          # commits have landed since that base was last edited, so every
+          # build carries a version that actually moved. Earlier builds
+          # stamped only CFBundleVersion and left 2.0.0 sitting there, which
+          # made ten rounds of fixes look like the same release.
+          BASE="$(grep -m1 'CFBundleShortVersionString:' project.yml | sed -E 's/.*"([^"]+)".*/\1/')"
+          MAJOR_MINOR="$(echo "$BASE" | cut -d. -f1,2)"
+          BASE_PATCH="$(echo "$BASE" | cut -d. -f3)"
+          BASE_PATCH="${BASE_PATCH:-0}"
+
+          # -G, not -S: editing the version changes the line but not how many
+          # times the key appears, so a pickaxe on the key name finds the
+          # commit that introduced it years of commits ago and the patch
+          # number comes out as 633.
+          BASE_COMMIT="$(git log -1 --format=%H -G'CFBundleShortVersionString: "' -- project.yml || true)"
+          if [ -n "$BASE_COMMIT" ]; then
+            SINCE="$(git rev-list --count "${BASE_COMMIT}..HEAD")"
+          else
+            SINCE=0
+          fi
+          SHORT_VERSION="${MAJOR_MINOR}.$((BASE_PATCH + SINCE))"
+          BUILD="${{ github.run_number }}"
+          COMMIT="$(echo '${{ github.sha }}' | cut -c1-7)"
+
+          python3 - "$SHORT_VERSION" "$BUILD" "$COMMIT" <<'PY'
+          import re, sys
+          from pathlib import Path
+          version, build, commit = sys.argv[1], sys.argv[2], sys.argv[3]
+          path = Path("project.yml")
+          text = path.read_text()
+          text = re.sub(r'CFBundleShortVersionString: "[^"]*"',
+                        f'CFBundleShortVersionString: "{version}"', text, count=1)
+          text = re.sub(r'CFBundleVersion: "[^"]*"',
+                        f'CFBundleVersion: "{build}"', text, count=1)
+          text = re.sub(r'GSCommit: "[^"]*"', f'GSCommit: "{commit}"', text, count=1)
+          path.write_text(text)
+          print(f"beta {version} build {build} ({commit})")
+          PY
+          echo "short=${SHORT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Scan the whole code
+        run: |
+          set -euo pipefail
+          # The scanner looks at every file at once: the braces balance, the
+          # switches cover their enums, the settings that are stored are
+          # read, the buttons are big enough and say what they do, and no
+          # actor reaches for main-actor state without going through the
+          # main actor. It has caught four mistakes that a build did not.
+          python3 scripts/scan.py
+
+      - name: Check the scripts the page runs
+        run: |
+          set -euo pipefail
+          # The scripts the app runs in the web page are checked here: each
+          # one must be valid JavaScript, and the three that decide what the
+          # page is told - the session request, the sign-in answer and the
+          # pad - are run against a fake answer. They are taken out of the
+          # Swift source, so what is checked is what the app runs.
+          node scripts/tests/run.js
+
+      - name: Confirm every source file is in the target
+        run: |
+          set -euo pipefail
+          # The defining bug of 1.x was source files living in the repository
+          # but not in the build. Fail loudly rather than ship that again.
+          MISSING=0
+          while IFS= read -r file; do
+            name="$(basename "$file")"
+            if ! grep -q "$name" GameStream.xcodeproj/project.pbxproj; then
+              echo "NOT IN TARGET: $file" >&2
+              MISSING=1
+            fi
+          done < <(find GameStream -name '*.swift')
+          if [ "$MISSING" -ne 0 ]; then
+            echo "Some Swift files are not compiled by the app target." >&2
+            exit 1
+          fi
+          echo "All $(find GameStream -name '*.swift' | wc -l | tr -d ' ') Swift files are in the target."
+
+      - name: Archive (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project GameStream.xcodeproj \
+            -scheme GameStream \
+            -archivePath build/GameStream.xcarchive \
+            -destination "generic/platform=iOS" \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Embed entitlements (ad-hoc sign)
+        run: |
+          set -euo pipefail
+          # The archive is built unsigned for sideloading, which means nothing
+          # embeds the entitlements into the binary. Without the associated-
+          # domains entry the app cannot use passkeys at all, so sign ad-hoc
+          # with the entitlements file here; sideloading tools (AltStore,
+          # Sideloadly, TrollStore) preserve an existing signature's
+          # entitlements when they re-sign or install.
+          APP="build/GameStream.xcarchive/Products/Applications/GameStream.app"
+          codesign --remove-signature "$APP" 2>/dev/null || true
+          codesign --sign - --force --deep \
+            --identifier com.arcveil.labs \
+            --entitlements GameStream/GameStream.entitlements \
+            "$APP"
+          echo "Embedded entitlements:"
+          codesign --display --entitlements - "$APP" | sed -n '1,20p'
+          codesign --verify --verbose "$APP"
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="build/GameStream.xcarchive/Products/Applications/GameStream.app"
+          test -d "$APP" || { echo "archive produced no app" >&2; exit 1; }
+          test -f "$APP/GameStream" || { echo "app has no binary" >&2; exit 1; }
+
+          BIN_SIZE=$(stat -f%z "$APP/GameStream")
+          if [ "$BIN_SIZE" -lt 200000 ]; then
+            echo "binary is only ${BIN_SIZE} bytes - incomplete archive" >&2
+            exit 1
+          fi
+
+          mkdir -p build/Payload
+          rm -rf build/Payload/GameStream.app
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qr Arcveil-Labs-unsigned.ipa Payload)
+          ls -lh build/Arcveil-Labs-unsigned.ipa
+
+          python3 - <<'PY'
+          import plistlib, sys, zipfile
+          archive = zipfile.ZipFile("build/Arcveil-Labs-unsigned.ipa")
+          names = archive.namelist()
+          if not any(name.endswith("Assets.car") for name in names):
+              sys.exit("IPA has no asset catalog - the app icon would be blank")
+          plist = [n for n in names if n.endswith("GameStream.app/Info.plist")]
+          if not plist:
+              sys.exit("IPA has no Info.plist")
+          info = plistlib.loads(archive.read(plist[0]))
+          print("version", info.get("CFBundleShortVersionString"), "build", info.get("CFBundleVersion"))
+          expected = {
+              "CFBundleDisplayName": "Arcveil Labs",
+              "CFBundleName": "Arcveil Labs",
+              "CFBundleIdentifier": "com.arcveil.labs",
+              "CFBundleVersion": "${{ steps.version.outputs.build }}",
+              "CFBundleShortVersionString": "${{ steps.version.outputs.short }}",
+              "GSChannel": "labs",
+              "GSCommit": "${{ steps.version.outputs.commit }}",
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  sys.exit(f"wrong packaged identity: {key}={info.get(key)!r}, expected {value!r}")
+          primary = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+          if not primary.get("CFBundleIconName") and not primary.get("CFBundleIconFiles"):
+              sys.exit("packaged Info.plist has no primary app icon")
+          print("Arcveil name, new Arcveil identifier, build and icon metadata verified")
+          if not info.get("CFBundleShortVersionString", "").startswith("3."):
+              sys.exit("unexpected version in the packaged app")
+          # Passkeys need the webcredentials associated-domains entitlement
+          # embedded in the binary's signature; an IPA without it cannot use
+          # passkeys no matter what the sign-in page does.
+          binary = [n for n in names if n.endswith("GameStream.app/GameStream")]
+          if not binary:
+              sys.exit("IPA has no app binary")
+          blob = archive.read(binary[0])
+          for needle in (b"webcredentials:login.live.com",
+                         b"webcredentials:login.microsoftonline.com",
+                         b"com.apple.developer.associated-domains"):
+              if needle not in blob:
+                  sys.exit(f"IPA binary is missing {needle!r} - passkeys would not work")
+          print("entitlements verified in packaged binary")
+          PY
+
+      - name: Publish isolated Labs build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/experiment/xbox-client-profile
+          TAG="ios-labs-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
+          gh release create "$TAG" build/Arcveil-Labs-unsigned.ipa --target "$GITHUB_SHA" --title "Arcveil Labs - Xbox client profile experiment" --notes "Separate app com.arcveil.labs. Settings > Streaming > Web presentation. Compare Standard, Desktop Edge and experimental Xbox-style Edge. Restart after switching. GTA VI cloud playback is unverified. No account entitlement changes. Neither beta nor stable is replaced." --prerelease --latest=false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arcveil-Labs-ipa
+          path: build/Arcveil-Labs-unsigned.ipa
+          if-no-files-found: error
