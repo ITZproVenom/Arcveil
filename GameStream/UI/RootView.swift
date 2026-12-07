@@ -35,6 +35,7 @@ struct RootView: View {
         @Published var tab: MainTab = .home
         @Published var presented: Game?
         @Published var searchSeed: String?
+        @Published var searchFocusRequest = 0
         private init() {}
 
         func show(_ game: Game) { presented = game }
@@ -186,10 +187,13 @@ struct RootView: View {
     private var shell: some View {
         nativeTabShell
         .background {
-            if AppInfo.channel == "beta" {
-                BetaTabTapObserver(onTap: registerSettingsTabTap)
-                    .allowsHitTesting(false)
+            NativeTabTapObserver(selectedTab: { navigator.tab }) { tab, wasSelected in
+                guard navigator.tab == tab, !showingPlayer, !showingBrowser,
+                      !showingBetaDebug, navigator.presented == nil else { return }
+                if tab == .settings { registerSettingsTabTap() }
+                if tab == .search && wasSelected { navigator.searchFocusRequest &+= 1 }
             }
+            .allowsHitTesting(false)
         }
         .onChange(of: navigator.tab) { _, tab in
             if tab != .settings { settingsTapCount = 0; lastSettingsTap = 0 }
