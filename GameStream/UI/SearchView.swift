@@ -111,6 +111,16 @@ struct SearchView: View {
                     guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines), submittedSearchQuery != clean else { return }
                     openXboxResults(for: clean, recordHistory: false)
                 }
+                .task(id: searchReloadToken) {
+                    let generation = searchReloadToken
+                    guard submittedSearchURL != nil else { return }
+                    do { try await Task.sleep(for: .seconds(17)) } catch { return }
+                    guard !Task.isCancelled, generation == searchReloadToken,
+                          submittedSearchURL != nil else { return }
+                    liveSearchStatus = "error"
+                    liveSearchMessage = "Xbox did not return a matching title that Arcveil could verify. Try again or check the official cloud catalogue."
+                    submittedSearchURL = nil
+                }
                 .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
@@ -155,9 +165,7 @@ struct SearchView: View {
             idleContent
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                if AppInfo.channel == "labs", isGTAVIQuery(clean) {
-                    labsGTAVICard
-                } else if let direct = directTarget(for: clean) {
+                if let direct = directTarget(for: clean) {
                     directLaunchCard(direct)
                 }
                 catalogSearchContent(for: clean)
@@ -229,35 +237,6 @@ struct SearchView: View {
         }
     }
 
-    /// Store discovery is separate from the web-playable catalogue. Do not
-    /// inject a console-only title into the list of supported cloud games.
-    private func isGTAVIQuery(_ query: String) -> Bool {
-        let normalized = query.lowercased().filter { $0.isLetter || $0.isNumber }
-        return ["gta6", "gtavi", "grandtheftauto6", "grandtheftautovi",
-                "9p3h4968grsm"].contains(normalized)
-    }
-
-    private var labsGTAVICard: some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Grand Theft Auto VI")
-                    .font(.headline)
-                Label("Console cloud title", systemImage: "gamecontroller")
-                    .font(.subheadline.weight(.semibold))
-                Text("Xbox lists this title for cloud play on Xbox consoles. It may not appear in the browser catalogue. A browser profile does not grant console eligibility.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Link(destination: URL(string: "https://play.xbox.com/products/9P3H4968GRSM/grand-theft-auto-vi")!) {
-                    Label("View official Xbox product listing", systemImage: "arrow.up.right.square")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.capsule)
-            }
-        }
-        .padding(.horizontal, Theme.pageInset)
-    }
-
     // Submitting a catalog search must not take away the fallback action.
     private func directLaunchCard(_ direct: Game) -> some View {
         GlassCard {
@@ -282,9 +261,43 @@ struct SearchView: View {
         .padding(.horizontal, Theme.pageInset)
     }
 
+    // Xbox's page can contain recommendations and other non-result cards.
+    // Accept only returned titles that actually match the requested search.
+    // No title is manufactured or inserted into the cloud catalogue.
+    private func matchesSearch(_ game: Game, query: String) -> Bool {
+        if game.id.caseInsensitiveCompare(query) == .orderedSame { return true }
+
+        func tokens(_ value: String) -> [String] {
+            let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5",
+                          "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+            return value.folding(options: [.caseInsensitive, .diacriticInsensitive],
+                                 locale: Locale(identifier: "en_US_POSIX"))
+                .lowercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+                .map { romans[$0] ?? $0 }
+        }
+
+        let wanted = tokens(query)
+        let title = tokens(game.title)
+        guard let first = wanted.first, !title.isEmpty else { return false }
+        func contains(_ token: String) -> Bool {
+            title.contains { word in
+                token.allSatisfy { $0.isNumber } ? word == token : word.hasPrefix(token)
+            }
+        }
+        if wanted.allSatisfy({ contains($0) }) { return true }
+        // Match common title initialisms, e.g. an abbreviation followed by
+        // a sequel number, without treating the sequel number as the query.
+        let initials = String(title.compactMap { $0.first })
+        return first.count >= 2 && initials.hasPrefix(first)
+            && wanted.dropFirst().allSatisfy { contains($0) }
+    }
+
     private func refreshLocalResults() {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        localGames = clean.isEmpty ? [] : Array(catalog.search(clean).prefix(20))
+        localGames = clean.isEmpty ? [] : Array(catalog.search(clean)
+            .filter { matchesSearch($0, query: clean) }.prefix(20))
     }
 
     private func openXboxResults(for value: String? = nil, recordHistory: Bool = true) {
@@ -337,7 +350,14 @@ struct SearchView: View {
                 .queryItems?.first(where: { $0.name == "q" })?.value {
             guard returnedQuery.caseInsensitiveCompare(submittedSearchQuery) == .orderedSame else { return }
         }
-        liveGames = games
+        let matches = games.filter { matchesSearch($0, query: submittedSearchQuery) }
+        if status == "results" && matches.isEmpty {
+            // The scraper may see recommendations before the real search
+            // has rendered. Keep observing until a matching result, an
+            // explicit empty/error response, or the bounded native timeout.
+            return
+        }
+        liveGames = matches
         liveSearchStatus = status
         liveSearchMessage = message
         submittedSearchURL = nil
