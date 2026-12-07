@@ -155,7 +155,9 @@ struct SearchView: View {
             idleContent
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                if let direct = directTarget(for: clean) {
+                if AppInfo.channel == "labs", isGTAVIQuery(clean) {
+                    labsGTAVICard
+                } else if let direct = directTarget(for: clean) {
                     directLaunchCard(direct)
                 }
                 catalogSearchContent(for: clean)
@@ -225,6 +227,43 @@ struct SearchView: View {
                 .padding(.horizontal, Theme.pageInset)
             }
         }
+    }
+
+    /// Store discovery is separate from the web-playable catalogue. Do not
+    /// inject a console-only title into the list of supported cloud games.
+    private func isGTAVIQuery(_ query: String) -> Bool {
+        let normalized = query.lowercased().filter { $0.isLetter || $0.isNumber }
+        return ["gta6", "gtavi", "grandtheftauto6", "grandtheftautovi",
+                "9nl3wwnzlzzn", "9p3h4968grsm"].contains(normalized)
+    }
+
+    private var labsGTAVICard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Grand Theft Auto VI")
+                    .font(.headline)
+                Label("Console cloud title", systemImage: "gamecontroller")
+                    .font(.subheadline.weight(.semibold))
+                Text("Xbox lists this title for cloud play on Xbox consoles. It may not appear in the browser catalogue. A browser profile does not grant console eligibility.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Link(destination: URL(string: "https://play.xbox.com/products/9P3H4968GRSM/grand-theft-auto-vi")!) {
+                    Label("Open official Xbox game page", systemImage: "arrow.up.right.square")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                Link(destination: URL(string: "https://play.xbox.com/remoteplay")!) {
+                    Label("Remote Play from your Xbox", systemImage: "gamecontroller")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.glass)
+                Text("Remote Play requires a compatible Xbox Series X|S with the game and remote features enabled.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, Theme.pageInset)
     }
 
     // Submitting a catalog search must not take away the fallback action.
