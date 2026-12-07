@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Puts the library into iOS search, so a game can be started from the home
 /// screen without opening the app and finding it first.
 enum SpotlightIndex {
-    static let domain = "com.gamestream.library"
+    static let domain = "com.arcveil.library"
 
     /// The identifiers written last time, so the ones that have since gone
     /// can be taken out again.

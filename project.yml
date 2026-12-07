@@ -1,6 +1,6 @@
 name: GameStream
 options:
-  bundleIdPrefix: com.gamestream
+  bundleIdPrefix: com.arcveil
   deploymentTarget:
     iOS: "26.0"
   xcodeVersion: "26"
@@ -21,7 +21,7 @@ targets:
         CFBundleName: Arcveil
         # The base version. CI adds the number of commits since this line last
         # changed, so bumping it here restarts the patch count.
-        CFBundleShortVersionString: "2.1.1"
+        CFBundleShortVersionString: "3.0.0"
         CFBundleVersion: "1"
         # Stamped by CI. "dev" means a locally generated project.
         GSCommit: "dev"
@@ -44,7 +44,7 @@ targets:
         NSLocalNetworkUsageDescription: "Used to reach Xbox Cloud Gaming servers on your network."
         NSPhotoLibraryAddUsageDescription: "Used to save screenshots and clips of your stream."
         CFBundleURLTypes:
-          - CFBundleURLName: com.gamestream.app
+          - CFBundleURLName: com.arcveil.app
             CFBundleURLSchemes:
               - gamestream
         # Shortcuts and Spotlight both start games, so the app has to be
@@ -55,7 +55,7 @@ targets:
           - ResumeLastGameIntent
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.gamestream.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.arcveil.app
         PRODUCT_NAME: GameStream
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
