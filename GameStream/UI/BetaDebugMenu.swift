@@ -1,26 +1,28 @@
 import SwiftUI
 import UIKit
 
-/// Observe the native tab bar without replacing it or taking its delegate.
-struct BetaTabTapObserver: UIViewRepresentable {
-    var onTap: () -> Void
+/// Observe native tab taps without replacing the Liquid Glass bar or its delegate.
+struct NativeTabTapObserver: UIViewRepresentable {
+    var selectedTab: () -> RootView.MainTab
+    var onTap: (RootView.MainTab, Bool) -> Void
 
     func makeUIView(context: Context) -> Probe {
         let view = Probe()
-        view.onTap = onTap
+        updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ view: Probe, context: Context) {
+        view.selectedTab = selectedTab
         view.onTap = onTap
     }
 
-    static func dismantleUIView(_ view: Probe, coordinator: ()) {
-        view.detach()
-    }
+    static func dismantleUIView(_ view: Probe, coordinator: ()) { view.detach() }
 
     final class Probe: UIView, UIGestureRecognizerDelegate {
-        var onTap: (() -> Void)?
+        var selectedTab: (() -> RootView.MainTab)?
+        var onTap: ((RootView.MainTab, Bool) -> Void)?
+        private var pending: (RootView.MainTab, Bool)?
         private weak var installedWindow: UIWindow?
         private lazy var recognizer: UITapGestureRecognizer = {
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -44,24 +46,43 @@ struct BetaTabTapObserver: UIViewRepresentable {
         func detach() {
             installedWindow?.removeGestureRecognizer(recognizer)
             installedWindow = nil
+            pending = nil
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldReceive touch: UITouch) -> Bool {
-            // Ignore ordinary Settings content and all other screen taps.
+            pending = nil
+            guard let window = installedWindow else { return false }
             var ancestor = touch.view
-            var hasSettingsLabel = false
+            var target: RootView.MainTab?
+            var bar: UITabBar?
             while let view = ancestor {
-                if let label = view.accessibilityLabel?.lowercased() {
-                    if label == "settings" { hasSettingsLabel = true }
-                    if ["play", "library", "discover", "insights"].contains(label) { return false }
+                if target == nil, let label = view.accessibilityLabel?.lowercased() {
+                    switch label {
+                    case "play": target = .home
+                    case "library": target = .library
+                    case "discover": target = .search
+                    case "insights": target = .stats
+                    case "settings": target = .settings
+                    default: break
+                    }
                 }
-                if view is UITabBar { return true }
+                if let tabBar = view as? UITabBar { bar = tabBar; break }
                 ancestor = view.superview
             }
-            // The floating native tab UI may use a different host on newer OS builds.
-            guard let window = installedWindow else { return false }
-            return hasSettingsLabel && touch.location(in: window).y > window.bounds.height * 0.75
+            if target == nil, let bar, bar.items?.count == 5 {
+                let point = touch.location(in: bar)
+                let controls = bar.subviews.filter { $0 is UIControl && !$0.isHidden && $0.bounds.width > 0 }
+                    .sorted { $0.frame.midX < $1.frame.midX }
+                if controls.count == 5, let index = controls.firstIndex(where: { $0.frame.contains(point) }) {
+                    let order: [RootView.MainTab] = [.home, .library, .search, .stats, .settings]
+                    target = order[index]
+                }
+            }
+            guard let target, target == .search || target == .settings else { return false }
+            if bar == nil && touch.location(in: window).y <= window.bounds.height * 0.75 { return false }
+            pending = (target, selectedTab?() == target)
+            return true
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -70,8 +91,9 @@ struct BetaTabTapObserver: UIViewRepresentable {
         }
 
         @objc private func tapped() {
-            // Let native tab selection settle before counting the tap.
-            DispatchQueue.main.async { [weak self] in self?.onTap?() }
+            guard let (tab, wasSelected) = pending else { return }
+            pending = nil
+            DispatchQueue.main.async { [weak self] in self?.onTap?(tab, wasSelected) }
         }
     }
 }
