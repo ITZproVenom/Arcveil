@@ -234,7 +234,7 @@ struct SearchView: View {
     private func isGTAVIQuery(_ query: String) -> Bool {
         let normalized = query.lowercased().filter { $0.isLetter || $0.isNumber }
         return ["gta6", "gtavi", "grandtheftauto6", "grandtheftautovi",
-                "9nl3wwnzlzzn", "9nnzsnhlr63l"].contains(normalized)
+                "9p3h4968grsm"].contains(normalized)
     }
 
     private var labsGTAVICard: some View {
@@ -247,20 +247,12 @@ struct SearchView: View {
                 Text("Xbox lists this title for cloud play on Xbox consoles. It may not appear in the browser catalogue. A browser profile does not grant console eligibility.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Link(destination: URL(string: "https://www.xbox.com/games/store/grand-theft-auto-vi/9nl3wwnzlzzn")!) {
-                    Label("View official Xbox Store listing", systemImage: "arrow.up.right.square")
+                Link(destination: URL(string: "https://play.xbox.com/products/9P3H4968GRSM/grand-theft-auto-vi")!) {
+                    Label("View official Xbox product listing", systemImage: "arrow.up.right.square")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.glassProminent)
                 .buttonBorderShape(.capsule)
-                Link(destination: URL(string: "https://play.xbox.com/remoteplay")!) {
-                    Label("Play from your Xbox Series X|S", systemImage: "gamecontroller")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.glass)
-                Text("Remote Play requires a compatible Xbox Series X|S with the game and remote features enabled.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, Theme.pageInset)
