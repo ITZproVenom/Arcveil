@@ -267,9 +267,21 @@ final class Catalog: ObservableObject {
             // feed lists. The feed lags and leaves out anything outside the
             // subscription, so a title that launched yesterday is missing
             // from it; the site's own pages have it.
+            // Keep the Game Pass cache separate from session-scoped web
+            // discovery. Refreshing the feed must not erase titles already
+            // reported by Xbox's cloud pages during this app session.
+            let feedGames = merged
+            var seen = Set(merged.map { $0.id.uppercased() })
+            var previousByID: [String: Game] = [:]
+            for game in games { previousByID[game.id.uppercased()] = game }
+            for (id, game) in CloudCatalogue.shared.titles.sorted(by: { $0.key < $1.key }) {
+                if seen.insert(id).inserted {
+                    merged.append(previousByID[id] ?? game)
+                }
+            }
             games = merged
             updatedAt = Date()
-            if let data = try? JSONEncoder().encode(merged) {
+            if let data = try? JSONEncoder().encode(feedGames) {
                 try? data.write(to: Self.cacheURL, options: .atomic)
             }
             log.info("catalog", "loaded \(merged.count) games")
