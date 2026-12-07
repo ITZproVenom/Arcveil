@@ -1,0 +1,41 @@
+name: Refresh Arcveil stable release metadata
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/refresh-stable-3.0.1.yml'
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore full changelog and publication date
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git log -1 --format=%s)" = "Refresh Arcveil 3.0.1 stable metadata once"
+          SHA=fe927a947844b83f94d2b4ec8b726189952314c0
+          TAG=ios-beta-20261207-0246-fe927a9
+          test "$(git rev-list -n 1 "$TAG")" = "$SHA"
+          mkdir -p out
+          gh release download ios-3.0.1 -p Arcveil-unsigned.ipa -D out
+          echo 'aabeefc9c6b060cfb5c5c79fccc2f1fc46a46fd9d0b76ae9c8a59325366184ae  out/Arcveil-unsigned.ipa' | sha256sum -c -
+          gh release view "$TAG" --json body --jq .body > beta.md
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('beta.md').read_text()
+          s = s.replace('## iOS Beta 3.0.1 (build 969)', '## Arcveil 3.0.1 Stable (build 969)')
+          s = s.replace('**This is a beta build.** It is published to the beta channel only and does not replace any stable release.', '**Stable release.** Promoted unchanged from the verified beta IPA. Better xCloud on-device compatibility remains unverified.')
+          s = s.replace('This is a beta, not a stable promotion.', 'This is the first stable release of the Arcveil 3.0 series.')
+          s = s.replace('stable is unchanged.', 'existing GameStream installs may require a fresh installation.')
+          Path('notes.md').write_text(s)
+          PY
+          gh release edit ios-3.0.1 --notes-file notes.md
+          gh release delete latest-ios --yes --cleanup-tag
+          gh release create latest-ios out/Arcveil-unsigned.ipa --target "$SHA" --title 'Arcveil 3.0.1 stable' --notes-file notes.md --latest
