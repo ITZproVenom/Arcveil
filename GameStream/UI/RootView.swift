@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject private var auth: XboxAuth
@@ -17,6 +18,9 @@ struct RootView: View {
     @State private var showingPlayer = false
     @State private var pendingServerLaunch: (game: Game, server: CloudServer?)?
     @State private var showingIntro = false
+    @State private var showingBetaDebug = false
+    @State private var settingsTapCount = 0
+    @State private var lastSettingsTap: TimeInterval = 0
 
     /// Named MainTab, not Tab: SwiftUI's own `Tab` view is used below, and a
     /// nested type with the same name shadows it.
@@ -138,7 +142,7 @@ struct RootView: View {
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
-                SettingsView(showingBrowser: $showingBrowser)
+                SettingsView(showingBrowser: $showingBrowser, onBetaDebug: openBetaDebug)
             }
         }
         .environment(\.gameStreamSessionActive, stream.phase.isActive)
@@ -162,8 +166,35 @@ struct RootView: View {
         }
     }
 
+    private func openBetaDebug() {
+        guard AppInfo.channel == "beta", navigator.tab == .settings, !showingBetaDebug else { return }
+        settingsTapCount = 0
+        lastSettingsTap = 0
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        showingBetaDebug = true
+    }
+
+    private func registerSettingsTabTap() {
+        guard AppInfo.channel == "beta", navigator.tab == .settings, !showingBetaDebug else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastSettingsTap > 2 { settingsTapCount = 0 }
+        lastSettingsTap = now
+        settingsTapCount += 1
+        if settingsTapCount == 7 { openBetaDebug() }
+    }
+
     private var shell: some View {
         nativeTabShell
+        .background {
+            if AppInfo.channel == "beta" {
+                BetaTabTapObserver(onTap: registerSettingsTabTap)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: navigator.tab) { _, tab in
+            if tab != .settings { settingsTapCount = 0; lastSettingsTap = 0 }
+        }
+        .sheet(isPresented: $showingBetaDebug) { BetaDebugMenu() }
         // The player covers everything, and dismissing it always ends the
         // session cleanly so Insights and the idle timer stay correct.
         .fullScreenCover(isPresented: Binding(
