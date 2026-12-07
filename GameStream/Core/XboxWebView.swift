@@ -159,7 +159,7 @@ struct XboxWebView: UIViewRepresentable {
         // UA the site demands the home-screen PWA (navigator.standalone) and
         // bounces the launch to the store page. Every other role keeps the
         // phone's own user agent.
-        webView.customUserAgent = role == .stream ? XboxAuth.desktopUserAgent : nil
+        webView.customUserAgent = LabsWebProfile.userAgent(for: role)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = role != .stream
@@ -201,8 +201,10 @@ struct XboxWebView: UIViewRepresentable {
         context.coordinator.loadedURL = url
         context.coordinator.reloadToken = reloadToken
         if role == .stream {
+            webView.customUserAgent = LabsWebProfile.userAgent(for: role)
             loadStream(webView, coordinator: context.coordinator)
         } else if addressChanged {
+            webView.customUserAgent = LabsWebProfile.userAgent(for: role)
             webView.load(URLRequest(url: url))
         } else {
             webView.reload()
