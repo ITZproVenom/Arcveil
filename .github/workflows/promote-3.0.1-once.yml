@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   promote:
-    if: github.event.head_commit.message == 'Release: publish Arcveil 3.0.1 stable (#one-time)'
+    if: ${{ github.event.head_commit.message == 'Release: retry Arcveil 3.0.1 stable' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BETA_TAG: ios-beta-20261207-0246-fe927a9
-          VERSION: 3.0.1
+          VERSION: '3.0.1'
         run: |
           set -euo pipefail
           TAG="$BETA_TAG"
@@ -63,7 +63,7 @@ jobs:
 
       - name: Notes
         env:
-          VERSION: 3.0.1
+          VERSION: '3.0.1'
           SOURCE_TAG: ${{ steps.source.outputs.tag }}
         run: |
           set -euo pipefail
@@ -120,7 +120,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ios-3.0.1
-          name: Arcveil 3.0.1
+          name: 'Arcveil 3.0.1'
           body_path: notes.md
           files: out/Arcveil-unsigned.ipa
           target_commitish: fe927a947844b83f94d2b4ec8b726189952314c0
