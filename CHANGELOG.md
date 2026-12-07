@@ -1,5 +1,7 @@
 ## Unreleased (iOS beta)
 
+- Added a hidden Beta Debug menu: tap Settings seven times. Includes build information, stream and Better xCloud state, pinned script refresh, network testing, guided rumble diagnostics and redacted log export. Native Liquid Glass navigation is retained.
+
 ### Arcveil 3.0
 
 - Start the 3.0 beta release series with the independent Arcveil iOS identity, the redesigned native interface, Liquid Glass navigation, and the latest player and Discover improvements. This is a beta, not a stable promotion.
