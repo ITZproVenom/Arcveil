@@ -628,6 +628,12 @@ final class StreamCoordinator: ObservableObject {
         retry()
     }
 
+    func retryWithoutBetterXCloud() {
+        guard game != nil else { return }
+        usesLegacyBetterXCloud = false
+        retry()
+    }
+
     func toggleEnhancementMenu() {
         guard phase == .playing, !enhancementCommandPending else { return }
         enhancementCommandPending = true
@@ -649,7 +655,7 @@ final class StreamCoordinator: ObservableObject {
             switch result {
             case "opened", "closed": break
             case "unsupported-site":
-                show(notice: "Better xCloud requires the old Xbox site. Enable Legacy Xbox player in Settings and exit Xbox preview if redirected.")
+                show(notice: "Better xCloud requires the legacy Xbox site. Reconnect with Better xCloud to attempt recovery.")
             case "missing-script":
                 show(notice: "Better xCloud is not installed. Reinstall it in Settings, then reconnect.")
             case "startup-failed":
