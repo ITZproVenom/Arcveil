@@ -40,7 +40,7 @@ struct SearchView: View {
                                 receiveXboxResults(url, games, status, message)
                             })
                     .id(generation)
-                    .frame(width: 1, height: 1)
+                    .frame(width: 390, height: 700)
                     .opacity(0.001)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -132,11 +132,19 @@ struct SearchView: View {
                     do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
                     guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
                     refreshLocalResults()
-                    do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
-                    guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines), submittedSearchQuery != clean else { return }
-                    openXboxResults(for: clean, recordHistory: false)
+                    // Avoid creating a full browser for every pause in typing.
+                    // Live Xbox search is explicitly submitted; local matches remain instant.
                 }
                 .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
+                .task(id: searchReloadToken) {
+                    guard submittedSearchURL != nil else { return }
+                    let generation = searchReloadToken
+                    do { try await Task.sleep(for: .seconds(25)) } catch { return }
+                    guard generation == searchReloadToken, submittedSearchURL != nil else { return }
+                    liveSearchStatus = "error"
+                    liveSearchMessage = "Xbox did not return results in time. Local matches are still available."
+                    submittedSearchURL = nil
+                }
                 }
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
@@ -184,15 +192,19 @@ struct SearchView: View {
                 if let direct = directTarget(for: clean) {
                     directLaunchCard(direct)
                 }
-                catalogSearchContent(for: clean)
-                if !localGames.isEmpty && (submittedSearchQuery != clean || liveGames.isEmpty) {
+                let liveIDs = Set(liveGames.map { $0.id.uppercased() })
+                let matches = localGames.filter { !liveIDs.contains($0.id.uppercased()) }
+                if !matches.isEmpty {
                     SectionHeader(title: "Catalog matches")
                         .padding(.horizontal, Theme.pageInset)
-                    ForEach(localGames) { game in
-                        ArcadeGameRow(game: game) { stream.play(game) }
-                            .padding(.horizontal, Theme.pageInset)
+                    LazyVStack(spacing: 10) {
+                        ForEach(matches) { game in
+                            ArcadeGameRow(game: game) { stream.play(game) }
+                                .padding(.horizontal, Theme.pageInset)
+                        }
                     }
                 }
+                catalogSearchContent(for: clean)
             }
         }
     }
@@ -333,8 +345,9 @@ struct SearchView: View {
             guard returnedQuery.caseInsensitiveCompare(submittedSearchQuery) == .orderedSame else { return }
         }
         liveGames = games
-        liveSearchStatus = status
+        liveSearchStatus = status == "results" && games.isEmpty ? "error" : status
         liveSearchMessage = message
+        AppLog.shared.info("search", "Xbox search returned \(games.count) games (\(liveSearchStatus))")
         submittedSearchURL = nil
     }
 

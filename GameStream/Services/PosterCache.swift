@@ -26,8 +26,8 @@ actor PosterCache {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         directory = caches.appendingPathComponent("Posters", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        memory.countLimit = 240
-        memory.totalCostLimit = 64 * 1024 * 1024
+        memory.countLimit = 100
+        memory.totalCostLimit = 24 * 1024 * 1024
     }
 
     func image(for url: URL) async -> UIImage? {
@@ -105,6 +105,10 @@ actor PosterCache {
         await MainActor.run {
             AppLog.shared.info("cache", "the artwork cache was tidied back to its limit")
         }
+    }
+
+    func purgeMemory() {
+        memory.removeAllObjects()
     }
 
     func clear() {

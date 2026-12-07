@@ -163,6 +163,8 @@ final class Catalog: ObservableObject {
                 .contentModificationDate
         }
         games = Self.includingAdditionalCloudGames(cachedGames)
+        // Property observers are not guaranteed to run during initialization.
+        rebuildSearchIndex()
     }
 
     var genres: [String] {

@@ -608,7 +608,10 @@ enum WebScripts {
         if (window.__gsXboxSearchResults) return;
         window.__gsXboxSearchResults = true;
         var lastSignature = "";
-        var attempts = 0;
+        var deadline = Date.now() + 20000;
+        var scanPending = false;
+        var lastItemsSignature = "";
+        var stableSince = 0;
         var observer = null;
         var timer = null;
         var finished = false;
@@ -626,8 +629,18 @@ enum WebScripts {
             } catch (e) {}
         }
 
+        function stop() {
+            finished = true;
+            if (timer) clearInterval(timer);
+            if (observer) observer.disconnect();
+        }
+        function scheduleScan() {
+            if (finished || scanPending) return;
+            scanPending = true;
+            setTimeout(function() { scanPending = false; scan(); }, 250);
+        }
         function scan() {
-            attempts++;
+            if (finished) return;
             // The results live in an element the site names. If it is
             // renamed - which it has been before - the whole page is read
             // instead, and the same cards are found in it.
@@ -635,15 +648,14 @@ enum WebScripts {
                 || document.querySelector("[id*=gamepass]")
                 || document.body;
             if (!root) {
-                if (attempts >= 30) {
-                    finished = true;
-                    if (timer) clearInterval(timer);
+                if (Date.now() >= deadline) {
+                    stop();
                     send("error", [], "Xbox search did not load. Check your connection and try again.");
                 }
                 return;
             }
             if (!observer) {
-                observer = new MutationObserver(scan);
+                observer = new MutationObserver(scheduleScan);
                 observer.observe(root, { childList: true, subtree: true, characterData: true });
             }
             var seen = {};
@@ -709,20 +721,27 @@ enum WebScripts {
                 items.push({ id: id, slug: slug, title: title, image: imageURL });
             }
             if (items.length) {
-                send("results", items, "");
+                var signature = JSON.stringify(items);
+                if (signature !== lastItemsSignature) {
+                    lastItemsSignature = signature;
+                    stableSince = Date.now();
+                }
+                if (Date.now() - stableSince >= 750 || Date.now() >= deadline) {
+                    stop();
+                    send("results", items, "");
+                }
                 return;
             }
             var text = (root.innerText || "").toLowerCase();
             if (text.indexOf("nothing's come up yet") !== -1
                 || text.indexOf("no results") !== -1) {
-                finished = true;
-                if (timer) clearInterval(timer);
+                if (Date.now() < deadline - 15000) return;
+                stop();
                 send("empty", [], "No Xbox Cloud Gaming titles match this search.");
                 return;
             }
-            if (attempts >= 30 && !finished) {
-                finished = true;
-                if (timer) clearInterval(timer);
+            if (Date.now() >= deadline && !finished) {
+                stop();
                 send("error", [], "Xbox search results did not arrive. Try again.");
             }
         }
