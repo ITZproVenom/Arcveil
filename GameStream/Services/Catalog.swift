@@ -77,25 +77,21 @@ final class Catalog: ObservableObject {
             // it before anything is changed.
             await MainActor.run {
                 guard let self else { return }
-                var byID = Dictionary(uniqueKeysWithValues:
-                    details.map { ($0.id.uppercased(), $0) })
-                var replaced: [Game] = []
-                var index = 0
-                while index < self.games.count {
-                    let game = self.games[index]
-                    if let full = byID[game.id.uppercased()] {
-                        replaced.append(full)
-                        self.games.remove(at: index)
-                        continue
-                    }
-                    index += 1
+                var byID: [String: Game] = [:]
+                for detail in details { byID[detail.id.uppercased()] = detail }
+                var replaced = 0
+                let enriched = self.games.map { game -> Game in
+                    guard let full = byID[game.id.uppercased()] else { return game }
+                    replaced += 1
+                    return full
                 }
-                guard !replaced.isEmpty else { return }
-                self.games.append(contentsOf: replaced)
-                self.games.sort {
+                guard replaced > 0 else { return }
+                // Assign once so the search index is rebuilt once rather
+                // than once per removed title plus append and sort.
+                self.games = enriched.sorted {
                     $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
                 }
-                self.log.info("catalog", "filled in the details of \(replaced.count) titles")
+                self.log.info("catalog", "filled in the details of \(replaced) titles")
             }
         }
     }

@@ -21,6 +21,10 @@ struct SearchMatcherChecks {
         precondition(results.map(\.id) == [sixth.id])
         let edition = Game(id: "9ABCDEF12341", title: "Grand Theft Auto VI Deluxe Edition")
         precondition(SearchTitleKey.ranked([edition, sixth], for: "Grand Theft Auto VI").first?.id == sixth.id)
+        precondition(!SearchQuery.looksLikeRawProductCode("Battlefield6"))
+        precondition(!SearchQuery.looksLikeRawProductCode("BATTLEFIELD6"))
+        precondition(SearchQuery.looksLikeRawProductCode("9nv0zmv5gb11"))
+        precondition(SearchQuery.looksLikeRawProductCode("BT5P2X999VH2"))
         let url = SearchQuery.url(for: "A+B & Pokémon")!
         precondition(url.absoluteString.contains("%2B"))
         precondition(SearchQuery.returnedTerm(in: url) == "A+B & Pokémon")

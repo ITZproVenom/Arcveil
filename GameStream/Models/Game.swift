@@ -110,6 +110,18 @@ struct SearchQuery: Sendable {
         }
     }
 
+    /// A raw search word can coincidentally look like a product ID (for
+    /// example, Battlefield6). Only offer an unknown-code shortcut for
+    /// strongly code-shaped input. Pasted Xbox links are handled separately.
+    static func looksLikeRawProductCode(_ text: String) -> Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.utf8.count == 12,
+              clean.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }),
+              clean.filter({ $0.isNumber }).count >= 2,
+              clean.contains(where: { $0.isLetter }) else { return false }
+        return clean.first?.isNumber == true || clean == clean.uppercased()
+    }
+
     static func url(for text: String) -> URL? {
         var components = URLComponents(string: "https://www.xbox.com/play/search")
         components?.queryItems = [URLQueryItem(name: "q", value: text)]

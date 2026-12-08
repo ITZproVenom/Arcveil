@@ -142,7 +142,8 @@ struct SearchView: View {
                     refreshLocalResults()
                     // Search outside the cached catalog automatically only
                     // after a deliberate pause, and only while Search is visible.
-                    guard clean.count >= 2, localGames.isEmpty, directTarget(for: clean) == nil else { return }
+                    guard clean.count >= 2, localGames.isEmpty,
+                          DirectLaunch.productID(inLink: clean) == nil else { return }
                     do { try await Task.sleep(for: .milliseconds(780)) } catch { return }
                     guard !Task.isCancelled, navigator.tab == .search, !stream.phase.isActive,
                           clean == query.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -201,7 +202,9 @@ struct SearchView: View {
             idleContent
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                if let direct = directTarget(for: clean) {
+                if let direct = directTarget(for: clean),
+                   !localGames.contains(where: { $0.matches(id: direct.id) }),
+                   !liveGames.contains(where: { $0.matches(id: direct.id) }) {
                     directLaunchCard(direct)
                 }
                 let liveIDs = Set(liveGames.map { $0.id.uppercased() })
@@ -341,7 +344,8 @@ struct SearchView: View {
             return catalog.game(id: link.id) ?? DirectLaunch.game(forID: link.id, slug: link.slug)
         }
         if let id = DirectLaunch.productID(in: query) {
-            return catalog.game(id: id) ?? DirectLaunch.game(forID: id)
+            if let known = catalog.game(id: id) { return known }
+            if SearchQuery.looksLikeRawProductCode(query) { return DirectLaunch.game(forID: id) }
         }
         return nil
     }
