@@ -363,13 +363,13 @@ jobs:
           if [ -s backup/Arcveil-unsigned.ipa ]; then
             # Neither of these may stop the build: the rollback is there
             # to be helpful, and the build is the point.
-            gh release delete ios-known-good --yes --cleanup-tag 2>/dev/null || true
-            gh release create ios-known-good \
-              backup/Arcveil-unsigned.ipa \
-              --title "iOS - the build before the latest" \
-              --notes "The build that was published before this one. Install it if the newest build does not work for you." \
-              --prerelease || echo "the rollback could not be published"
-            echo "the previous build was kept as ios-known-good"
+            source scripts/replace-beta-asset.sh
+            printf '%s\n' "The build published before this one. Install it if the newest build does not work for you." > backup/notes.md
+            if replace_asset ios-known-good backup/Arcveil-unsigned.ipa "iOS - the build before the latest" backup/notes.md; then
+              echo "the previous build was kept as ios-known-good"
+            else
+              echo "::warning::The rollback could not be updated; the previous asset was retained."
+            fi
           else
             echo "there was no previous build to keep"
           fi
@@ -380,9 +380,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release delete latest-ios-beta --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest-ios-beta \
-            build/Arcveil-unsigned.ipa \
-            --title "Arcveil iOS Beta - latest" \
-            --notes-file release_notes.md \
-            --prerelease
+          source scripts/replace-beta-asset.sh
+          replace_asset latest-ios-beta build/Arcveil-unsigned.ipa "Arcveil iOS Beta - latest" release_notes.md
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest-ios-beta" -f sha="$GITHUB_SHA" -F force=true >/dev/null
