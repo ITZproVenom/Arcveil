@@ -211,16 +211,23 @@ final class StreamRecorder: NSObject, ObservableObject {
     /// Do not navigate away from the media source while a clip is being
     /// created or finalized. A recording still awaiting permission must
     /// either finish starting and be stopped, or fail before we leave.
-    func finishBeforeTransition() async {
+    func finishBeforeTransition() async -> Bool {
         transitionRequested = true
         defer { transitionRequested = false }
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
         while needsFinalization {
             if isRecording {
-                _ = await stop()
-            } else {
-                try? await Task.sleep(for: .milliseconds(100))
+                // Do not await Photos authorization or a stalled media writer
+                // directly on the navigation path.
+                Task { @MainActor in _ = await self.stop() }
             }
+            guard ProcessInfo.processInfo.systemUptime < deadline, !Task.isCancelled else {
+                AppLog.shared.warn("recorder", "recording finalization exceeded navigation deadline")
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(100))
         }
+        return true
     }
 
     private let recorder = RPScreenRecorder.shared()
@@ -305,7 +312,7 @@ final class StreamRecorder: NSObject, ObservableObject {
 
         state = .starting
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("arcveil-\(Int(Date().timeIntervalSince1970)).mp4")
+            .appendingPathComponent("arcveil-\(UUID().uuidString).mp4")
         try? FileManager.default.removeItem(at: url)
         outputURL = url
 
@@ -436,7 +443,14 @@ final class StreamRecorder: NSObject, ObservableObject {
         ticker = nil
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            recorder.stopCapture { _ in continuation.resume() }
+            let gate = CaptureStopGate(continuation)
+            recorder.stopCapture { _ in
+                Task { @MainActor in gate.resume() }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8))
+                gate.resume()
+            }
         }
 
         guard let sink, let url = outputURL else {
@@ -456,14 +470,40 @@ final class StreamRecorder: NSObject, ObservableObject {
 
         let length = Int(elapsed)
         let problem = await saveToPhotos(url)
+        let recovery = problem.map { preserveClip(url, reason: $0) }
         await tearDown()
-        if let problem {
-            state = .failed(problem)
-            return problem
+        if let recovery {
+            state = .failed(recovery)
+            return recovery
         }
         state = .idle
         AppLog.shared.info("recorder", "saved a \(length)s clip")
         return "Saved a \(length)s clip to Photos."
+    }
+
+    @MainActor
+    private final class CaptureStopGate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        init(_ continuation: CheckedContinuation<Void, Never>) { self.continuation = continuation }
+        func resume() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    /// Preserve a valid encoded clip when Photos refuses it. The app does
+    /// not silently destroy the only copy.
+    private func preserveClip(_ url: URL, reason: String) -> String {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RecoveredClips", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let destination = folder.appendingPathComponent(url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: destination)
+            return reason + " Clip retained in Documents/RecoveredClips/" + destination.lastPathComponent
+        } catch {
+            return reason + " Could not move the clip to recovery storage: " + error.localizedDescription
+        }
     }
 
     /// Adds a finished file to Photos. Returns nil when it worked, or what
@@ -495,6 +535,7 @@ final class StreamRecorder: NSObject, ObservableObject {
     private var pageBytes = 0
     private var pageWriteFailure: String?
     private var pageEnded = false
+    private var pageExpectedChunks: Int?
     private var pageFinish: CheckedContinuation<Void, Never>?
     /// So a late timeout from one clip cannot cut short the next.
     private var pageGeneration = 0
@@ -512,7 +553,7 @@ final class StreamRecorder: NSObject, ObservableObject {
         }
 
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("arcveil-\(Int(Date().timeIntervalSince1970)).mp4")
+            .appendingPathComponent("arcveil-\(UUID().uuidString).mp4")
         try? FileManager.default.removeItem(at: url)
         guard FileManager.default.createFile(atPath: url.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: url) else { return false }
@@ -523,6 +564,7 @@ final class StreamRecorder: NSObject, ObservableObject {
         pageBytes = 0
         pageWriteFailure = nil
         pageEnded = false
+        pageExpectedChunks = nil
 
         let bitrate = max(1, AppSettings.shared.recordingBitrateMbps) * 1_000_000
         let started = await registry.evaluateAsync(
@@ -565,8 +607,9 @@ final class StreamRecorder: NSObject, ObservableObject {
         }
     }
 
-    func pageStopped() {
-        guard route == .page, pageHandle != nil else { return }
+    func pageStopped(expectedChunks: Int) {
+        guard route == .page, pageHandle != nil, expectedChunks >= 0 else { return }
+        pageExpectedChunks = expectedChunks
         pageEnded = true
         pageFinish?.resume()
         pageFinish = nil
@@ -601,8 +644,12 @@ final class StreamRecorder: NSObject, ObservableObject {
                 }
             }
         }
-        // One more turn for a chunk already in flight.
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        // FileReader callbacks can arrive after MediaRecorder's onstop.
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        while pageWriteFailure == nil, let expected = pageExpectedChunks, pageNext < expected,
+              ProcessInfo.processInfo.systemUptime < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
 
         try? pageHandle?.close()
         pageHandle = nil
@@ -612,17 +659,18 @@ final class StreamRecorder: NSObject, ObservableObject {
             state = .failed(failure)
             return "Recording failed: \(failure)"
         }
-        guard let url = pageURL, pageBytes > 0, pageHeld.isEmpty, pageEnded else {
+        guard let url = pageURL, pageBytes > 0, pageHeld.isEmpty, pageEnded, pageExpectedChunks == pageNext else {
             await tearDownPage()
             state = .failed("The recording was empty or incomplete.")
             return "Recording failed: the recording was empty or incomplete."
         }
 
         let problem = await saveToPhotos(url)
+        let recovery = problem.map { preserveClip(url, reason: $0) }
         await tearDownPage()
-        if let problem {
-            state = .failed(problem)
-            return problem
+        if let recovery {
+            state = .failed(recovery)
+            return recovery
         }
         state = .idle
         AppLog.shared.info("recorder", "saved a \(length)s clip of the game only")
@@ -639,6 +687,7 @@ final class StreamRecorder: NSObject, ObservableObject {
         pageBytes = 0
         pageWriteFailure = nil
         pageEnded = false
+        pageExpectedChunks = nil
         ticker?.cancel()
         ticker = nil
         elapsed = 0

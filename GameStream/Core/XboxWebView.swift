@@ -601,7 +601,11 @@ struct XboxWebView: UIViewRepresentable {
                 StreamRecorder.shared.pageChunk(index: body["index"] as? Int ?? 0,
                                                 base64: body["data"] as? String ?? "")
             case "clipEnd":
-                StreamRecorder.shared.pageStopped()
+                guard let count = body["count"] as? Int else {
+                    StreamRecorder.shared.pageFailed("Missing final recording chunk count.")
+                    return
+                }
+                StreamRecorder.shared.pageStopped(expectedChunks: count)
             case "clipFailed":
                 StreamRecorder.shared.pageFailed(body["message"] as? String ?? "")
             case "touchInput":

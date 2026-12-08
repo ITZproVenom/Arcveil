@@ -130,6 +130,7 @@ final class StreamCoordinator: ObservableObject {
     private var accumulatedPlaytime: TimeInterval = 0
     private var clipTransitionPending = false
     private var pendingClipAction: (@MainActor () -> Void)?
+    private var bypassClipWait = false
     private var launchDeadline: Date?
     private var maximumLaunchDeadline: Date?
 
@@ -149,6 +150,7 @@ final class StreamCoordinator: ObservableObject {
     /// arrived. Serialize user transitions rather than releasing that page
     /// while an asynchronous recording start/stop is still in flight.
     private func deferForClip(_ action: @escaping @MainActor () -> Void) -> Bool {
+        if bypassClipWait { return false }
         if clipTransitionPending {
             pendingClipAction = action
             return true
@@ -158,12 +160,14 @@ final class StreamCoordinator: ObservableObject {
         clipTransitionPending = true
         show(notice: "Finishing your recording…")
         Task { @MainActor [weak self] in
-            await StreamRecorder.shared.finishBeforeTransition()
+            let finished = await StreamRecorder.shared.finishBeforeTransition()
             guard let self else { return }
             self.clipTransitionPending = false
             let next = self.pendingClipAction
             self.pendingClipAction = nil
+            self.bypassClipWait = !finished
             next?()
+            self.bypassClipWait = false
         }
         return true
     }

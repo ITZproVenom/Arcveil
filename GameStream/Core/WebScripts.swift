@@ -1833,7 +1833,7 @@ enum WebScripts {
             };
             recorder.onstop = function() {
                 recorder = null;
-                post({ type: "clipEnd" });
+                post({ type: "clipEnd", count: sequence });
             };
             recorder.onerror = function() {
                 recorder = null;
@@ -1852,7 +1852,7 @@ enum WebScripts {
                 recorder.stop();
             } catch (e) {
                 recorder = null;
-                post({ type: "clipEnd" });
+                post({ type: "clipFailed", message: "could not stop the page recording" });
             }
             return true;
         };
