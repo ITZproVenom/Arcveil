@@ -650,14 +650,17 @@ final class AppSettings: ObservableObject {
     }
 
     func enhancerConfiguration() -> StreamEnhancer.Configuration {
-        StreamEnhancer.Configuration(
-            enabled: enhancerEnabled,
-            preferHEVC: preferHEVC,
-            bitrateKbps: effectiveBitrateMbps > 0 ? effectiveBitrateMbps * 1000 : 0,
-            sharpness: sharpness,
-            saturation: saturation,
-            contrast: contrast,
-            hideTouchControls: hideTouchControls
+        let upstream = StreamCoordinator.shared.usesLegacyBetterXCloud
+        // Better xCloud owns SDP and picture changes on the legacy route.
+        // Keep the native peer/media observer available for diagnostics.
+        return StreamEnhancer.Configuration(
+            enabled: enhancerEnabled && !upstream,
+            preferHEVC: preferHEVC && !upstream,
+            bitrateKbps: !upstream && effectiveBitrateMbps > 0 ? effectiveBitrateMbps * 1000 : 0,
+            sharpness: upstream ? 0 : sharpness,
+            saturation: upstream ? 100 : saturation,
+            contrast: upstream ? 100 : contrast,
+            hideTouchControls: hideTouchControls && !upstream
         )
     }
 }

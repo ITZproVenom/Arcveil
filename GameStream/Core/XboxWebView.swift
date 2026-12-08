@@ -328,26 +328,19 @@ struct XboxWebView: UIViewRepresentable {
             source: StreamEnhancer.script(settings.enhancerConfiguration()),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true))
-        // The input configuration leaves the page over the network, so the
-        // wrapper has to be in place before the site builds its session.
-        //
-        // It used to be installed only when touch controls were set to
-        // "every game", so with the ordinary setting - "when offered" - the
-        // request was never made at all and the page never sent an input
-        // configuration to patch. The wrapper asks for touch input; whether
-        // the on-screen controls are shown is the separate question the
-        // setting decides.
-        // The session settings - HEVC, the resolution, the bitrate ceiling -
-        // are asked for whatever the touch setting says. Only the touch
-        // fields themselves are conditional, and the script is told which.
-        controller.addUserScript(WKUserScript(
-            source: "window.__gsWantTouch = "
-                + (settings.touchControls != .hidden ? "true" : "false") + ";",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true))
-        controller.addUserScript(WKUserScript(source: WebScripts.touchInputJS,
-                                              injectionTime: .atDocumentStart,
-                                              forMainFrameOnly: true))
+        // On the standard route Arcveil owns configuration overrides. On
+        // the legacy route Better xCloud intercepts those same requests.
+        // Do not stack two mutators on the same response.
+        if !StreamCoordinator.shared.usesLegacyBetterXCloud {
+            controller.addUserScript(WKUserScript(
+                source: "window.__gsWantTouch = "
+                    + (settings.touchControls != .hidden ? "true" : "false") + ";",
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true))
+            controller.addUserScript(WKUserScript(source: WebScripts.touchInputJS,
+                                                  injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true))
+        }
         // Upstream Better xCloud runs only on the explicitly selected legacy
         // player. Keep it isolated from the native enhancement path.
         if StreamCoordinator.shared.usesLegacyBetterXCloud {

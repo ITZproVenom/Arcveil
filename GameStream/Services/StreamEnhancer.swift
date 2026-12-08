@@ -38,10 +38,10 @@ enum StreamEnhancer {
     }
 
     static func script(_ configuration: Configuration) -> String {
-        "window.__gsEnhanceConfig = \(json(configuration));\n" + core
+        "window.__gsEnhanceConfig = \(json(configuration));\n" + streamEnhancerCoreJS
     }
 
-    private static let core = #"""
+    private static let streamEnhancerCoreJS = #"""
     (function() {
         if (window.__gsEnhance) return;
         window.__gsEnhance = true;
@@ -208,14 +208,14 @@ enum StreamEnhancer {
                 pc.setLocalDescription = function(description) {
                     var rest = Array.prototype.slice.call(arguments, 1);
                     try {
-                        if (description && description.sdp) {
-                            description = {
-                                type: description.type,
-                                sdp: edit(description.sdp)
-                            };
+                        if (config.enabled && description && description.sdp) {
+                            var edited = edit(description.sdp);
+                            if (edited !== description.sdp) {
+                                description = { type: description.type, sdp: edited };
+                            }
                         }
                     } catch (e) {}
-                    return setLocal.apply(null, [description].concat(rest));
+                    return arguments.length === 0 ? setLocal() : setLocal.apply(null, [description].concat(rest));
                 };
 
                 var setRemote = pc.setRemoteDescription.bind(pc);
@@ -235,7 +235,7 @@ enum StreamEnhancer {
                             }
                         }
                     } catch (e) {}
-                    return setRemote.apply(null, [description].concat(rest));
+                    return arguments.length === 0 ? setRemote() : setRemote.apply(null, [description].concat(rest));
                 };
 
                 return pc;
