@@ -100,6 +100,16 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 
+// Verify the actual pinned upstream release, not just synthetic DOM mocks.
+try {
+    const output = run('node', [path.join(root, 'scripts', 'tests', 'bx_upstream_contract.test.js'), root, outdir]);
+    console.log(output.trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL Better xCloud pinned upstream contract');
+    console.log(String(e.stdout || '') + String(e.stderr || ''));
+}
+
 // Compile and exercise the same Swift route state machine used by WKWebView.
 try {
     const binary = path.join(outdir, 'legacy-route-checks');

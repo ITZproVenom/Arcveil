@@ -2319,6 +2319,18 @@ enum WebScripts {
     })();
     """#
 
+    // Keep the upstream script in its original global scope. The exact
+    // wrapper is also verified against the pinned release asset in CI.
+    static let betterXCloudBootstrapPrefixJS = #"""
+    "use strict";
+    if (!window.__arcveilBxAllowed) throw new Error("Better xCloud: skipped unsupported page");
+    window.__gsBxInstalled = true;
+    """#
+
+    static let betterXCloudBootstrapSuffixJS = #"""
+    ;window.__gsBxBootCompleted = true;
+    """#
+
     static let arcveilBxBridgeJS = #"""
     (function() {
         if (window.__arcveilBx) return;

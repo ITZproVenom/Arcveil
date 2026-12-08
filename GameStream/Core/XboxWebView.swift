@@ -357,7 +357,8 @@ struct XboxWebView: UIViewRepresentable {
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
             if let script = BetterXCloud.shared.cachedScript {
                 // Preserve upstream global declarations for the patcher.
-                let guarded = "\"use strict\"; if (!window.__arcveilBxAllowed) throw new Error(\"Better xCloud: skipped unsupported page\"); window.__gsBxInstalled = true;\n" + script + "\n;window.__gsBxBootCompleted = true;"
+                let guarded = WebScripts.betterXCloudBootstrapPrefixJS + "\n" + script
+                    + "\n" + WebScripts.betterXCloudBootstrapSuffixJS
                 controller.addUserScript(WKUserScript(source: guarded,
                     injectionTime: .atDocumentStart, forMainFrameOnly: true))
             } else {
