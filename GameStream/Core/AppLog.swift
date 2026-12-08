@@ -87,10 +87,10 @@ final class AppLog: ObservableObject {
             append(entry.line)
         }
         switch level {
-        case .debug: logger.debug("\(category, privacy: .public): \(entry.message, privacy: .public)")
-        case .info: logger.info("\(category, privacy: .public): \(entry.message, privacy: .public)")
-        case .warn: logger.warning("\(category, privacy: .public): \(entry.message, privacy: .public)")
-        case .error: logger.error("\(category, privacy: .public): \(entry.message, privacy: .public)")
+        case .debug: logger.debug("\(category, privacy: .public): \(entry.message, privacy: .private)")
+        case .info: logger.info("\(category, privacy: .public): \(entry.message, privacy: .private)")
+        case .warn: logger.warning("\(category, privacy: .public): \(entry.message, privacy: .private)")
+        case .error: logger.error("\(category, privacy: .public): \(entry.message, privacy: .private)")
         }
     }
 
@@ -217,6 +217,9 @@ enum Redaction {
              + #"(?:token|secret|password|passwd|key|code|uhs|userhash|cookie)"#
              + #"["']?\s*[=:]\s*["']?)[A-Za-z0-9._\-+/%]{6,}"#, "$1[redacted]"),
         Rule(#"(Authorization["']?\s*[=:]\s*["']?)[^\s,;"']+"#, "$1[redacted]"),
+        Rule(#"\bBearer\s+[^\s,;"']+"#, "Bearer [redacted]"),
+        Rule(#"((?:Set-Cookie|Cookie)["']?\s*[:=]\s*)[^\r\n]+"#, "$1[redacted]"),
+        Rule(#"([?&](?:access_token|refresh_token|id_token|code|client_secret|password|sig|signature|key)=)[^&#\s]+"#, "$1[redacted]"),
         // Email addresses are not secrets but they are not ours to share.
         Rule(#"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"#, "[email]"),
         // Whatever is left that is long and opaque enough to be a token.
