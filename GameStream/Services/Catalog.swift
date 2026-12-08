@@ -172,7 +172,7 @@ final class Catalog: ObservableObject {
     }
 
     func game(id: String) -> Game? {
-        games.first { $0.matches(id: id) }
+        gamesByID[id.uppercased()]
     }
 
     func search(_ query: String) -> [Game] {
@@ -205,12 +205,14 @@ final class Catalog: ObservableObject {
 
     private var searchIndex: [SearchEntry] = []
     private var titleSearchIndex: [SearchTitleKey] = []
+    private var gamesByID: [String: Game] = [:]
 
     func titleSearch(_ query: String, limit: Int = 100) -> [Game] {
         SearchTitleKey.rankedKeys(titleSearchIndex, for: SearchQuery(query), limit: limit)
     }
 
     private func rebuildSearchIndex() {
+        gamesByID = Dictionary(games.map { ($0.id.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
         titleSearchIndex = games.map { SearchTitleKey(game: $0) }
         searchIndex = games.map { game in
             SearchEntry(game: game,
@@ -275,7 +277,7 @@ final class Catalog: ObservableObject {
             var seen = Set(merged.map { $0.id.uppercased() })
             var previousByID: [String: Game] = [:]
             for game in games { previousByID[game.id.uppercased()] = game }
-            for (id, game) in CloudCatalogue.shared.titles.sorted(by: { $0.key < $1.key }) {
+            for (id, game) in CloudCatalogue.shared.currentTitles().sorted(by: { $0.key < $1.key }) {
                 if seen.insert(id).inserted { merged.append(previousByID[id] ?? game) }
             }
             games = merged

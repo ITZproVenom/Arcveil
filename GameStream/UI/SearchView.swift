@@ -20,6 +20,8 @@ struct SearchView: View {
     @State private var liveSearchMessage = ""
     @State private var searchReloadToken = 0
     @State private var receivedLiveCards = false
+    @State private var visibleLocalLimit = 40
+    @State private var visibleLiveLimit = 40
     /// The genre being browsed, when the player picked one from the grid.
     @State private var genreFilter: String?
     /// Game counts by genre, worked out when the catalogue changes rather
@@ -132,6 +134,8 @@ struct SearchView: View {
                         localGames = []
                         liveSearchStatus = "idle"
                         liveSearchMessage = ""
+                        visibleLocalLimit = 40
+                        visibleLiveLimit = 40
                     }
                 }
                 .task(id: query) {
@@ -142,12 +146,12 @@ struct SearchView: View {
                     refreshLocalResults()
                     // Search outside the cached catalog automatically only
                     // after a deliberate pause, and only while Search is visible.
-                    guard clean.count >= 2, localGames.isEmpty,
+                    guard clean.count >= 2,
                           DirectLaunch.productID(inLink: clean) == nil else { return }
                     do { try await Task.sleep(for: .milliseconds(780)) } catch { return }
                     guard !Task.isCancelled, navigator.tab == .search, !stream.phase.isActive,
                           clean == query.trimmingCharacters(in: .whitespacesAndNewlines),
-                          localGames.isEmpty, submittedSearchQuery != clean else { return }
+                          submittedSearchQuery != clean else { return }
                     openXboxResults(for: clean, recordHistory: false)
                 }
                 .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
@@ -213,10 +217,14 @@ struct SearchView: View {
                     SectionHeader(title: "Catalog matches")
                         .padding(.horizontal, Theme.pageInset)
                     LazyVStack(spacing: 10) {
-                        ForEach(matches) { game in
+                        ForEach(Array(matches.prefix(visibleLocalLimit))) { game in
                             ArcadeGameRow(game: game) { stream.play(game) }
                                 .padding(.horizontal, Theme.pageInset)
                         }
+                    }
+                    if matches.count > visibleLocalLimit {
+                        Button("Show more catalog matches") { visibleLocalLimit += 40 }
+                            .padding(.horizontal, Theme.pageInset)
                     }
                 }
                 catalogSearchContent(for: clean)
@@ -258,11 +266,15 @@ struct SearchView: View {
                                   subtitle: "\(liveGames.count) live result\(liveGames.count == 1 ? "" : "s")")
                         .padding(.horizontal, Theme.pageInset)
                     LazyVStack(spacing: 10) {
-                        ForEach(liveGames) { game in
+                        ForEach(Array(liveGames.prefix(visibleLiveLimit))) { game in
                             ArcadeGameRow(game: game) { stream.play(game) }
                         }
                     }
                     .padding(.horizontal, Theme.pageInset)
+                    if liveGames.count > visibleLiveLimit {
+                        Button("Show more Xbox results") { visibleLiveLimit += 40 }
+                            .padding(.horizontal, Theme.pageInset)
+                    }
                     if submittedSearchURL != nil {
                         ProgressView("Checking for more matches…")
                             .font(.caption)
@@ -314,7 +326,7 @@ struct SearchView: View {
 
     private func refreshLocalResults() {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        localGames = clean.isEmpty ? [] : catalog.titleSearch(clean, limit: 100)
+        localGames = clean.isEmpty ? [] : catalog.titleSearch(clean, limit: catalog.games.count)
     }
 
     private func openXboxResults(for value: String? = nil, recordHistory: Bool = true) {
@@ -374,7 +386,7 @@ struct SearchView: View {
             // Virtualized lists can replace an earlier page of cards. Keep
             // matching IDs already seen, and prefer richer catalog metadata.
             let incoming = games.map { catalog.game(id: $0.id) ?? $0 }
-            liveGames = SearchTitleKey.ranked(incoming + liveGames, for: submittedSearchQuery)
+            liveGames = SearchTitleKey.ranked(incoming + liveGames, for: submittedSearchQuery, limit: incoming.count + liveGames.count)
             if !liveGames.isEmpty { liveSearchStatus = "results" }
             if status == "complete" { finishLiveSearch() }
         } else {
