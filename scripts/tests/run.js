@@ -47,6 +47,7 @@ const suites = [
     ['gamepad.test.js', 'gamepadBridgeJS.js'],
     ['stream_commands.test.js', 'streamCommandsJS.js'],
     ['arcveil_bx.test.js', 'arcveilBxBridgeJS.js'],
+    ['bx_scope.test.js', 'betterXCloudScopeJS.js'],
     ['search.test.js', 'xboxSearchResultsJS.js']
 ];
 for (const [test, script] of suites) {

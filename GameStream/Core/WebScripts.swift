@@ -2406,6 +2406,18 @@ enum WebScripts {
     })();
     """#
 
+    // WKUserScript does not honor userscript metadata.
+    static let betterXCloudScopeJS = #"""
+    "use strict";
+    window.__arcveilBxAllowed = (function() {
+        if (location.protocol !== "https:" || location.hostname !== "www.xbox.com") return false;
+        var path = location.pathname || "";
+        if (/^\/[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/play(?:\/|$)/i.test(path)) return true;
+        return /^\/[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/auth\/msa\/?$/i.test(path) &&
+            /(?:^|[?&])loggedIn(?:[=&]|$)/i.test(location.search || "");
+    })();
+    """#
+
     static let arcveilBxBridgeJS = #"""
     (function() {
         if (window.__arcveilBx) return;
@@ -2508,7 +2520,7 @@ enum WebScripts {
         return """
         (function() {
             try {
-                if ((location.host || "").indexOf("xbox.com") === -1) return;
+                if (!window.__arcveilBxAllowed) return;
 
                 function write(storageKey, apply) {
                     var data = {};

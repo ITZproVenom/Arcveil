@@ -215,13 +215,20 @@ struct XboxWebView: UIViewRepresentable {
     private func loadStream(_ webView: WKWebView, coordinator: Coordinator) {
         let generation = coordinator.reloadToken
         let requestURL = url
-        let needsScript = StreamCoordinator.shared.usesLegacyBetterXCloud && requestURL.host == "www.xbox.com" && BetterXCloud.shared.cachedScript == nil
+        let requiresLegacy = StreamCoordinator.shared.usesLegacyBetterXCloud && requestURL.host == "www.xbox.com"
+        let needsScript = requiresLegacy && BetterXCloud.shared.cachedScript == nil
         Task { @MainActor in
             if needsScript { await BetterXCloud.shared.refreshIfNeeded() }
             guard Registry.shared.streamView === webView,
                   webView.navigationDelegate === coordinator,
                   coordinator.reloadToken == generation,
-                  coordinator.loadedURL == requestURL else { return }
+                  coordinator.loadedURL == requestURL,
+                  case .connecting = StreamCoordinator.shared.phase else { return }
+            if requiresLegacy && BetterXCloud.shared.cachedScript == nil {
+                AppLog.shared.warn("betterxcloud", "verified script unavailable; legacy launch stopped before navigation")
+                StreamCoordinator.shared.streamFailed(message: "Better xCloud could not be downloaded or verified. Retry, or choose Standard player.")
+                return
+            }
             coordinator.legacyRoute = LegacyXboxRoute()
             let controller = webView.configuration.userContentController
             controller.removeAllUserScripts()
@@ -344,6 +351,8 @@ struct XboxWebView: UIViewRepresentable {
         // Upstream Better xCloud runs only on the explicitly selected legacy
         // player. Keep it isolated from the native enhancement path.
         if StreamCoordinator.shared.usesLegacyBetterXCloud {
+            controller.addUserScript(WKUserScript(source: WebScripts.betterXCloudScopeJS,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
             if UserDefaults.standard.bool(forKey: "betterXCloud.purgePending") {
                 UserDefaults.standard.set(false, forKey: "betterXCloud.purgePending")
                 controller.addUserScript(WKUserScript(source: BetterXCloud.purgeJS,
@@ -355,9 +364,9 @@ struct XboxWebView: UIViewRepresentable {
                 stream: settings.betterXCloudStreamPreferences()),
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
             if let script = BetterXCloud.shared.cachedScript {
-                controller.addUserScript(WKUserScript(source: "window.__gsBxInstalled = true;",
-                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
-                controller.addUserScript(WKUserScript(source: script,
+                // Preserve upstream global declarations for the patcher.
+                let guarded = "\"use strict\"; if (!window.__arcveilBxAllowed) throw new Error(\"Better xCloud: skipped unsupported page\"); window.__gsBxInstalled = true;\n" + script
+                controller.addUserScript(WKUserScript(source: guarded,
                     injectionTime: .atDocumentStart, forMainFrameOnly: true))
             } else {
                 AppLog.shared.warn("betterxcloud", "verified userscript unavailable for legacy navigation")
