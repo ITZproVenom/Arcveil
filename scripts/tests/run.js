@@ -131,7 +131,8 @@ try {
     const begin = source.indexOf('enum Redaction {');
     const end = source.indexOf('\nenum AppInfo {', begin);
     if (begin < 0 || end < 0) throw new Error('Redaction source not found');
-    const extracted = path.join(outdir, 'Redaction.swift');
+    // Swift object basenames must differ on case-insensitive macOS runners.
+    const extracted = path.join(outdir, 'AppLogRedactionImplementation.swift');
     fs.writeFileSync(extracted, 'import Foundation\n' + source.slice(begin, end));
     const binary = path.join(outdir, 'redaction-checks');
     run('swiftc', [extracted, path.join(root, 'scripts', 'tests', 'redaction.swift'), '-o', binary]);
