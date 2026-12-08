@@ -263,7 +263,7 @@ final class StreamCoordinator: ObservableObject {
         lastLoggedPage = ""
         reducedQuality = false
         poorSince = nil
-        enhancementMenuOpen = false
+        resetBetterXCloudStatus()
         phase = .connecting("Reconnecting to \(game.title)")
         connectStage = .launching
         reloadToken &+= 1
@@ -305,7 +305,8 @@ final class StreamCoordinator: ObservableObject {
         // into the next session, so the button that opens it tried to close
         // something that was not there and appeared to do nothing. A notice
         // left on screen would likewise reappear over the next launch.
-        enhancementMenuOpen = false
+        resetBetterXCloudStatus()
+        betterXCloudStatus = "Not requested"
         offeredCodecs = ""
         codecOutcome = ""
         touchInputOutcome = ""
@@ -472,6 +473,7 @@ final class StreamCoordinator: ObservableObject {
     }
 
     private func resetSessionMetrics() {
+        resetBetterXCloudStatus()
         sampleCount = 0
         fpsTotal = 0
         rttTotal = 0
@@ -612,6 +614,29 @@ final class StreamCoordinator: ObservableObject {
     @Published private(set) var enhancementMenuOpen = false
 
     private var enhancementCommandPending = false
+    private var enhancementCommandID = 0
+    @Published private(set) var betterXCloudStatus = "Not requested"
+
+    private func resetBetterXCloudStatus() {
+        enhancementCommandID &+= 1
+        enhancementCommandPending = false
+        betterXCloudStatus = usesLegacyBetterXCloud ? "Waiting for legacy page" : "Not requested"
+        enhancementMenuOpen = false
+    }
+
+    func reportBetterXCloudStatus(_ status: String) {
+        guard phase.isActive, usesLegacyBetterXCloud else { return }
+        let label: String
+        switch status {
+        case "ready": label = "Ready"
+        case "initializing": label = "Initializing"
+        case "unsupported-site": label = "Unsupported Xbox site"
+        case "startup-failed": label = "Startup failed"
+        case "missing-script": label = "Script missing"
+        default: return
+        }
+        if betterXCloudStatus != label { betterXCloudStatus = label }
+    }
 
     func syncEnhancementVisibility(_ visible: Bool) {
         guard phase == .playing, usesLegacyBetterXCloud, !enhancementCommandPending,
@@ -635,23 +660,26 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func toggleEnhancementMenu() {
-        guard phase == .playing, !enhancementCommandPending else { return }
+        guard phase == .playing, usesLegacyBetterXCloud, !enhancementCommandPending else { return }
         enhancementCommandPending = true
+        enhancementCommandID &+= 1
+        let commandID = enhancementCommandID
         let requestedGeneration = sessionGeneration
         let requestedReload = reloadToken
         let requestedGame = game
         let requestedPage = XboxWebView.Registry.shared.streamView
         Task { @MainActor in
-            defer { enhancementCommandPending = false }
+            defer { if enhancementCommandID == commandID { enhancementCommandPending = false } }
             let script = """
                 if (!window.__arcveilBx) return "unavailable";
                 return await window.__arcveilBx.toggle();
                 """
             let result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
-            guard phase == .playing, sessionGeneration == requestedGeneration,
-                  reloadToken == requestedReload,
+            guard phase == .playing, enhancementCommandID == commandID,
+                  sessionGeneration == requestedGeneration, reloadToken == requestedReload,
                   game == requestedGame, XboxWebView.Registry.shared.streamView === requestedPage else { return }
             enhancementMenuOpen = result == "opened" || result == "still-open"
+            if let result { reportBetterXCloudStatus(result) }
             switch result {
             case "opened", "closed": break
             case "unsupported-site":

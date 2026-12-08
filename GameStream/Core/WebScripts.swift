@@ -2133,8 +2133,10 @@ enum WebScripts {
                 // What can be timed is the origin the session is negotiated
                 // over, which is play.xbox.com.
                 var region = "";
+                var bxVisible = false;
+                try { bxVisible = !!(window.__arcveilBx && window.__arcveilBx.visible()); } catch (_) {}
                 var signature = href + "|" + labels.join("|") + "|" + dialog.join("|")
-                    + "|" + standalone + displayMode + serviceWorker + bx;
+                    + "|" + standalone + displayMode + serviceWorker + bx + "|" + bxVisible;
                 if (signature === lastSignature) return;
                 lastSignature = signature;
                 window.webkit.messageHandlers.gamestream.postMessage({
@@ -2147,7 +2149,8 @@ enum WebScripts {
                     platform: platform,
                     userAgent: ua,
                     bx: bx,
-                    bxVisible: window.__arcveilBx ? window.__arcveilBx.visible() : false,
+                    bxVisible: bxVisible,
+                    bxGeneration: window.__arcveilBxGeneration,
                     region: region,
                     buttons: labels,
                     dialogs: dialog
@@ -2348,9 +2351,14 @@ enum WebScripts {
             if (location.hostname !== "www.xbox.com" ||
                 !/^\/(?:[a-z]{2}-[a-z]{2}\/)?play(?:\/|$)/i.test(location.pathname))
                 return "unsupported-site";
+            if (!window.__gsBxInstalled) return "missing-script";
             if (document.querySelector(".bx-reload-overlay")) return "startup-failed";
-            if (window.__gsBxInstalled && (typeof SettingsDialog !== "undefined" || opener())) return "ready";
-            return window.__gsBxInstalled ? "initializing" : "missing-script";
+            // The injection marker alone is not proof the upstream main()
+            // completed. Do not call a partially initialized dialog class.
+            if (!window.__gsBxBootCompleted)
+                return document.readyState === "loading" ? "initializing" : "startup-failed";
+            if ((typeof SettingsDialog !== "undefined" && typeof SettingsDialog.getInstance === "function") || opener()) return "ready";
+            return "initializing";
         }
         function delay() { return new Promise(function(resolve) { setTimeout(resolve, 100); }); }
         async function waitVisible(wanted, count) {

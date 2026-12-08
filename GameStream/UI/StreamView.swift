@@ -397,7 +397,7 @@ struct StreamView: View {
                         else { gamepad.showVirtualControls() }
                     }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
-                    command("Better xCloud", "slider.horizontal.2.square") {
+                    command(stream.usesLegacyBetterXCloud ? "Better xCloud" : "Enable Better xCloud", "slider.horizontal.2.square") {
                         closeMenu()
                         if stream.usesLegacyBetterXCloud { stream.toggleEnhancementMenu() }
                         else { showingEnhancements = true }
@@ -465,6 +465,11 @@ struct StreamView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if stream.usesLegacyBetterXCloud {
+                        LabeledContent("Better xCloud", value: stream.betterXCloudStatus)
+                        Text("The upstream legacy player manages picture, codec and bitrate options. Open its real settings menu to change them.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
                     Toggle("Picture adjustments", isOn: $settings.enhancerEnabled)
                     if settings.enhancerEnabled {
                         enhancementSlider("Sharpness", value: $settings.sharpness, range: 0...5)
@@ -487,8 +492,11 @@ struct StreamView: View {
                         stream.retry()
                     }
                     .buttonStyle(.borderedProminent)
+                    }
                     Divider()
                     if !stream.usesLegacyBetterXCloud {
+                        Text("Better xCloud is not running on the standard player.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Button("Reconnect with Better xCloud") {
                             showingEnhancements = false
                             stream.reconnectWithBetterXCloud()
@@ -505,6 +513,11 @@ struct StreamView: View {
                         .buttonStyle(.bordered)
                         Text("Upstream options require a compatible legacy Xbox page.")
                             .font(.caption).foregroundStyle(.secondary)
+                        Button("Reconnect with standard player") {
+                            showingEnhancements = false
+                            stream.retryWithoutBetterXCloud()
+                        }
+                        .buttonStyle(.bordered)
                     }
                 }
                 .font(.subheadline)

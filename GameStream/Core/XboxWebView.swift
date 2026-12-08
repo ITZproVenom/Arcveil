@@ -335,7 +335,7 @@ struct XboxWebView: UIViewRepresentable {
         // Upstream Better xCloud runs only on the explicitly selected legacy
         // player. Keep it isolated from the native enhancement path.
         if StreamCoordinator.shared.usesLegacyBetterXCloud {
-            controller.addUserScript(WKUserScript(source: WebScripts.betterXCloudScopeJS,
+            controller.addUserScript(WKUserScript(source: "window.__arcveilBxGeneration = \(coordinator.reloadToken);\n" + WebScripts.betterXCloudScopeJS,
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
             let defaults = UserDefaults.standard
             if defaults.bool(forKey: "betterXCloud.purgePending"),
@@ -357,7 +357,7 @@ struct XboxWebView: UIViewRepresentable {
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
             if let script = BetterXCloud.shared.cachedScript {
                 // Preserve upstream global declarations for the patcher.
-                let guarded = "\"use strict\"; if (!window.__arcveilBxAllowed) throw new Error(\"Better xCloud: skipped unsupported page\"); window.__gsBxInstalled = true;\n" + script
+                let guarded = "\"use strict\"; if (!window.__arcveilBxAllowed) throw new Error(\"Better xCloud: skipped unsupported page\"); window.__gsBxInstalled = true;\n" + script + "\n;window.__gsBxBootCompleted = true;"
                 controller.addUserScript(WKUserScript(source: guarded,
                     injectionTime: .atDocumentStart, forMainFrameOnly: true))
             } else {
@@ -468,8 +468,13 @@ struct XboxWebView: UIViewRepresentable {
             }
             if type == "pageSignals", role == .stream, message.frameInfo.isMainFrame,
                let webView = message.webView, webView === Registry.shared.streamView,
-               let visible = body["bxVisible"] as? Bool {
-                StreamCoordinator.shared.syncEnhancementVisibility(visible)
+               body["bxGeneration"] as? Int == reloadToken {
+                if let status = body["bx"] as? String {
+                    StreamCoordinator.shared.reportBetterXCloudStatus(status)
+                }
+                if let visible = body["bxVisible"] as? Bool {
+                    StreamCoordinator.shared.syncEnhancementVisibility(visible)
+                }
             }
             handle(type: type, body: body)
         }

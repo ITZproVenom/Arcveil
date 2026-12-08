@@ -137,6 +137,7 @@ struct BetaDebugMenu: View {
                 }
                 Section("Better xCloud") {
                     LabeledContent("Cached script", value: scriptVersion)
+                    LabeledContent("Runtime status", value: stream.betterXCloudStatus)
                     LabeledContent("Menu visible", value: stream.enhancementMenuOpen ? "Yes" : "No")
                     Button {
                         refreshing = true

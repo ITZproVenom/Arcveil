@@ -17,12 +17,13 @@ function page(opts = {}) {
         location: { hostname: opts.host || 'www.xbox.com', pathname: '/en-US/play/launch/test' },
         window: {
             __gsBxInstalled: opts.installed ?? !!(opts.api || opts.button),
+            __gsBxBootCompleted: opts.bootCompleted ?? true,
             innerWidth: 390, innerHeight: 700,
             getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: opts.transparent ? '0' : '1' }),
             BX_EXPOSED: { backButtonPressed() { calls.back++; if (!opts.backFails) mounted = false; } }
         },
         setTimeout: f => f(),
-        document: { querySelector(selector) {
+        document: { readyState: opts.loading ? 'loading' : 'complete', querySelector(selector) {
             if (selector === '.bx-reload-overlay') return opts.failed ? {} : null;
             if (selector === '.bx-header-settings-button' && opts.button) return {
                 disabled: !!opts.disabled,
@@ -45,6 +46,8 @@ function page(opts = {}) {
     assert.equal(await page().toggle(), 'missing-script');
     assert.equal(await page({ installed: true, failed: true }).toggle(), 'startup-failed');
     assert.equal(await page({ installed: true }).toggle(), 'initializing');
+    assert.equal(await page({ api: true, bootCompleted: false }).toggle(), 'startup-failed');
+    assert.equal(await page({ api: true, bootCompleted: false, loading: true }).toggle(), 'initializing');
     const p = page({ api: true });
     assert.equal(await p.toggle(), 'opened');
     assert.equal(p.calls.focus, 1);
