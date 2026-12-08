@@ -49,6 +49,8 @@ const suites = [
     ['arcveil_bx.test.js', 'arcveilBxBridgeJS.js'],
     ['bx_scope.test.js', 'betterXCloudScopeJS.js'],
     ['rtc_owner.test.js', 'streamEnhancerCoreJS.js'],
+    ['bx_prefs.test.js', 'betterXCloudPreferenceWriterJS.js'],
+    ['bx_purge.test.js', 'betterXCloudPurgeOnceJS.js'],
     ['search.test.js', 'xboxSearchResultsJS.js']
 ];
 for (const [test, script] of suites) {

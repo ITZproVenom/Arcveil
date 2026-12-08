@@ -62,20 +62,11 @@ struct XboxWebView: UIViewRepresentable {
             }
         }
 
-        /// Wipes what Better xCloud stored inside the page.
-        ///
-        /// A live page is cleaned immediately; the flag makes the next page
-        /// clean itself before the script runs, which is the case that
-        /// matters when nothing is streaming at the time.
+        /// Schedule a single purge on the verified legacy origin before its
+        /// script boots. Do not clear unrelated storage or race a live page.
         func purgeBetterXCloudStorage() {
-            UserDefaults.standard.set(true, forKey: "betterXCloud.purgePending")
-            guard let view = streamView else { return }
-            view.evaluateJavaScript(BetterXCloud.purgeJS) { result, _ in
-                let removed = (result as? String) ?? ""
-                AppLog.shared.info("betterxcloud", removed.isEmpty
-                                   ? "nothing stored in the page to clear"
-                                   : "cleared from the page: \(removed)")
-            }
+            UserDefaults.standard.set(UUID().uuidString, forKey: "betterXCloud.purgeToken")
+            UserDefaults.standard.removeObject(forKey: "betterXCloud.purgePending")
         }
 
         /// Runs a snippet and hands back what it evaluated to.
@@ -346,9 +337,17 @@ struct XboxWebView: UIViewRepresentable {
         if StreamCoordinator.shared.usesLegacyBetterXCloud {
             controller.addUserScript(WKUserScript(source: WebScripts.betterXCloudScopeJS,
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            if UserDefaults.standard.bool(forKey: "betterXCloud.purgePending") {
-                UserDefaults.standard.set(false, forKey: "betterXCloud.purgePending")
-                controller.addUserScript(WKUserScript(source: BetterXCloud.purgeJS,
+            let defaults = UserDefaults.standard
+            if defaults.bool(forKey: "betterXCloud.purgePending"),
+               defaults.string(forKey: "betterXCloud.purgeToken") == nil {
+                defaults.set(UUID().uuidString, forKey: "betterXCloud.purgeToken")
+                defaults.removeObject(forKey: "betterXCloud.purgePending")
+            }
+            if let token = defaults.string(forKey: "betterXCloud.purgeToken"),
+               let uuid = UUID(uuidString: token) {
+                let source = "window.__arcveilBxPurgeToken = '\(uuid.uuidString)';\n"
+                    + WebScripts.betterXCloudPurgeOnceJS
+                controller.addUserScript(WKUserScript(source: source,
                                                       injectionTime: .atDocumentStart,
                                                       forMainFrameOnly: true))
             }
@@ -449,6 +448,17 @@ struct XboxWebView: UIViewRepresentable {
                                    didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any],
                   let type = body["type"] as? String else { return }
+            if type == "bxPurgeComplete" {
+                guard role == .stream, message.frameInfo.isMainFrame,
+                      message.webView === Registry.shared.streamView,
+                      message.frameInfo.request.url?.scheme == "https",
+                      message.frameInfo.request.url?.host == "www.xbox.com",
+                      let token = body["token"] as? String,
+                      UserDefaults.standard.string(forKey: "betterXCloud.purgeToken") == token else { return }
+                UserDefaults.standard.removeObject(forKey: "betterXCloud.purgeToken")
+                log.info("betterxcloud", "legacy storage purge acknowledged")
+                return
+            }
             if type == "gamepadBridgeReady" {
                 guard role == .stream, message.frameInfo.isMainFrame,
                       let webView = message.webView,

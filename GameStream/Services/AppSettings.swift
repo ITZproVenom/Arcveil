@@ -565,11 +565,11 @@ final class AppSettings: ObservableObject {
     /// value below went into the global blob, so the stream-scoped ones were
     /// silently ignored and the script ran on its defaults — which is why its
     /// own statistics bar kept appearing over ours.
-    func betterXCloudGlobalPreferences() -> [String: String] {
-        var values: [String: String] = [
+    func betterXCloudGlobalPreferences() -> [String: Any] {
+        var values: [String: Any] = [
             "stream.video.resolution": effectiveQuality.betterXCloudValue,
             "touchController.mode": touchControls.betterXCloudValue,
-            "touchController.autoOff": touchAutoOffWithController ? "true" : "false"
+            "touchController.autoOff": touchAutoOffWithController
         ]
         // Bits per second. Zero is the script's "unlimited", which is its
         // maximum of 15 Mbps rather than genuinely uncapped: the server
@@ -577,10 +577,9 @@ final class AppSettings: ObservableObject {
         //
         // This is negotiated into the session description when the connection
         // is set up, so it can only ever apply to the next session.
-        let ceiling = effectiveBitrateMbps
-        if ceiling > 0 {
-            values["stream.video.maxBitrate"] = String(ceiling * 1_000_000)
-        }
+        let ceiling = max(0, min(15, effectiveBitrateMbps))
+        // Upstream expects a JSON number, including 0 to remove an old cap.
+        values["stream.video.maxBitrate"] = ceiling * 1_000_000
         // Which region's catalogue the cloud is asked for. The script asks
         // by sending the login request with the address of a regional cloud
         // server, so the service answers with that region's catalogue -
@@ -598,26 +597,29 @@ final class AppSettings: ObservableObject {
             // the app picks is chosen by the app itself, when it narrows
             // the sign-in answer.
             values["server.bypassRestriction"] = catalogRegion.bypassCode
+        } else {
+            values["server.bypassRestriction"] = "off"
         }
         if matchStreamStyle {
             // The dark base is the only one of its themes that a translucent
             // skin can sit on without fighting a light panel underneath.
             values["ui.theme"] = "dark-oled"
-            values["ui.streamMenu.simplify"] = "true"
+            values["ui.streamMenu.simplify"] = true
         }
-        if !region.betterXCloudValue.isEmpty {
-            values["server.region"] = region.betterXCloudValue
-        }
+        // Region values must be service-issued names, not continent codes.
+        let servers = CloudServers.shared
+        values["server.region"] = servers.servers.contains { $0.name == servers.chosen }
+            ? servers.chosen : "default"
         return values
     }
 
     /// Settings the script scopes to a stream.
-    func betterXCloudStreamPreferences() -> [String: String] {
+    func betterXCloudStreamPreferences() -> [String: Any] {
         [
             // Always off: GameStream draws its own statistics panel from the
             // peer connection, and two overlays reporting the same numbers in
             // different styles is worse than one.
-            "stats.showWhenPlaying": "false",
+            "stats.showWhenPlaying": false,
             // Its phone-vibration path uses navigator.vibrate, which WebKit
             // does not implement; the native fallback covers that instead.
             "deviceVibration.mode": "off"

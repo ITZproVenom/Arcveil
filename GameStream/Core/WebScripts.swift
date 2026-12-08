@@ -2508,47 +2508,54 @@ enum WebScripts {
 
     // MARK: - Better xCloud preferences
 
-    /// Writes Better xCloud preferences before the script boots.
-    static func betterXCloudPrefsJS(global: [String: String],
-                                    stream: [String: String]) -> String {
-        func assignments(_ values: [String: String]) -> String {
-            values.map { key, value in
-                "data[\(jsString(key))] = \(jsString(value));"
-            }.joined(separator: "\n                    ")
-        }
+    /// Encode actual upstream types, not strings containing "false" or "0".
+    static func betterXCloudPrefsJS(global: [String: Any],
+                                    stream: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["global": global, "stream": stream], options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return "" }
+        return "window.__arcveilBxPreferences = \(json);\n" + betterXCloudPreferenceWriterJS
+    }
 
-        return """
-        (function() {
+    static let betterXCloudPreferenceWriterJS = #"""
+    (function() {
+        if (!window.__arcveilBxAllowed) return;
+        var prefs = window.__arcveilBxPreferences || {};
+        function write(storageKey, updates) {
+            var data = {};
             try {
-                if (!window.__arcveilBxAllowed) return;
+                var parsed = JSON.parse(localStorage.getItem(storageKey) || "{}");
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+            } catch (_) {}
+            Object.keys(updates || {}).forEach(function(key) {
+                if (key !== "__proto__" && key !== "constructor" && key !== "prototype")
+                    data[key] = updates[key];
+            });
+            localStorage.setItem(storageKey, JSON.stringify(data));
+        }
+        try {
+            write("BetterXcloud", prefs.global);
+            write("BetterXcloud.Stream", prefs.stream);
+        } catch (_) {}
+    })();
+    """#
 
-                function write(storageKey, apply) {
-                    var data = {};
-                    try {
-                        data = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
-                    } catch (e) { data = {}; }
-                    apply(data);
-                    localStorage.setItem(storageKey, JSON.stringify(data));
+    static let betterXCloudPurgeOnceJS = #"""
+    (function() {
+        var token = window.__arcveilBxPurgeToken;
+        if (!window.__arcveilBxAllowed || typeof token !== "string" || !token) return;
+        var marker = "Arcveil.BetterXCloud.PurgeToken";
+        try {
+            if (localStorage.getItem(marker) !== token) {
+                for (var i = localStorage.length - 1; i >= 0; i--) {
+                    var key = localStorage.key(i);
+                    if (key && key.indexOf("BetterXcloud") === 0) localStorage.removeItem(key);
                 }
-
-                write("BetterXcloud", function(data) {
-                    \(assignments(global))
-                });
-                write("BetterXcloud.Stream", function(data) {
-                    \(assignments(stream))
-                });
-            } catch (e) {}
-        })();
-        """
-    }
-
-    /// JSON is a subset of JavaScript literals, so this is a safe way to embed
-    /// arbitrary user-visible values without hand-rolling escape rules.
-    private static func jsString(_ value: String) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: [value], options: [])
-        guard let data, var text = String(data: data, encoding: .utf8) else { return "\"\"" }
-        text.removeFirst()
-        text.removeLast()
-        return text
-    }
+                localStorage.setItem(marker, token);
+            }
+            window.webkit.messageHandlers.gamestream.postMessage({ type: "bxPurgeComplete", token: token });
+        } catch (_) {
+            // No acknowledgment on failure: retain the request for retry.
+        }
+    })();
+    """#
 }

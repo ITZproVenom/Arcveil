@@ -17,7 +17,7 @@ SOURCE = os.path.join(ROOT, "GameStream", "Core", "WebScripts.swift")
 RUMBLE = os.path.join(ROOT, "GameStream", "Services", "Rumble.swift")
 
 WANTED = ["touchInputJS", "cloudServersJS", "gamepadBridgeJS", "streamChromeJS",
-          "streamEnhancerCoreJS", "streamCommandsJS", "arcveilBxBridgeJS", "betterXCloudScopeJS", "xboxSearchResultsJS", "cloudCatalogueJS",
+          "streamEnhancerCoreJS", "streamCommandsJS", "arcveilBxBridgeJS", "betterXCloudScopeJS", "betterXCloudPreferenceWriterJS", "betterXCloudPurgeOnceJS", "xboxSearchResultsJS", "cloudCatalogueJS",
           "autoStartJS", "captureJS", "clipJS", "pageSignalsJS", "streamStateJS"]
 
 
