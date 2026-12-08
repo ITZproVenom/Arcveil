@@ -411,7 +411,8 @@ enum WebScripts {
                 if (url.protocol !== "https:") continue;
                 if (url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") continue;
                 var parts = url.pathname.split("/").filter(Boolean);
-                if (parts.length < 4 || parts[0] !== "play" || parts[1] !== "games") continue;
+                if (parts.length === 5 && /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0])) parts.shift();
+                if (parts.length !== 4 || parts[0] !== "play" || parts[1] !== "games") continue;
                 var slug = parts[2];
                 var id = parts[3];
                 if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;

@@ -47,7 +47,8 @@ const suites = [
     ['gamepad.test.js', 'gamepadBridgeJS.js'],
     ['stream_commands.test.js', 'streamCommandsJS.js'],
     ['arcveil_bx.test.js', 'arcveilBxBridgeJS.js'],
-    ['search.test.js', 'xboxSearchResultsJS.js']
+    ['search.test.js', 'xboxSearchResultsJS.js'],
+    ['cloud_catalogue.test.js', 'cloudCatalogueJS.js']
 ];
 for (const [test, script] of suites) {
     const testPath = path.join(root, 'scripts', 'tests', test);
