@@ -30,6 +30,7 @@ enum StreamEnhancer {
         var saturation: Int           // percent
         var contrast: Int             // percent
         var hideTouchControls: Bool
+        var legacyUpstream: Bool = false
     }
 
     static func json(_ configuration: Configuration) -> String {
@@ -294,8 +295,14 @@ enum StreamEnhancer {
                 rules.push("video { filter: " + parts.join(" ") + " !important; }");
             }
             if (config.hideTouchControls) {
-                rules.push("#TouchControls, [class*=\"TouchControl\"], "
-                           + "[class*=\"touch-control\"] { display: none !important; }");
+                if (config.legacyUpstream) {
+                    // Upstream uses the Babylon canvas parent to hide its own
+                    // touch overlay. Scope the native override to that surface.
+                    rules.push("#BabylonCanvasContainer-main, :has(> #BabylonCanvasContainer-main) { visibility: hidden !important; pointer-events: none !important; }");
+                } else {
+                    rules.push("#TouchControls, [class*=\"TouchControl\"], "
+                               + "[class*=\"touch-control\"] { display: none !important; }");
+                }
             }
 
             var style = document.getElementById(STYLE_ID);

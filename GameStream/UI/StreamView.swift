@@ -113,7 +113,7 @@ struct StreamView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity)
             }
-            if stream.phase == .playing, showingControls, !showingEnhancements {
+            if stream.phase == .playing, showingControls, !showingEnhancements, !stream.enhancementMenuOpen {
                 hud
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
@@ -177,10 +177,18 @@ struct StreamView: View {
         // worked. The controls hide themselves on a timer and the grab
         // handle above brings them back.
         .onChange(of: stream.overlayRequest) { _, _ in
-            guard stream.phase == .playing else { return }
+            guard stream.phase == .playing, !stream.enhancementMenuOpen else { return }
             showingEnhancements = false
             withAnimation(.smooth(duration: 0.25)) { showingControls = true }
             scheduleHide()
+        }
+        .onChange(of: stream.enhancementMenuOpen) { _, open in
+            if open {
+                hideTask?.cancel()
+                showingControls = false
+                showingEnhancements = false
+                gamepad.clearTouchInput()
+            }
         }
         // Anything of the app's that is on screen would be recorded, so
         // the recorder is told about all of it and leaves those frames out.

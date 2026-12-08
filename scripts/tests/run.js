@@ -51,6 +51,8 @@ const suites = [
     ['rtc_owner.test.js', 'streamEnhancerCoreJS.js'],
     ['bx_prefs.test.js', 'betterXCloudPreferenceWriterJS.js'],
     ['bx_purge.test.js', 'betterXCloudPurgeOnceJS.js'],
+    ['bx_chrome.test.js', 'streamChromeJS.js'],
+    ['bx_touch_surface.test.js', 'streamEnhancerCoreJS.js'],
     ['search.test.js', 'xboxSearchResultsJS.js']
 ];
 for (const [test, script] of suites) {

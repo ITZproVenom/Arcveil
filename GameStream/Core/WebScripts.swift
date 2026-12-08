@@ -743,139 +743,37 @@ enum WebScripts {
     (function() {
         if (window.__gsChrome) return;
         window.__gsChrome = true;
-
         var STYLE_ID = "gamestream-stream-chrome";
-        // Deliberately narrow. The previous version hid every
-        // nav[aria-label] and clipped the body, which also hid the stream
-        // menu that Better xCloud adds its button to and clipped its
-        // dialogs — that is why its menu "would not open".
-        var css = [
+        // The verified upstream script owns the legacy HUD, game bar, video
+        // layout, dialog stacking, and overlays. Never blanket-hide its
+        // controls, override its scrolling rules, or sweep its dialogs.
+        var standardCSS = [
             "html, body { background: #000 !important; margin: 0 !important; padding: 0 !important; }",
             "header[role=\"banner\"], footer[role=\"contentinfo\"] { display: none !important; }",
             "video { width: 100% !important; height: 100% !important; object-fit: contain !important; background: #000 !important; }",
-            // Nothing belonging to the enhancement may be clipped or buried.
-            "[class^=\"bx-\"], [class*=\" bx-\"], [id^=\"bx-\"] { overflow: visible !important; }",
-            ".bx-settings-dialog, .bx-centered-dialog, .bx-navigation-dialog, .bx-key-binding-dialog { z-index: 2147483000 !important; }",
-            "#bx-game-bar { z-index: 2147482000 !important; }",
-            // The script disables pointer events on its in-stream button
-            // while the HUD fades, and only restores them when the HUD
-            // reports left: 0px. In this webview that condition often never
-            // holds, so the button stays present and untappable. Forcing it
-            // back is scoped to that one button's subtree, which sits inside
-            // a HUD that is itself unclickable while hidden.
-            "[title=\"Better xCloud\"], [title=\"Better xCloud\"] * { pointer-events: auto !important; }",
-            // The same applies to everything the script opens. Its dialogs
-            // inherit that dead state, so the menu could be opened and read
-            // but not used: no control answered a press and the list would
-            // not scroll. Scoped to dialogs, which exist only while one is
-            // open, so nothing here can reach the game's own touches.
-            ".bx-dialog, .bx-dialog *, .bx-settings-dialog, .bx-settings-dialog *, .bx-centered-dialog, .bx-centered-dialog *, .bx-navigation-dialog, .bx-navigation-dialog *, .bx-key-binding-dialog, .bx-key-binding-dialog * { pointer-events: auto !important; }",
-            // A dialog that cannot scroll is unusable on a phone in
-            // landscape, where the list is taller than the screen.
-            ".bx-dialog, .bx-settings-dialog, .bx-centered-dialog, .bx-navigation-dialog { max-height: 92vh !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; touch-action: pan-y !important; }",
-            // The site's own HUD is redundant now that the app has its own,
-            // and it overlaps it. Hidden with opacity rather than display so
-            // the elements keep their layout and still answer a programmatic
-            // click: quit and the guide are driven by pressing the real
-            // controls, and display:none would be a behaviour change on a
-            // path that already works.
             "#StreamHud { opacity: 0 !important; pointer-events: none !important; }",
-            "#StreamHud button[class^=GripHandle], button[class^=GripHandle], button[class*=\" GripHandle\"] { opacity: 0 !important; pointer-events: none !important; }",
-            "#bx-game-bar { display: none !important; }",
-            // Better xCloud's own stats bar duplicates the app's, in a
-            // different place and a different font, over the game.
-            ".bx-stats-bar { display: none !important; }",
-            // Its failure screen - "Failed to run Better xCloud" with a
-            // "How to fix" link - covers the whole page and stops it. It
-            // appears when the script is not run while the document is
-            // still loading, which is not how the app runs it, but a screen
-            // that blocks the game is not something to leave lying over it.
-            // Keep the upstream failure visible on its supported site.
+            "#StreamHud button[class^=GripHandle], button[class^=GripHandle], button[class*=\" GripHandle\"] { opacity: 0 !important; pointer-events: none !important; }"
         ].join("\n");
-
         function onLaunchPage() {
-            var href = (location.href || "").toLowerCase();
-            // The player lives at /stream/<id>/<slug>. Only the launch URL
-            // was recognised, so on the page where the game actually runs -
-            // and where the enhancement menu opens - none of the styling
-            // that makes the menu usable was applied: it came up with no
-            // z-index, taller than the screen, and below the fold.
-            return href.indexOf("/play/launch") !== -1
-                || href.indexOf("/stream/") !== -1;
+            var path = location.pathname || "";
+            if (location.hostname === "play.xbox.com") return /^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?(?:play\/launch|stream)(?:\/|$)/i.test(path);
+            return location.hostname === "www.xbox.com" &&
+                /^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?play\/launch(?:\/|$)/i.test(path);
         }
-
-        function apply() {
+        function tick() {
             var existing = document.getElementById(STYLE_ID);
-            if (!onLaunchPage()) {
+            if (window.__gsBxInstalled || !onLaunchPage()) {
                 if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
                 return;
             }
+            // Recover if a SPA route replaces its head without changing URL.
             if (!existing) {
                 existing = document.createElement("style");
                 existing.id = STYLE_ID;
+                existing.textContent = standardCSS;
                 (document.head || document.documentElement).appendChild(existing);
             }
-            if (existing.textContent !== css) existing.textContent = css;
         }
-
-        /// The dimming layer behind the enhancement menu outlives it.
-        ///
-        /// Closing the menu with the app's own button already swept this up,
-        /// but closing it with the script's own close button did not, and
-        /// the game was left dimmed until the stream was restarted. Hidden
-        /// rather than removed, and cleared again the moment a dialog is
-        /// genuinely open, so the script keeps control of its own element.
-        function sweepOverlay() {
-            if (!onLaunchPage()) return;
-            // No overlay means there cannot be stale dimming to clean up.
-            // Avoid scanning dialogs and forcing layout/style reads 2x/sec
-            // throughout an otherwise ordinary stream.
-            if (!document.querySelector(".bx-dialog-overlay")) return;
-            var dialogs = document.querySelectorAll(
-                ".bx-settings-dialog, .bx-navigation-dialog, .bx-centered-dialog, .bx-key-binding-dialog"
-            );
-            var open = false;
-            for (var d = 0; d < dialogs.length; d++) {
-                var node = dialogs[d];
-                if (node.classList.contains("bx-gone") || node.getAttribute("aria-hidden") === "true") continue;
-                var style = window.getComputedStyle(node);
-                var box = node.getBoundingClientRect();
-                var opacity = parseFloat(style.opacity || "1");
-                if (style.display !== "none" && style.visibility !== "hidden"
-                    && style.visibility !== "collapse" && opacity > 0.01
-                    && box.width > 8 && box.height > 8) { open = true; break; }
-            }
-            var overlays = document.querySelectorAll(".bx-dialog-overlay");
-            for (var i = 0; i < overlays.length; i++) {
-                var overlay = overlays[i];
-                if (open) {
-                    if (overlay.style.display === "none") {
-                        overlay.style.display = "";
-                        overlay.style.pointerEvents = "";
-                    }
-                } else if (overlay.style.display !== "none") {
-                    overlay.style.display = "none";
-                    overlay.style.pointerEvents = "none";
-                }
-            }
-        }
-
-        // The styling only has to be applied when the page changes, and
-        // the overlay only has to be swept when one is there. Both were
-        // being done twice a second for the whole session, while the game
-        // was playing and the phone was already hot: the styling is
-        // compared against a long string of rules every time, and the page
-        // is searched for an overlay every time.
-        var lastURL = "";
-        function tick() {
-            var href = location.href || "";
-            if (href !== lastURL) {
-                lastURL = href;
-                apply();
-            }
-            sweepOverlay();
-        }
-
         tick();
         setInterval(tick, 1000);
     })();

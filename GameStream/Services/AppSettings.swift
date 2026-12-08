@@ -569,7 +569,10 @@ final class AppSettings: ObservableObject {
         var values: [String: Any] = [
             "stream.video.resolution": effectiveQuality.betterXCloudValue,
             "touchController.mode": touchControls.betterXCloudValue,
-            "touchController.autoOff": touchAutoOffWithController
+            // Arcveil dynamically hides the upstream canvas when native input is present.
+            // Do not remove its negotiated touch support at launch: it cannot
+            // be restored when a virtual or physical controller is disconnected.
+            "touchController.autoOff": false
         ]
         // Bits per second. Zero is the script's "unlimited", which is its
         // maximum of 15 Mbps rather than genuinely uncapped: the server
@@ -662,7 +665,8 @@ final class AppSettings: ObservableObject {
             sharpness: upstream ? 0 : sharpness,
             saturation: upstream ? 100 : saturation,
             contrast: upstream ? 100 : contrast,
-            hideTouchControls: hideTouchControls && !upstream
+            hideTouchControls: hideTouchControls,
+            legacyUpstream: upstream
         )
     }
 }
