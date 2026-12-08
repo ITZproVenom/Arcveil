@@ -684,13 +684,13 @@ struct XboxWebView: UIViewRepresentable {
 
         nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
                                  withError error: Error) {
-            report(error)
+            report(error, from: webView)
         }
 
         nonisolated func webView(_ webView: WKWebView,
                                  didFailProvisionalNavigation navigation: WKNavigation!,
                                  withError error: Error) {
-            report(error)
+            report(error, from: webView)
         }
 
         /// iOS kills a web content process that uses too much memory, and the
@@ -703,8 +703,9 @@ struct XboxWebView: UIViewRepresentable {
                 webView.reload()
                 return
             }
+            guard webView === Registry.shared.streamView, webView.navigationDelegate === self else { return }
             StreamCoordinator.shared.streamFailed(
-                message: "The player ran out of memory and was shut down by iOS."
+                message: "The player process was shut down by iOS."
             )
         }
 
@@ -774,13 +775,15 @@ struct XboxWebView: UIViewRepresentable {
             return true
         }
 
-        private nonisolated func report(_ error: Error) {
+        private nonisolated func report(_ error: Error, from source: WKWebView) {
             let code = (error as NSError).code
             let detail = error.localizedDescription
             Task { @MainActor in
                 // -999 is "a newer navigation replaced this one", which is
                 // normal on a single-page app and must not look like a failure.
-                guard code != NSURLErrorCancelled else { return }
+                guard code != NSURLErrorCancelled, source === self.webView,
+                      source.navigationDelegate === self else { return }
+                if role == .stream, source !== Registry.shared.streamView { return }
                 AppLog.shared.warn("web", "\(role) navigation failed: \(detail)")
                 if role == .stream {
                     StreamCoordinator.shared.loadingChanged(false)

@@ -129,6 +129,7 @@ final class StreamCoordinator: ObservableObject {
     private var playingSince: Date?
     private var accumulatedPlaytime: TimeInterval = 0
     private var clipTransitionPending = false
+    private var pendingClipAction: (@MainActor () -> Void)?
     private var launchDeadline: Date?
     private var maximumLaunchDeadline: Date?
 
@@ -148,15 +149,21 @@ final class StreamCoordinator: ObservableObject {
     /// arrived. Serialize user transitions rather than releasing that page
     /// while an asynchronous recording start/stop is still in flight.
     private func deferForClip(_ action: @escaping @MainActor () -> Void) -> Bool {
-        guard !clipTransitionPending else { return true }
+        if clipTransitionPending {
+            pendingClipAction = action
+            return true
+        }
         guard StreamRecorder.shared.needsFinalization else { return false }
+        pendingClipAction = action
         clipTransitionPending = true
         show(notice: "Finishing your recording…")
         Task { @MainActor [weak self] in
             await StreamRecorder.shared.finishBeforeTransition()
             guard let self else { return }
             self.clipTransitionPending = false
-            action()
+            let next = self.pendingClipAction
+            self.pendingClipAction = nil
+            next?()
         }
         return true
     }
@@ -426,7 +433,8 @@ final class StreamCoordinator: ObservableObject {
             lostNow = 0
         }
         lastPacketsLost = value.packetsLost
-        let bad = value.rttMs > 140 || lostNow > 8 || value.fps < 35
+        // A deliberately selected 30 FPS stream is not a network fault.
+        let bad = value.rttMs > 140 || lostNow > 8
         guard bad else {
             poorSince = nil
             return

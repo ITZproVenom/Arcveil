@@ -58,8 +58,8 @@ final class SessionGuard: ObservableObject {
         readBattery()
         checkBattery()
 
-        guard let startedAt, let limit else { return }
-        let left = limit - Date().timeIntervalSince(startedAt)
+        guard let limit, StreamCoordinator.shared.startedAt != nil else { return }
+        let left = limit - StreamCoordinator.shared.elapsedTime(at: Date())
         remaining = max(0, left)
 
         if left <= 0 {
