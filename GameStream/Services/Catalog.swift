@@ -208,8 +208,14 @@ final class Catalog: ObservableObject {
     }
 
     private var searchIndex: [SearchEntry] = []
+    private var titleSearchIndex: [SearchTitleKey] = []
+
+    func titleSearch(_ query: String, limit: Int = 100) -> [Game] {
+        SearchTitleKey.rankedKeys(titleSearchIndex, for: SearchQuery(query), limit: limit)
+    }
 
     private func rebuildSearchIndex() {
+        titleSearchIndex = games.map { SearchTitleKey(game: $0) }
         searchIndex = games.map { game in
             SearchEntry(game: game,
                         title: Self.folded(game.title),

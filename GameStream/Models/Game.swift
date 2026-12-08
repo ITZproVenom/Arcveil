@@ -66,43 +66,133 @@ struct Game: Identifiable, Hashable, Codable, Sendable {
 
     /// Product IDs are case-insensitive in Microsoft's catalog responses.
 
-    /// Match title tokens, compact abbreviations and sequel numbers without
-    /// treating unrelated recommendation cards as search results.
     func matchesSearch(_ query: String) -> Bool {
-        if matches(id: query.trimmingCharacters(in: .whitespacesAndNewlines)) { return true }
-        func tokens(_ value: String) -> [String] {
-            let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6",
-                          "vii": "7", "viii": "8", "ix": "9", "x": "10"]
-            let folded = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).lowercased()
-            var words: [String] = []
-            var token = ""
-            for character in folded {
-                if !character.isLetter && !character.isNumber {
-                    if !token.isEmpty { words.append(token); token = "" }
-                    continue
-                }
-                if let previous = token.last, previous.isNumber != character.isNumber {
-                    words.append(token)
-                    token = ""
-                }
-                token.append(character)
-            }
-            if !token.isEmpty { words.append(token) }
-            return words.map { romans[$0] ?? $0 }
-        }
-        let wanted = tokens(query)
-        let title = tokens(self.title)
-        guard let first = wanted.first, !title.isEmpty else { return false }
-        func contains(_ token: String) -> Bool {
-            title.contains { word in token.allSatisfy { $0.isNumber } ? word == token : word.hasPrefix(token) }
-        }
-        if wanted.allSatisfy({ contains($0) }) { return true }
-        let initials = String(title.compactMap { $0.first })
-        return first.count >= 2 && initials.hasPrefix(first) && wanted.dropFirst().allSatisfy { contains($0) }
+        SearchTitleKey(game: self).score(SearchQuery(query)) != nil
     }
 
     func matches(id other: String) -> Bool {
         id.caseInsensitiveCompare(other) == .orderedSame
+    }
+}
+
+/// A normalized query is built once, not once for every catalog title.
+struct SearchQuery: Sendable {
+    let raw: String
+    let words: [String]
+
+    init(_ text: String) {
+        raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        words = Self.tokens(raw)
+    }
+
+    static func tokens(_ text: String) -> [String] {
+        let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6",
+                      "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).lowercased()
+        var words: [String] = []
+        var token = ""
+        for character in folded {
+            if !character.isLetter && !character.isNumber {
+                if !token.isEmpty { words.append(token); token = "" }
+                continue
+            }
+            if let previous = token.last, previous.isNumber != character.isNumber {
+                words.append(token)
+                token = ""
+            }
+            token.append(character)
+        }
+        if !token.isEmpty { words.append(token) }
+        // Avoid turning a standalone X or V into a number. A numeral in a
+        // sequel title is normalized after the first word.
+        return words.enumerated().map { index, word in
+            index > 0 ? (romans[word] ?? word) : word
+        }
+    }
+
+    static func url(for text: String) -> URL? {
+        var components = URLComponents(string: "https://www.xbox.com/play/search")
+        components?.queryItems = [URLQueryItem(name: "q", value: text)]
+        // Foundation leaves literal + unescaped, but web form decoders
+        // interpret it as a space.
+        if let encoded = components?.percentEncodedQuery {
+            components?.percentEncodedQuery = encoded.replacingOccurrences(of: "+", with: "%2B")
+        }
+        return components?.url
+    }
+
+    static func returnedTerm(in url: URL) -> String? {
+        guard let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery else { return nil }
+        for pair in query.split(separator: "&") {
+            let fields = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard fields.count == 2, fields[0].removingPercentEncoding == "q" else { continue }
+            return fields[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+        }
+        return nil
+    }
+
+    static func isSearchPage(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              let host = url.host?.lowercased(), ["www.xbox.com", "play.xbox.com"].contains(host) else { return false }
+        var parts = url.path.split(separator: "/").map(String.init)
+        if let first = parts.first,
+           first.range(of: #"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){1,2}$"#, options: .regularExpression) != nil {
+            parts.removeFirst()
+        }
+        return parts == ["play", "search"] || parts == ["search"]
+    }
+}
+
+/// Cached title tokens and a relevance score; never match a sequel by a
+/// numeric prefix (6 must not match 60), or a description mentioning a game.
+struct SearchTitleKey: Sendable {
+    let game: Game
+    let words: [String]
+    let initials: String
+
+    init(game: Game) {
+        self.game = game
+        words = SearchQuery.tokens(game.title)
+        initials = String(words.compactMap { $0.first })
+    }
+
+    func score(_ query: SearchQuery) -> Int? {
+        if game.matches(id: query.raw) { return 1000 }
+        let wanted = query.words
+        guard let first = wanted.first, !words.isEmpty else { return nil }
+        if wanted == words { return 900 }
+        func wordMatches(_ token: String, _ word: String) -> Bool {
+            token.allSatisfy { $0.isNumber } ? token == word : word.hasPrefix(token)
+        }
+        if wanted.count <= words.count,
+           zip(wanted, words).allSatisfy({ wordMatches($0.0, $0.1) }) { return 800 - words.count }
+        if wanted.allSatisfy({ token in words.contains { wordMatches(token, $0) } }) {
+            return 600 - words.count
+        }
+        let letters = first.allSatisfy { $0.isLetter }
+        if letters, first.count >= 2, initials.hasPrefix(first),
+           wanted.dropFirst().allSatisfy({ token in words.contains { wordMatches(token, $0) } }) {
+            return 500 - words.count
+        }
+        return nil
+    }
+
+    static func ranked(_ games: [Game], for text: String, limit: Int = 100) -> [Game] {
+        rankedKeys(games.map { SearchTitleKey(game: $0) }, for: SearchQuery(text), limit: limit)
+    }
+
+    static func rankedKeys(_ keys: [SearchTitleKey], for query: SearchQuery, limit: Int) -> [Game] {
+        var seen = Set<String>()
+        let matches = keys.compactMap { key -> (Game, Int)? in
+            guard let score = key.score(query), seen.insert(key.game.id.uppercased()).inserted else { return nil }
+            return (key.game, score)
+        }
+        return matches.sorted {
+            if $0.1 != $1.1 { return $0.1 > $1.1 }
+            let order = $0.0.title.localizedCaseInsensitiveCompare($1.0.title)
+            if order != .orderedSame { return order == .orderedAscending }
+            return $0.0.id < $1.0.id
+        }.prefix(max(0, limit)).map { $0.0 }
     }
 }
 

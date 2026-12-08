@@ -698,7 +698,7 @@ enum WebScripts {
 
             // Keep reading the old link markup as well, so a market which
             // has not received the new cards does not lose search.
-            var links = root.querySelectorAll('a[href*="/play/games/"]');
+            var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
             for (var i = 0; i < links.length; i++) {
                 var link = links[i];
                 var url;
@@ -707,10 +707,14 @@ enum WebScripts {
                 var parts = url.pathname.split("/").filter(Boolean);
                 // Some results retain the market prefix, e.g. /en-IN/play/games/…
                 var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                if (parts.length !== offset + 4 || parts[offset] !== "play"
-                    || parts[offset + 1] !== "games") continue;
-                var slug = parts[offset + 2];
-                var id = parts[offset + 3];
+                var slug, id;
+                if (parts.length === offset + 4 && parts[offset] === "play" && parts[offset + 1] === "games") {
+                    slug = parts[offset + 2]; id = parts[offset + 3];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "products") {
+                    id = parts[offset + 1]; slug = parts[offset + 2];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "games") {
+                    slug = parts[offset + 1]; id = parts[offset + 2];
+                } else continue;
                 if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
                 var titleNode = link.querySelector('[class*="title"]');
                 var title = titleNode ? (titleNode.innerText || "").trim()
@@ -730,18 +734,23 @@ enum WebScripts {
                 // Native search filters out unrelated cards. Keep observing
                 // so a stable recommendation grid cannot end the search
                 // before the actual query results are rendered.
-                if (Date.now() - stableSince >= 750 || Date.now() >= deadline) {
+                if (Date.now() >= deadline) {
+                    stop();
+                    send("complete", items, "");
+                } else if (Date.now() - stableSince >= 750) {
                     send("results", items, "");
                 }
-                if (Date.now() >= deadline) stop();
                 return;
             }
             var text = (root.innerText || "").toLowerCase();
             if (text.indexOf("nothing's come up yet") !== -1
                 || text.indexOf("no results") !== -1) {
-                if (Date.now() < deadline - 15000) return;
-                stop();
-                send("empty", [], "No Xbox Cloud Gaming titles match this search.");
+                // A loading or stale empty-state banner can precede the
+                // actual results. It is terminal only at the deadline.
+                if (Date.now() >= deadline) {
+                    stop();
+                    send("empty", [], "No Xbox Cloud Gaming titles match this search.");
+                }
                 return;
             }
             if (Date.now() >= deadline && !finished) {

@@ -237,6 +237,13 @@ struct XboxWebView: UIViewRepresentable {
             coordinator.closePopups()
             webView.stopLoading()
             webView.navigationDelegate = nil
+            if coordinator.role == .searchResults {
+                coordinator.onSearchResults = nil
+                webView.uiDelegate = nil
+                let controller = webView.configuration.userContentController
+                controller.removeAllUserScripts()
+                controller.removeScriptMessageHandler(forName: "gamestream")
+            }
         }
     }
 
@@ -508,13 +515,9 @@ struct XboxWebView: UIViewRepresentable {
                 guard role == .searchResults,
                       let href = body["href"] as? String,
                       let sourceURL = URL(string: href),
-                      sourceURL.scheme == "https",
-                      sourceURL.host == "www.xbox.com" || sourceURL.host == "play.xbox.com",
-                      // The site redirects /play/search to a localized path
-                      // like /en-IN/play/search, so the exact path must not
-                      // be required.
-                      sourceURL.path.contains("/search") else { return }
+                      SearchQuery.isSearchPage(sourceURL) else { return }
                 let status = body["status"] as? String ?? "error"
+                guard ["results", "complete", "empty", "error"].contains(status) else { return }
                 let message = body["message"] as? String ?? ""
                 var seen = Set<String>()
                 let rows = body["items"] as? [[String: Any]] ?? []

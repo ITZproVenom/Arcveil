@@ -44,11 +44,14 @@ for (const [name, cards, links, expected] of [
     ['product card', [card], [], 1],
     ['classic link', [], [classic], 1],
     ['localized link', [], [localized], 1],
+    ['modern product link', [], [link('https://play.xbox.com/products/' + gameId + '/test-game')], 1],
+    ['modern games link', [], [link('https://play.xbox.com/games/test-game/' + gameId)], 1],
+    ['noncloud store product link', [], [link('https://www.xbox.com/products/' + gameId + '/test-game')], 0],
     ['duplicate card and link', [card], [localized], 1],
     ['foreign link', [], [wrongHost], 0]
 ]) {
     const result = search(cards, links).at(-1);
-    assert.equal(result.status, expected ? 'results' : 'error', name);
+    assert.equal(result.status, expected ? 'complete' : 'error', name);
     assert.equal(result.items.length, expected, name);
     if (expected) assert.equal(result.items[0].id, gameId, name);
     console.log('ok ' + name);
@@ -62,3 +65,7 @@ const messages = search([], changingLinks, i => {
 assert.ok(messages.some(message => message.items.some(item => item.id === gameId)), 'initial results emitted');
 assert.ok(messages.some(message => message.items.some(item => item.id === newID)), 'later results emitted');
 console.log('ok later results replace initial stable cards');
+
+assert.equal(messages.at(-1).status, 'complete', 'explicit terminal message');
+assert.ok(messages.slice(0, -1).every(message => message.status === 'results'), 'intermediate results are nonterminal');
+console.log('ok terminal result is distinct from intermediate results');

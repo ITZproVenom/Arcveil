@@ -16,6 +16,19 @@ struct SearchMatcherChecks {
         precondition(!sixth.matchesSearch(" "))
         precondition(Game(id: "9ABCDEF12348", title: "Pokémon Legends").matchesSearch("pokemon"))
         precondition(!Game(id: "9ABCDEF12349", title: "Racing 60").matchesSearch("Racing 6"))
-        print("title, abbreviation, accent, sequel and unrelated-result checks passed")
+        let racing = Game(id: "9ABCDEF12340", title: "Forza Horizon 5")
+        let results = SearchTitleKey.ranked([other, fifth, sixth, sixth, racing], for: "GTA VI")
+        precondition(results.map(\.id) == [sixth.id])
+        let edition = Game(id: "9ABCDEF12341", title: "Grand Theft Auto VI Deluxe Edition")
+        precondition(SearchTitleKey.ranked([edition, sixth], for: "Grand Theft Auto VI").first?.id == sixth.id)
+        let url = SearchQuery.url(for: "A+B & Pokémon")!
+        precondition(url.absoluteString.contains("%2B"))
+        precondition(SearchQuery.returnedTerm(in: url) == "A+B & Pokémon")
+        precondition(SearchQuery.returnedTerm(in: URL(string: "https://play.xbox.com/search?q=Test+Game")!) == "Test Game")
+        precondition(SearchQuery.isSearchPage(URL(string: "https://www.xbox.com/en-IN/play/search?q=Halo")!))
+        precondition(SearchQuery.isSearchPage(URL(string: "https://play.xbox.com/search?q=Halo")!))
+        precondition(!SearchQuery.isSearchPage(URL(string: "https://www.xbox.com/other/search?q=Halo")!))
+        precondition(!SearchQuery.isSearchPage(URL(string: "https://xbox.com.evil.example/search")!))
+        print("title ranking, deduplication, accents, sequel, query encoding and route checks passed")
     }
 }
