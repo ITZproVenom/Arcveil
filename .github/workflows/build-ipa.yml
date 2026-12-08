@@ -261,60 +261,7 @@ jobs:
           echo "tag=ios-beta-${STAMP}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "name=iOS Beta ${{ steps.version.outputs.short }} (build ${{ steps.version.outputs.build }})" >> "$GITHUB_OUTPUT"
 
-          python3 - "${{ steps.version.outputs.short }}" "${{ steps.version.outputs.build }}" "$SHORT_SHA" <<'PY'
-          import re, subprocess, sys
-          from pathlib import Path
-
-          version, build, sha = sys.argv[1], sys.argv[2], sys.argv[3]
-
-          # Compare against the previous BETA tag. 1.x always compared against
-          # ios-build-* tags, so beta releases repeated the same changelog.
-          tags = subprocess.run(
-              ["git", "tag", "-l", "ios-beta-*", "--sort=-creatordate"],
-              capture_output=True, text=True,
-          ).stdout.split()
-          previous = tags[0] if tags else None
-
-          span = f"{previous}..HEAD" if previous else "-20"
-          commits = subprocess.run(
-              ["git", "log", span, "--no-merges", "--pretty=format:- %s (%h)"],
-              capture_output=True, text=True,
-          ).stdout.strip().splitlines()[:25]
-          if not commits:
-              commits = ["- No new commits since the previous beta."]
-
-          changelog = Path("CHANGELOG.md").read_text()
-          match = re.search(r"^## Unreleased \(iOS beta\)\s*\n(.*?)(?=^## |\Z)",
-                            changelog, flags=re.MULTILINE | re.DOTALL)
-          detailed = match.group(1).strip() if match else ""
-
-          body = "\n".join([
-              f"## iOS Beta {version} (build {build})",
-              "",
-              "**This is a beta build.** It is published to the beta channel only and "
-              "does not replace any stable release.",
-              "",
-              "### Changes",
-              "",
-              *commits,
-              "",
-              "### Detailed changelog",
-              "",
-              detailed,
-              "",
-              "---",
-              "",
-              "### Install",
-              "Download **Arcveil-unsigned.ipa** and sideload it with AltStore, "
-              "Sideloadly, or TrollStore.",
-              "",
-              f"Always-current beta: [`latest-ios-beta`](https://github.com/{'${{ github.repository }}'}/releases/tag/latest-ios-beta)",
-              "",
-              "_Unsigned. Not affiliated with Microsoft._",
-          ])
-          Path("release_notes.md").write_text(body)
-          print(body)
-          PY
+          python3 scripts/beta_release_notes.py "${{ steps.version.outputs.short }}" "${{ steps.version.outputs.build }}" "$GITHUB_REPOSITORY"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
