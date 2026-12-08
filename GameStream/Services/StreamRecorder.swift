@@ -200,6 +200,15 @@ final class StreamRecorder: NSObject, ObservableObject {
     }
 
     private var transitionRequested = false
+    private var recordingLaunchToken = 0
+    private var recordingViewID: ObjectIdentifier?
+
+    private var sourceStillCurrent: Bool {
+        guard let view = XboxWebView.Registry.shared.streamView else { return false }
+        return recordingViewID == ObjectIdentifier(view)
+            && recordingLaunchToken == StreamCoordinator.shared.reloadToken
+            && StreamCoordinator.shared.phase == .playing
+    }
 
     var needsFinalization: Bool {
         switch state {
@@ -285,10 +294,17 @@ final class StreamRecorder: NSObject, ObservableObject {
         case .idle, .failed:
             break
         }
+        recordingLaunchToken = StreamCoordinator.shared.reloadToken
+        recordingViewID = XboxWebView.Registry.shared.streamView.map { ObjectIdentifier($0) }
         state = .starting
         // Mark the route before JavaScript can deliver its first chunk.
         route = .page
         if await startFromPage() {
+            guard sourceStillCurrent else {
+                await tearDownPage()
+                state = .failed("The stream changed during recording startup.")
+                return "Recording cancelled because the stream changed."
+            }
             let began = Date()
             state = .recording(since: began)
             startTicking(from: began)
@@ -296,7 +312,7 @@ final class StreamRecorder: NSObject, ObservableObject {
             if pageEnded || pageWriteFailure != nil { return await stop() }
             return "Recording the game only."
         }
-        if transitionRequested || StreamCoordinator.shared.phase != .playing {
+        if transitionRequested || !sourceStillCurrent {
             state = .idle
             return "Recording cancelled because the game is leaving."
         }
@@ -305,7 +321,7 @@ final class StreamRecorder: NSObject, ObservableObject {
     }
 
     private func startScreenCapture() async -> String {
-        guard recorder.isAvailable else {
+        guard recorder.isAvailable, !recorder.isRecording else {
             state = .failed("unavailable")
             return "Screen recording is not available right now."
         }
@@ -425,6 +441,7 @@ final class StreamRecorder: NSObject, ObservableObject {
 
             let started = Date()
             state = .recording(since: started)
+            if !sourceStillCurrent || transitionRequested { return await stop() }
             startTicking(from: started)
             return "Recording."
         } catch {
@@ -471,7 +488,7 @@ final class StreamRecorder: NSObject, ObservableObject {
         let length = Int(elapsed)
         let problem = await saveToPhotos(url)
         let recovery = problem.map { preserveClip(url, reason: $0) }
-        await tearDown()
+        await tearDown(keepFile: recovery != nil)
         if let recovery {
             state = .failed(recovery)
             return recovery
@@ -502,7 +519,9 @@ final class StreamRecorder: NSObject, ObservableObject {
             try FileManager.default.moveItem(at: url, to: destination)
             return reason + " Clip retained in Documents/RecoveredClips/" + destination.lastPathComponent
         } catch {
-            return reason + " Could not move the clip to recovery storage: " + error.localizedDescription
+            // Do not delete the temporary encoded file if recovery storage fails.
+            return reason + " Clip retained temporarily at " + url.lastPathComponent
+                + "; recovery storage error: " + error.localizedDescription
         }
     }
 
@@ -546,7 +565,7 @@ final class StreamRecorder: NSObject, ObservableObject {
             "return typeof window.__gsClipAvailable === 'function'"
             + " && window.__gsClipAvailable();"
         ) as? Bool
-        guard available == true else {
+        guard available == true, sourceStillCurrent, !transitionRequested else {
             AppLog.shared.debug("recorder", "the page cannot record this stream; "
                                 + "capturing the screen instead")
             return false
@@ -667,7 +686,7 @@ final class StreamRecorder: NSObject, ObservableObject {
 
         let problem = await saveToPhotos(url)
         let recovery = problem.map { preserveClip(url, reason: $0) }
-        await tearDownPage()
+        await tearDownPage(keepFile: recovery != nil)
         if let recovery {
             state = .failed(recovery)
             return recovery
@@ -677,10 +696,10 @@ final class StreamRecorder: NSObject, ObservableObject {
         return "Saved a \(length)s clip to Photos."
     }
 
-    private func tearDownPage() async {
+    private func tearDownPage(keepFile: Bool = false) async {
         try? pageHandle?.close()
         pageHandle = nil
-        if let pageURL { try? FileManager.default.removeItem(at: pageURL) }
+        if !keepFile, let pageURL { try? FileManager.default.removeItem(at: pageURL) }
         pageURL = nil
         pageHeld = [:]
         pageNext = 0
@@ -712,9 +731,9 @@ final class StreamRecorder: NSObject, ObservableObject {
         }
     }
 
-    private func tearDown() async {
+    private func tearDown(keepFile: Bool = false) async {
         sink = nil
-        if let outputURL { try? FileManager.default.removeItem(at: outputURL) }
+        if !keepFile, let outputURL { try? FileManager.default.removeItem(at: outputURL) }
         outputURL = nil
         ticker?.cancel()
         ticker = nil

@@ -126,6 +126,23 @@ try {
     console.log('FAIL search matcher checks');
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
+try {
+    const source = fs.readFileSync(path.join(root, 'GameStream', 'Core', 'AppLog.swift'), 'utf8');
+    const begin = source.indexOf('enum Redaction {');
+    const end = source.indexOf('\nenum AppInfo {', begin);
+    if (begin < 0 || end < 0) throw new Error('Redaction source not found');
+    const extracted = path.join(outdir, 'Redaction.swift');
+    fs.writeFileSync(extracted, 'import Foundation\n' + source.slice(begin, end));
+    const binary = path.join(outdir, 'redaction-checks');
+    run('swiftc', [extracted, path.join(root, 'scripts', 'tests', 'redaction.swift'), '-o', binary]);
+    console.log(run(binary, []).trim());
+    run('bash', ['-n', path.join(root, 'scripts', 'replace-beta-asset.sh')]);
+    console.log(run('bash', [path.join(root, 'scripts', 'tests', 'release_swap.test.sh'), path.join(root, 'scripts', 'replace-beta-asset.sh')]).trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL redaction or release swap checks');
+    console.log(String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''));
+}
 fs.rmSync(outdir, { recursive: true, force: true });
 console.log('\n' + (failed ? failed + ' failed' : 'everything passed'));
 process.exit(failed ? 1 : 0);

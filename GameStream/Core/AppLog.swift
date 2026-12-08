@@ -216,7 +216,7 @@ enum Redaction {
         Rule(#"((?:access|refresh|id|bearer|auth|session)?[_\-]?"#
              + #"(?:token|secret|password|passwd|key|code|uhs|userhash|cookie)"#
              + #"["']?\s*[=:]\s*["']?)[A-Za-z0-9._\-+/%]{6,}"#, "$1[redacted]"),
-        Rule(#"(Authorization["']?\s*[=:]\s*["']?)[^\s,;"']+"#, "$1[redacted]"),
+        Rule(#"(Authorization["']?\s*[=:]\s*["']?)(?:Bearer\s+)?[^\s,;"']+"#, "$1[redacted]"),
         Rule(#"\bBearer\s+[^\s,;"']+"#, "Bearer [redacted]"),
         Rule(#"((?:Set-Cookie|Cookie)["']?\s*[:=]\s*)[^\r\n]+"#, "$1[redacted]"),
         Rule(#"([?&](?:access_token|refresh_token|id_token|code|client_secret|password|sig|signature|key)=)[^&#\s]+"#, "$1[redacted]"),

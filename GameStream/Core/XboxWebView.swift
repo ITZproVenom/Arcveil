@@ -421,6 +421,8 @@ struct XboxWebView: UIViewRepresentable {
         var reloadToken = 0
         var legacyRoute = LegacyXboxRoute()
         private weak var webView: WKWebView?
+        private var activeNavigation: ObjectIdentifier?
+        private var navigationReloadToken = 0
         private var signInPopups: [WKWebView] = []
         private let log = AppLog.shared
 
@@ -651,11 +653,19 @@ struct XboxWebView: UIViewRepresentable {
         @MainActor
         func webView(_ webView: WKWebView,
                      didStartProvisionalNavigation navigation: WKNavigation!) {
-            if role == .stream { StreamCoordinator.shared.loadingChanged(true) }
+            guard let navigation, webView === self.webView, webView.navigationDelegate === self else { return }
+            activeNavigation = ObjectIdentifier(navigation)
+            navigationReloadToken = reloadToken
+            if role == .stream, webView === Registry.shared.streamView {
+                StreamCoordinator.shared.loadingChanged(true)
+            }
         }
 
         @MainActor
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let navigation, webView === self.webView, webView.navigationDelegate === self,
+                  activeNavigation == ObjectIdentifier(navigation), navigationReloadToken == reloadToken else { return }
+            if role == .stream, webView !== Registry.shared.streamView { return }
             let href = webView.url?.absoluteString ?? ""
             if role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
                case .connecting = StreamCoordinator.shared.phase,
@@ -688,13 +698,13 @@ struct XboxWebView: UIViewRepresentable {
 
         nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
                                  withError error: Error) {
-            report(error, from: webView)
+            report(error, from: webView, navigation: navigation)
         }
 
         nonisolated func webView(_ webView: WKWebView,
                                  didFailProvisionalNavigation navigation: WKNavigation!,
                                  withError error: Error) {
-            report(error, from: webView)
+            report(error, from: webView, navigation: navigation)
         }
 
         /// iOS kills a web content process that uses too much memory, and the
@@ -779,7 +789,8 @@ struct XboxWebView: UIViewRepresentable {
             return true
         }
 
-        private nonisolated func report(_ error: Error, from source: WKWebView) {
+        private nonisolated func report(_ error: Error, from source: WKWebView, navigation: WKNavigation?) {
+            let navigationID = navigation.map { ObjectIdentifier($0) }
             let code = (error as NSError).code
             let detail = error.localizedDescription
             Task { @MainActor in
@@ -787,6 +798,10 @@ struct XboxWebView: UIViewRepresentable {
                 // normal on a single-page app and must not look like a failure.
                 guard code != NSURLErrorCancelled, source === self.webView,
                       source.navigationDelegate === self else { return }
+                if let navigationID {
+                    guard self.activeNavigation == navigationID,
+                          self.navigationReloadToken == self.reloadToken else { return }
+                }
                 if role == .stream, source !== Registry.shared.streamView { return }
                 AppLog.shared.warn("web", "\(role) navigation failed: \(detail)")
                 if role == .stream {

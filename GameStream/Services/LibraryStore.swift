@@ -28,7 +28,7 @@ final class LibraryStore: ObservableObject {
     private var favoriteIndex: Set<String> = []
     private var queuedIndex: Set<String> = []
     private var playtimeIndex: [String: TimeInterval] = [:]
-    private var archivedTotals: [String: TimeInterval] = [:]
+    private var archivedTotals: [String: GameTotal] = [:]
     /// The sessions behind each game, for an estimate of how long a queued
     /// game is likely to take.
     private var sessionsByGame: [String: [TimeInterval]] = [:]
@@ -56,7 +56,7 @@ final class LibraryStore: ObservableObject {
         lists = Self.load([GameList].self, Key.lists) ?? []
         activity = Self.load([PlayRecord].self, Key.activity) ?? []
         known = Self.load([String: Game].self, Key.known) ?? [:]
-        archivedTotals = Self.load([String: TimeInterval].self, Key.archivedTotals) ?? [:]
+        archivedTotals = Self.load([String: GameTotal].self, Key.archivedTotals) ?? [:]
         rebuildIndexes()
     }
 
@@ -66,7 +66,7 @@ final class LibraryStore: ObservableObject {
     private func rebuildIndexes() {
         favoriteIndex = Set(favorites.map { $0.id.lowercased() })
         queuedIndex = Set(queue.map { $0.id.lowercased() })
-        var totals = archivedTotals
+        var totals = archivedTotals.mapValues(\.seconds)
         var sessions: [String: [TimeInterval]] = [:]
         for record in activity {
             let key = record.gameID.lowercased()
@@ -284,7 +284,11 @@ final class LibraryStore: ObservableObject {
         if activity.count > Self.activityLimit {
             let overflow = activity.count - Self.activityLimit
             for record in activity.suffix(overflow) {
-                archivedTotals[record.gameID.lowercased(), default: 0] += record.seconds
+                let key = record.gameID.lowercased()
+                let previous = archivedTotals[key]
+                archivedTotals[key] = GameTotal(gameID: record.gameID, title: record.title,
+                                                seconds: (previous?.seconds ?? 0) + record.seconds,
+                                                sessions: (previous?.sessions ?? 0) + 1)
             }
             activity.removeLast(overflow)
             save(archivedTotals, Key.archivedTotals)
@@ -345,7 +349,8 @@ final class LibraryStore: ObservableObject {
     /// drawing.
     var gameTotals: [String: GameTotal] {
         if totalsAreStale {
-            var totals: [String: GameTotal] = [:]
+            var totals = Dictionary(archivedTotals.values.map { ($0.gameID.uppercased(), $0) },
+                                    uniquingKeysWith: { first, _ in first })
             for record in activity {
                 let key = record.gameID.uppercased()
                 if let existing = totals[key] {
@@ -365,7 +370,7 @@ final class LibraryStore: ObservableObject {
 
     /// How many sessions this player has had with one game.
     func sessionsByGameCount(forGameID id: String) -> Int {
-        (sessionsByGame[id.lowercased()] ?? []).count
+        (sessionsByGame[id.lowercased()] ?? []).count + (archivedTotals[id.lowercased()]?.sessions ?? 0)
     }
 
     /// How long one game is likely to take, from this player's own sessions
