@@ -199,6 +199,30 @@ final class StreamRecorder: NSObject, ObservableObject {
         return false
     }
 
+    private var transitionRequested = false
+
+    var needsFinalization: Bool {
+        switch state {
+        case .starting, .recording, .saving: return true
+        case .idle, .failed: return false
+        }
+    }
+
+    /// Do not navigate away from the media source while a clip is being
+    /// created or finalized. A recording still awaiting permission must
+    /// either finish starting and be stopped, or fail before we leave.
+    func finishBeforeTransition() async {
+        transitionRequested = true
+        defer { transitionRequested = false }
+        while needsFinalization {
+            if isRecording {
+                _ = await stop()
+            } else {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
     private let recorder = RPScreenRecorder.shared()
     /// The microphone gets its own track.
     ///
@@ -245,6 +269,9 @@ final class StreamRecorder: NSObject, ObservableObject {
     }
 
     func start() async -> String {
+        guard !transitionRequested, StreamCoordinator.shared.phase == .playing else {
+            return "The game is no longer ready to record."
+        }
         switch state {
         case .starting, .recording, .saving:
             return "A recording is already starting, running, or saving."
@@ -252,13 +279,19 @@ final class StreamRecorder: NSObject, ObservableObject {
             break
         }
         state = .starting
+        // Mark the route before JavaScript can deliver its first chunk.
+        route = .page
         if await startFromPage() {
-            route = .page
             let began = Date()
             state = .recording(since: began)
             startTicking(from: began)
             AppLog.shared.info("recorder", "recording the stream itself")
+            if pageEnded || pageWriteFailure != nil { return await stop() }
             return "Recording the game only."
+        }
+        if transitionRequested || StreamCoordinator.shared.phase != .playing {
+            state = .idle
+            return "Recording cancelled because the game is leaving."
         }
         route = .screen
         return await startScreenCapture()
@@ -460,6 +493,8 @@ final class StreamRecorder: NSObject, ObservableObject {
     private var pageNext = 0
     private var pageHeld: [Int: Data] = [:]
     private var pageBytes = 0
+    private var pageWriteFailure: String?
+    private var pageEnded = false
     private var pageFinish: CheckedContinuation<Void, Never>?
     /// So a late timeout from one clip cannot cut short the next.
     private var pageGeneration = 0
@@ -486,6 +521,8 @@ final class StreamRecorder: NSObject, ObservableObject {
         pageNext = 0
         pageHeld = [:]
         pageBytes = 0
+        pageWriteFailure = nil
+        pageEnded = false
 
         let bitrate = max(1, AppSettings.shared.recordingBitrateMbps) * 1_000_000
         let started = await registry.evaluateAsync(
@@ -507,27 +544,42 @@ final class StreamRecorder: NSObject, ObservableObject {
 
     /// A piece of the clip, as the page finishes encoding it.
     func pageChunk(index: Int, base64: String) {
-        guard route == .page, pageHandle != nil,
-              let data = Data(base64Encoded: base64) else { return }
+        guard route == .page, let handle = pageHandle, pageWriteFailure == nil,
+              index >= pageNext, pageHeld[index] == nil else { return }
+        guard index - pageNext <= 64, let data = Data(base64Encoded: base64) else {
+            pageFailed("An invalid or excessively delayed recording chunk arrived.")
+            return
+        }
         pageHeld[index] = data
-        // Written in order or not at all: turning a blob into text happens
-        // asynchronously inside the page, so pieces can arrive swapped.
+        // Count bytes only after a successful write. A disk-full or I/O
+        // error must not make an incomplete clip look like a saved video.
         while let next = pageHeld.removeValue(forKey: pageNext) {
-            try? pageHandle?.write(contentsOf: next)
-            pageBytes += next.count
-            pageNext += 1
+            do {
+                try handle.write(contentsOf: next)
+                pageBytes += next.count
+                pageNext += 1
+            } catch {
+                pageFailed("Could not write recording: \(error.localizedDescription)")
+                return
+            }
         }
     }
 
     func pageStopped() {
+        guard route == .page, pageHandle != nil else { return }
+        pageEnded = true
         pageFinish?.resume()
         pageFinish = nil
+        if isRecording { Task { _ = await self.stop() } }
     }
 
     func pageFailed(_ message: String) {
+        guard route == .page, pageHandle != nil else { return }
+        pageWriteFailure = message.isEmpty ? "The page recording failed." : message
         AppLog.shared.warn("recorder", "the page could not record: \(message)")
         pageFinish?.resume()
         pageFinish = nil
+        if isRecording { Task { _ = await self.stop() } }
     }
 
     private func stopPageClip() async -> String {
@@ -538,16 +590,15 @@ final class StreamRecorder: NSObject, ObservableObject {
 
         pageGeneration += 1
         let generation = pageGeneration
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            pageFinish = continuation
-            XboxWebView.Registry.shared.run("window.__gsClipStop && window.__gsClipStop();")
-            // The last piece arrives before the page says it has finished.
-            // A page that has gone away says nothing at all, so waiting on
-            // it forever is not an option.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 6_000_000_000)
-                guard self.pageGeneration == generation else { return }
-                self.pageStopped()
+        if !pageEnded {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                pageFinish = continuation
+                XboxWebView.Registry.shared.run("window.__gsClipStop && window.__gsClipStop();")
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    guard self.pageGeneration == generation, self.pageFinish != nil else { return }
+                    self.pageFailed("The page did not finish encoding the clip.")
+                }
             }
         }
         // One more turn for a chunk already in flight.
@@ -556,10 +607,15 @@ final class StreamRecorder: NSObject, ObservableObject {
         try? pageHandle?.close()
         pageHandle = nil
 
-        guard let url = pageURL, pageBytes > 0 else {
+        if let failure = pageWriteFailure {
             await tearDownPage()
-            state = .failed("nothing was captured")
-            return "Recording failed: nothing was captured."
+            state = .failed(failure)
+            return "Recording failed: \(failure)"
+        }
+        guard let url = pageURL, pageBytes > 0, pageHeld.isEmpty, pageEnded else {
+            await tearDownPage()
+            state = .failed("The recording was empty or incomplete.")
+            return "Recording failed: the recording was empty or incomplete."
         }
 
         let problem = await saveToPhotos(url)
@@ -581,6 +637,8 @@ final class StreamRecorder: NSObject, ObservableObject {
         pageHeld = [:]
         pageNext = 0
         pageBytes = 0
+        pageWriteFailure = nil
+        pageEnded = false
         ticker?.cancel()
         ticker = nil
         elapsed = 0

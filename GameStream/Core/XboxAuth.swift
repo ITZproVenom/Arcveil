@@ -332,6 +332,7 @@ final class XboxAuth: NSObject, ObservableObject {
         log.info("auth", "signing out")
         // The servers belong to the account that is leaving.
         CloudServers.shared.reset()
+        NetworkCheck.shared.resetRegion()
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -345,9 +346,11 @@ final class XboxAuth: NSObject, ObservableObject {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await store.dataRecords(ofTypes: types)
         let matching = records.filter { record in
-            let name = record.displayName.lowercased()
-            return name.contains("xbox") || name.contains("microsoft")
-                || name.contains("live") || name.contains("msauth")
+            let name = record.displayName.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let domains = ["xbox.com", "xboxlive.com", "live.com", "microsoft.com",
+                           "microsoftonline.com", "msauth.net", "msauthimages.net",
+                           "msftauth.net", "msftauthimages.net"]
+            return domains.contains { name == $0 || name.hasSuffix("." + $0) }
         }
         await store.removeData(ofTypes: types, for: matching)
 

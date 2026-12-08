@@ -270,7 +270,7 @@ struct StreamView: View {
     private var sessionClock: some View {
         let start = stream.startedAt
         return TimelineView(.periodic(from: start ?? .now, by: 1)) { timeline in
-            let seconds = start.map { max(0, timeline.date.timeIntervalSince($0)) } ?? 0
+            let seconds = stream.elapsedTime(at: timeline.date)
             Text(Format.clock(seconds))
         }
     }

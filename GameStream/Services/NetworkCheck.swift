@@ -52,6 +52,16 @@ final class NetworkCheck: ObservableObject {
     /// one worth timing.
     private var regionProbe: URL?
     private var measurementTask: Task<Reading, Never>?
+    private var measurementGeneration = 0
+
+    func resetRegion() {
+        measurementGeneration &+= 1
+        measurementTask?.cancel()
+        measurementTask = nil
+        regionProbe = nil
+        latest = nil
+        isChecking = false
+    }
 
     static func validRegionURL(_ raw: String) -> URL? {
         guard let url = URL(string: raw), url.scheme?.lowercased() == "https",
@@ -95,15 +105,18 @@ final class NetworkCheck: ObservableObject {
     func measure() async -> Reading {
         if let task = measurementTask { return await task.value }
         isChecking = true
-        let task = Task { await self.performMeasurement() }
+        let generation = measurementGeneration
+        let task = Task { await self.performMeasurement(generation: generation) }
         measurementTask = task
         let reading = await task.value
-        measurementTask = nil
-        isChecking = false
+        if generation == measurementGeneration {
+            measurementTask = nil
+            isChecking = false
+        }
         return reading
     }
 
-    private func performMeasurement() async -> Reading {
+    private func performMeasurement(generation: Int) async -> Reading {
 
         var samples: [Int] = []
         let target = regionProbe ?? Self.fallbackProbe
@@ -120,6 +133,7 @@ final class NetworkCheck: ObservableObject {
         // wider than the median itself, which is how a working connection
         // was reported as poor.
         for attempt in 0..<5 {
+            if Task.isCancelled { break }
             let start = Date()
             do {
                 _ = try await URLSession.shared.data(for: request)
@@ -146,6 +160,7 @@ final class NetworkCheck: ObservableObject {
                               reachable: true,
                               measuredAt: Date(), host: host)
         }
+        guard generation == measurementGeneration, !Task.isCancelled else { return reading }
         latest = reading
         AppLog.shared.info("network", reading.reachable
                            ? "\(host): round trip \(reading.latencyMs) ms "

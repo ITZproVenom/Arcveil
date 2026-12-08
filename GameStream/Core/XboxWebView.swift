@@ -452,7 +452,8 @@ struct XboxWebView: UIViewRepresentable {
                 guard let source = message.webView, source === Registry.shared.streamView else { return }
             }
             let streamOnly = ["streamPlaying", "streamError", "stats", "videoState", "command",
-                              "enhance", "clipChunk", "clipStopped", "clipError", "pageSignals"]
+                              "enhance", "clipChunk", "clipEnd", "clipFailed", "pageSignals",
+                              "touchInput", "rumble", "rumbleCaps", "autoStart", "autoStartMiss"]
             if streamOnly.contains(type), role != .stream { return }
             if type == "gamepadBridgeReady" {
                 guard role == .stream, message.frameInfo.isMainFrame,
@@ -500,9 +501,9 @@ struct XboxWebView: UIViewRepresentable {
                 CloudServers.shared.absorb(regions)
             case "cloudWait":
                 guard role != .signIn else { return }
-                CloudServers.shared.recordWait(
-                    seconds: body["seconds"] as? Int ?? 0,
-                    for: body["region"] as? String)
+                guard let seconds = body["seconds"] as? Int else { return }
+                CloudServers.shared.recordWait(seconds: seconds, for: body["region"] as? String)
+                if role == .stream { StreamCoordinator.shared.reportQueueWait(seconds: seconds) }
             case "xboxSearchResults":
                 guard role == .searchResults,
                       let href = body["href"] as? String,
