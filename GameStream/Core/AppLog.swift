@@ -209,7 +209,7 @@ enum Redaction {
 
     private nonisolated(unsafe) static let rules: [Rule] = [
         // An Xbox Live authorisation header, which is the token itself.
-        Rule(#"XBL3\.0 x=[^\s;'"]+"#, "XBL3.0 x=[redacted]"),
+        Rule(#"XBL3\.0\s+x=[^\s'"]+"#, "XBL3.0 x=[redacted]"),
         // Anything shaped like a JSON web token.
         Rule(#"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}[A-Za-z0-9_\-\.]*"#, "[jwt]"),
         // A named secret and whatever follows it.
