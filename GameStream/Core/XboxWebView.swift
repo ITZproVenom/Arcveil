@@ -661,7 +661,10 @@ struct XboxWebView: UIViewRepresentable {
                 }
                 // Server-side redirects can settle without an action-policy
                 // callback. The legacy launch can also land on its store page.
-                let isStore = page.host == "www.xbox.com" && page.path.contains("/play/games/")
+                if legacyRoute.consumeLegacyLaunch(page, target: target) {
+                    log.info("betterxcloud", "migration returned directly to the requested game")
+                }
+                let isStore = LegacyXboxRoute.isLegacyStore(page)
                 let decision = isStore && !legacyRoute.resetAttempted
                     ? legacyRoute.requestReset() : legacyRoute.decide(page)
                 if decision == .reset {
