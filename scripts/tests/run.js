@@ -116,6 +116,16 @@ try {
     console.log('FAIL direct launch checks');
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
+try {
+    const binary = path.join(outdir, 'search-matcher-checks');
+    run('swiftc', [path.join(root, 'GameStream', 'Models', 'Game.swift'),
+                   path.join(root, 'scripts', 'tests', 'search_matcher.swift'), '-o', binary]);
+    console.log(run(binary, []).trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL search matcher checks');
+    console.log(String(e.stdout || '') + String(e.stderr || ''));
+}
 fs.rmSync(outdir, { recursive: true, force: true });
 console.log('\n' + (failed ? failed + ' failed' : 'everything passed'));
 process.exit(failed ? 1 : 0);

@@ -65,6 +65,42 @@ struct Game: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// Product IDs are case-insensitive in Microsoft's catalog responses.
+
+    /// Match title tokens, compact abbreviations and sequel numbers without
+    /// treating unrelated recommendation cards as search results.
+    func matchesSearch(_ query: String) -> Bool {
+        if matches(id: query.trimmingCharacters(in: .whitespacesAndNewlines)) { return true }
+        func tokens(_ value: String) -> [String] {
+            let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6",
+                          "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+            let folded = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).lowercased()
+            var words: [String] = []
+            var token = ""
+            for character in folded {
+                if !character.isLetter && !character.isNumber {
+                    if !token.isEmpty { words.append(token); token = "" }
+                    continue
+                }
+                if let previous = token.last, previous.isNumber != character.isNumber {
+                    words.append(token)
+                    token = ""
+                }
+                token.append(character)
+            }
+            if !token.isEmpty { words.append(token) }
+            return words.map { romans[$0] ?? $0 }
+        }
+        let wanted = tokens(query)
+        let title = tokens(self.title)
+        guard let first = wanted.first, !title.isEmpty else { return false }
+        func contains(_ token: String) -> Bool {
+            title.contains { word in token.allSatisfy { $0.isNumber } ? word == token : word.hasPrefix(token) }
+        }
+        if wanted.allSatisfy({ contains($0) }) { return true }
+        let initials = String(title.compactMap { $0.first })
+        return first.count >= 2 && initials.hasPrefix(first) && wanted.dropFirst().allSatisfy { contains($0) }
+    }
+
     func matches(id other: String) -> Bool {
         id.caseInsensitiveCompare(other) == .orderedSame
     }

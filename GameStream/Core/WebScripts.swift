@@ -703,11 +703,11 @@ enum WebScripts {
                 var link = links[i];
                 var url;
                 try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if (url.hostname !== "www.xbox.com" || url.protocol !== "https:") continue;
+                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
                 var parts = url.pathname.split("/").filter(Boolean);
                 // Some results retain the market prefix, e.g. /en-IN/play/games/…
                 var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                if (parts.length < offset + 4 || parts[offset] !== "play"
+                if (parts.length !== offset + 4 || parts[offset] !== "play"
                     || parts[offset + 1] !== "games") continue;
                 var slug = parts[offset + 2];
                 var id = parts[offset + 3];
@@ -727,10 +727,13 @@ enum WebScripts {
                     lastItemsSignature = signature;
                     stableSince = Date.now();
                 }
+                // Native search filters out unrelated cards. Keep observing
+                // so a stable recommendation grid cannot end the search
+                // before the actual query results are rendered.
                 if (Date.now() - stableSince >= 750 || Date.now() >= deadline) {
-                    stop();
                     send("results", items, "");
                 }
+                if (Date.now() >= deadline) stop();
                 return;
             }
             var text = (root.innerText || "").toLowerCase();
