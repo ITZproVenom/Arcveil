@@ -15,6 +15,9 @@ actor PosterCache {
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
     /// Invalidates downloads that began before the user cleared the cache.
     private var clearGeneration = 0
+    private var memoryGeneration = 0
+    private var activeDownloads = 0
+    private let downloadLimit = 4
     /// How much artwork is kept on disk.
     ///
     /// The posters are large - a few hundred thousand bytes each - and a
@@ -38,7 +41,15 @@ actor PosterCache {
         if let existing = inFlight[url] { return await existing.value }
 
         let generation = clearGeneration
+        let memoryEpoch = memoryGeneration
         let task = Task<UIImage?, Never> { [directory] in
+            while activeDownloads >= downloadLimit {
+                guard !Task.isCancelled, generation == clearGeneration else { return nil }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            guard !Task.isCancelled, generation == clearGeneration else { return nil }
+            activeDownloads += 1
+            defer { activeDownloads -= 1 }
             let file = Self.fileURL(for: url, in: directory)
             if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
                 return image
@@ -63,7 +74,7 @@ actor PosterCache {
         let image = await task.value
         guard generation == clearGeneration else { return image }
         inFlight[url] = nil
-        if let image {
+        if let image, memoryEpoch == memoryGeneration {
             // Without a cost the total cost limit never applies and the cache
             // is bounded only by its count, which for artwork is the
             // difference between 64 MB and several hundred.
@@ -97,8 +108,10 @@ actor PosterCache {
         entries.sort { $0.date < $1.date }
         for entry in entries {
             guard total > diskLimit else { break }
-            try? FileManager.default.removeItem(at: entry.url)
-            total -= entry.size
+            do {
+                try FileManager.default.removeItem(at: entry.url)
+                total -= entry.size
+            } catch { continue }
         }
         // The log belongs to the main actor, and the cache is an actor of
         // its own, so the line is written from there.
@@ -108,6 +121,7 @@ actor PosterCache {
     }
 
     func purgeMemory() {
+        memoryGeneration &+= 1
         memory.removeAllObjects()
     }
 
