@@ -52,7 +52,8 @@ enum SpotlightIndex {
         let defaults = UserDefaults.standard
         let current = Set(games.map(\.id))
         let previous = Set(defaults.stringArray(forKey: indexedKey) ?? [])
-        defaults.set(Array(current), forKey: indexedKey)
+        // Keep departed IDs until deletion succeeds so failures are retried.
+        defaults.set(Array(previous.union(current)), forKey: indexedKey)
 
         let departed = Array(previous.subtracting(current))
         guard !departed.isEmpty else { return }
@@ -62,6 +63,8 @@ enum SpotlightIndex {
                                     "could not remove \(departed.count): "
                                     + error.localizedDescription)
             } else {
+                let stored = Set(defaults.stringArray(forKey: indexedKey) ?? [])
+                defaults.set(Array(stored.subtracting(departed)), forKey: indexedKey)
                 AppLog.shared.debug("spotlight", "removed \(departed.count) delisted games")
             }
         }

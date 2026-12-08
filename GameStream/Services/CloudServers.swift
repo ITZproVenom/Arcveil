@@ -45,6 +45,8 @@ final class CloudServers: ObservableObject {
     @Published var chosen: String = ""
     @Published private(set) var measuredAt: Date?
 
+    private var measurementGeneration = 0
+
     private init() {}
 
     /// Forgets everything: the servers, the pings and the choice.
@@ -53,6 +55,7 @@ final class CloudServers: ObservableObject {
     /// account's any more, and a server that was picked for the old one
     /// would be asked for on behalf of the new one.
     func reset() {
+        measurementGeneration &+= 1
         servers = []
         pings = [:]
         queues = [:]
@@ -65,7 +68,7 @@ final class CloudServers: ObservableObject {
         var parsed: [CloudServer] = []
         for region in regions {
             guard let name = region["name"] as? String, !name.isEmpty else { continue }
-            let base = (region["baseUri"] as? String).flatMap { URL(string: $0) }
+            let base = (region["baseUri"] as? String).flatMap { NetworkCheck.validRegionURL($0) }
             let title = (region["displayName"] as? String) ?? name
             parsed.append(CloudServer(name: name, title: title,
                                       baseURL: base,
@@ -74,6 +77,10 @@ final class CloudServers: ObservableObject {
         guard !parsed.isEmpty else { return }
         // The service's own order is the order it prefers.
         servers = parsed
+        let names = Set(parsed.map(\.name))
+        pings = pings.filter { names.contains($0.key) }
+        queues = queues.filter { names.contains($0.key) }
+        if !names.contains(chosen) { chosen = "" }
         AppLog.shared.info("servers", "\(parsed.count) cloud servers: "
                            + parsed.map(\.shortName).joined(separator: ", "))
         measure()
@@ -90,6 +97,8 @@ final class CloudServers: ObservableObject {
             guard let url = server.baseURL else { return nil }
             return (server.name, url)
         }
+        measurementGeneration &+= 1
+        let generation = measurementGeneration
         guard !targets.isEmpty else { return }
         Task {
             await withTaskGroup(of: (String, Int?).self) { group in
@@ -118,6 +127,7 @@ final class CloudServers: ObservableObject {
                     if let elapsed { results[name] = elapsed }
                 }
                 await MainActor.run {
+                    guard self.measurementGeneration == generation else { return }
                     self.pings = results
                     self.measuredAt = Date()
                     AppLog.shared.info("servers", "measured "
@@ -137,7 +147,7 @@ final class CloudServers: ObservableObject {
     /// key. Without that the queue was recorded under a name no server
     /// had, and the picker said "queue unknown" for ever.
     func recordWait(seconds: Int, for name: String?) {
-        guard seconds > 0 else { return }
+        guard seconds >= 0 else { return }
         if let name, !name.isEmpty {
             if let exact = servers.first(where: { $0.name == name }) {
                 queues[exact.name] = seconds

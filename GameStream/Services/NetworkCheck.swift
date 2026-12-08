@@ -24,7 +24,7 @@ final class NetworkCheck: ObservableObject {
         var verdict: String {
             guard reachable else { return "No route to Xbox right now." }
             switch latencyMs {
-            case ..<40: return "Excellent — this should feel like local play."
+            case ..<40: return "Fast HTTP response; gameplay latency may differ."
             case ..<75: return "Good — fine for anything except twitch shooters."
             case ..<130: return "Usable, with noticeable input lag."
             default: return "Poor — expect lag that gets in the way."
@@ -51,6 +51,16 @@ final class NetworkCheck: ObservableObject {
     /// cloud service. This is the host that serves the stream, so it is the
     /// one worth timing.
     private var regionProbe: URL?
+    private var measurementTask: Task<Reading, Never>?
+
+    static func validRegionURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw), url.scheme?.lowercased() == "https",
+              url.user == nil, url.password == nil,
+              let host = url.host?.lowercased(),
+              host == "xboxlive.com" || host.hasSuffix(".xboxlive.com") ||
+              host == "xbox.com" || host.hasSuffix(".xbox.com") else { return nil }
+        return url
+    }
     /// Read from the one path monitor the app runs. This type used to start a
     /// second `NWPathMonitor` of its own and publish values from it that
     /// nothing ever read, which was a watcher running for the lifetime of the
@@ -68,7 +78,7 @@ final class NetworkCheck: ObservableObject {
     /// timing either of them would say nothing about the stream while
     /// looking as though it did.
     func rememberRegion(baseURI: String) {
-        guard let url = URL(string: baseURI), let host = url.host else { return }
+        guard let url = Self.validRegionURL(baseURI), let host = url.host else { return }
         let noise = ["images-", "store-", "assets-", "static-", "catalog-", "join-", "cid-"]
         if noise.contains(where: { host.hasPrefix($0) }) { return }
         regionProbe = url
@@ -83,15 +93,17 @@ final class NetworkCheck: ObservableObject {
     /// than one that swings between 30 and 200.
     @discardableResult
     func measure() async -> Reading {
-        // A second caller while the first is still measuring would otherwise
-        // run its own four requests and clear the flag from under the first.
-        if isChecking {
-            if let latest { return latest }
-            return Reading(latencyMs: 0, spreadMs: 0, reachable: isOnline,
-                           measuredAt: Date(), host: "a check already running")
-        }
+        if let task = measurementTask { return await task.value }
         isChecking = true
-        defer { isChecking = false }
+        let task = Task { await self.performMeasurement() }
+        measurementTask = task
+        let reading = await task.value
+        measurementTask = nil
+        isChecking = false
+        return reading
+    }
+
+    private func performMeasurement() async -> Reading {
 
         var samples: [Int] = []
         let target = regionProbe ?? Self.fallbackProbe

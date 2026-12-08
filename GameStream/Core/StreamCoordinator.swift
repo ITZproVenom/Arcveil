@@ -218,7 +218,7 @@ final class StreamCoordinator: ObservableObject {
         usesLegacyBetterXCloud = AppSettings.shared.legacyBetterXCloud
         self.game = game
         resolution = ""
-        startedAt = Date()
+        startedAt = nil
         phase = .connecting("Starting \(game.title)")
         connectStage = .launching
         LibraryStore.shared.noteLaunch(game)
@@ -265,6 +265,7 @@ final class StreamCoordinator: ObservableObject {
         poorSince = nil
         enhancementMenuOpen = false
         phase = .connecting("Reconnecting to \(game.title)")
+        UIApplication.shared.isIdleTimerDisabled = true
         connectStage = .launching
         reloadToken &+= 1
         startWatchdog()
@@ -388,7 +389,10 @@ final class StreamCoordinator: ObservableObject {
 
     /// Rejoins after a drop, backing off and giving up rather than looping.
     func connectionLost(_ detail: String) {
-        guard phase == .playing, reconnectTask == nil else { return }
+        guard reconnectTask == nil else { return }
+        if phase != .playing {
+            guard case .connecting = phase, reconnectAttempts > 0 else { return }
+        }
         guard AppSettings.shared.autoReconnect, reconnectAttempts < 3 else {
             phase = .failed(detail.isEmpty ? "The stream was interrupted." : detail)
             return
@@ -727,6 +731,8 @@ final class StreamCoordinator: ObservableObject {
         if width > 0, height > 0 {
             resolution = "\(width)×\(height)"
         }
+        if startedAt == nil { startedAt = Date() }
+        reconnectAttempts = 0
         phase = .playing
         log.info("stream", "playing\(resolution.isEmpty ? "" : " at \(resolution)")")
     }
@@ -743,6 +749,11 @@ final class StreamCoordinator: ObservableObject {
         watchdog?.cancel()
         watchdog = nil
         let detail = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if reconnectAttempts > 0, AppSettings.shared.autoReconnect, reconnectAttempts < 3 {
+            connectionLost(detail)
+            return
+        }
+        UIApplication.shared.isIdleTimerDisabled = AppSettings.shared.keepAwake
         phase = .failed(detail.isEmpty ? "The stream could not be started." : detail)
         log.warn("stream", "failed: \(detail)")
         // A game that came off the queue and never started goes back on it.

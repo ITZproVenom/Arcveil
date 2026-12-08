@@ -17,10 +17,9 @@ enum DirectLaunch {
     /// A product id on its own, such as "9NNFG8BQRCXL".
     static func productID(in text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Xbox product ids are eleven characters of letters and digits,
-        // and they are written in capitals.
-        guard trimmed.count == 11 else { return nil }
-        let allowed = CharacterSet.alphanumerics
+        // Microsoft Store product IDs are 12 ASCII alphanumeric characters.
+        guard trimmed.utf8.count == 12 else { return nil }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
         guard trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
         guard trimmed.rangeOfCharacter(from: .letters) != nil,
               trimmed.rangeOfCharacter(from: .decimalDigits) != nil else { return nil }
@@ -35,15 +34,23 @@ enum DirectLaunch {
     static func productID(inLink text: String) -> (id: String, slug: String)? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: trimmed),
+              components.scheme?.lowercased() == "https",
+              components.user == nil, components.password == nil,
               let host = components.host?.lowercased(),
-              host.contains("xbox.com") else { return nil }
-        let parts = components.path
-            .split(separator: "/")
-            .map(String.init)
-        guard parts.count >= 2 else { return nil }
-        let last = parts[parts.count - 1]
-        guard let id = productID(in: last) else { return nil }
-        return (id, parts[parts.count - 2])
+              ["xbox.com", "www.xbox.com", "play.xbox.com"].contains(host) else { return nil }
+        var parts = components.path.split(separator: "/").map(String.init)
+        if let first = parts.first,
+           first.range(of: #"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){1,2}$"#,
+                       options: .regularExpression) != nil { parts.removeFirst() }
+        if parts.count == 3, ["products", "stream"].contains(parts[0]),
+           let id = productID(in: parts[1]) { return (id, Game.slugify(parts[2])) }
+        if parts.count == 4, parts[0] == "play", ["games", "launch"].contains(parts[1]),
+           let id = productID(in: parts[3]) { return (id, Game.slugify(parts[2])) }
+        if parts.count == 3, parts[0] == "games",
+           let id = productID(in: parts[2]) { return (id, Game.slugify(parts[1])) }
+        if parts.count >= 4, parts[0] == "games", parts[1] == "store",
+           let id = productID(in: parts[3]) { return (id, Game.slugify(parts[2])) }
+        return nil
     }
 
     /// The title a product id refers to, as far as the app can tell.

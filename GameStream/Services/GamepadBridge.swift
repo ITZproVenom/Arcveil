@@ -26,7 +26,8 @@ final class GamepadBridge: ObservableObject {
     private var touchButtons = [Bool](repeating: false, count: 17)
 
     private var activeController: GCController? {
-        GCController.current ?? GCController.controllers().first
+        if let current = GCController.current, current.extendedGamepad != nil { return current }
+        return GCController.controllers().first { $0.extendedGamepad != nil }
     }
 
     // GameStream renders these controls itself; it does not depend on the
@@ -133,7 +134,7 @@ final class GamepadBridge: ObservableObject {
     func controllerChanged() {
         let controller = activeController
         controllerName = virtualControlsEnabled ? "GameStream Touch" : (controller?.vendorName ?? "")
-        let present = virtualControlsEnabled || controller != nil
+        let present = virtualControlsEnabled || controller?.extendedGamepad != nil
         log.info("controller", present
                  ? "the page will be shown a gamepad (\(controllerName))"
                  : "the page will be shown no gamepad")
@@ -227,6 +228,9 @@ final class GamepadBridge: ObservableObject {
             buttons[15] = buttons[15] || leftX > threshold    // right
             // The right stick usually aims, and aiming is not a direction,
             // so it is left alone.
+        }
+        for index in buttons.indices where index != 6 && index != 7 {
+            values[index] = buttons[index] ? 1 : 0
         }
         return (axes, buttons, values)
     }

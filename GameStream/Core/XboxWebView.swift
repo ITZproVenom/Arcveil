@@ -446,7 +446,14 @@ struct XboxWebView: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any],
-                  let type = body["type"] as? String else { return }
+                  let type = body["type"] as? String,
+                  message.frameInfo.isMainFrame else { return }
+            if role == .stream {
+                guard let source = message.webView, source === Registry.shared.streamView else { return }
+            }
+            let streamOnly = ["streamPlaying", "streamError", "stats", "videoState", "command",
+                              "enhance", "clipChunk", "clipStopped", "clipError", "pageSignals"]
+            if streamOnly.contains(type), role != .stream { return }
             if type == "gamepadBridgeReady" {
                 guard role == .stream, message.frameInfo.isMainFrame,
                       let webView = message.webView,

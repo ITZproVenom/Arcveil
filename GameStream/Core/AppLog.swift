@@ -102,6 +102,7 @@ final class AppLog: ObservableObject {
     func clear() {
         entries.removeAll()
         file?.truncateFile(atOffset: 0)
+        try? FileManager.default.removeItem(at: Self.previousURL)
         writtenBytes = 0
     }
 

@@ -289,9 +289,29 @@ struct SearchView: View {
         .padding(.horizontal, Theme.pageInset)
     }
 
+    private func matchesSearch(_ game: Game, query: String) -> Bool {
+        if game.matches(id: query) { return true }
+        func tokens(_ value: String) -> [String] {
+            let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6",
+                          "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+            return value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }.map { romans[$0] ?? $0 }
+        }
+        let wanted = tokens(query)
+        let title = tokens(game.title)
+        guard let first = wanted.first, !title.isEmpty else { return false }
+        func contains(_ token: String) -> Bool {
+            title.contains { word in token.allSatisfy { $0.isNumber } ? word == token : word.hasPrefix(token) }
+        }
+        if wanted.allSatisfy({ contains($0) }) { return true }
+        let initials = String(title.compactMap { $0.first })
+        return first.count >= 2 && initials.hasPrefix(first) && wanted.dropFirst().allSatisfy { contains($0) }
+    }
+
     private func refreshLocalResults() {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        localGames = clean.isEmpty ? [] : Array(catalog.search(clean).prefix(20))
+        localGames = clean.isEmpty ? [] : Array(catalog.games.lazy.filter { matchesSearch($0, query: clean) }.prefix(20))
     }
 
     private func openXboxResults(for value: String? = nil, recordHistory: Bool = true) {
@@ -344,10 +364,12 @@ struct SearchView: View {
                 .queryItems?.first(where: { $0.name == "q" })?.value {
             guard returnedQuery.caseInsensitiveCompare(submittedSearchQuery) == .orderedSame else { return }
         }
-        liveGames = games
-        liveSearchStatus = status == "results" && games.isEmpty ? "error" : status
+        let matches = games.filter { matchesSearch($0, query: submittedSearchQuery) }
+        if status == "results", matches.isEmpty { return }
+        liveGames = matches
+        liveSearchStatus = status
         liveSearchMessage = message
-        AppLog.shared.info("search", "Xbox search returned \(games.count) games (\(liveSearchStatus))")
+        AppLog.shared.info("search", "Xbox search returned \(matches.count) matching games (\(liveSearchStatus))")
         submittedSearchURL = nil
     }
 
