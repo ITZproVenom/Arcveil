@@ -105,7 +105,7 @@ final class GamepadBridge: ObservableObject {
                     continue
                 }
                 self?.push(force: false)
-                try? await Task.sleep(for: .milliseconds(33))
+                try? await Task.sleep(for: .milliseconds(16))
             }
         }
         log.debug("controller", "the page is being kept in step with the controller")
@@ -159,23 +159,30 @@ final class GamepadBridge: ObservableObject {
         var buttons = [Bool](repeating: false, count: 17)
         var values = [Double](repeating: 0, count: 17)
         var axes = [Double](repeating: 0, count: 4)
-        if virtualControlsEnabled {
+        func mergeTouch() {
+            guard virtualControlsEnabled else { return }
             let settings = AppSettings.shared
-            axes = touchAxes
-            buttons = touchButtons
-            if settings.invertLeftStick { axes[1] = -axes[1] }
-            if settings.invertRightStick { axes[3] = -axes[3] }
+            var touch = touchAxes
+            if settings.invertLeftStick { touch[1] = -touch[1] }
+            if settings.invertRightStick { touch[3] = -touch[3] }
+            for i in axes.indices where abs(touch[i]) > abs(axes[i]) { axes[i] = touch[i] }
+            for i in buttons.indices where touchButtons[i] {
+                buttons[i] = true
+                values[i] = 1
+            }
             if settings.stickAsButtons {
                 buttons[12] = buttons[12] || touchAxes[1] < -0.5
                 buttons[13] = buttons[13] || touchAxes[1] > 0.5
                 buttons[14] = buttons[14] || touchAxes[0] < -0.5
                 buttons[15] = buttons[15] || touchAxes[0] > 0.5
             }
-            values = buttons.map { $0 ? 1 : 0 }
-            return (axes, buttons, values)
+            for i in buttons.indices where buttons[i] && i != 6 && i != 7 { values[i] = 1 }
         }
         let controller = activeController
-        guard let pad = controller?.extendedGamepad else { return (axes, buttons, values) }
+        guard let pad = controller?.extendedGamepad else {
+            mergeTouch()
+            return (axes, buttons, values)
+        }
         buttons[0] = pad.buttonA.isPressed
         buttons[1] = pad.buttonB.isPressed
         buttons[2] = pad.buttonX.isPressed
@@ -188,8 +195,9 @@ final class GamepadBridge: ObservableObject {
         values[6] = Double(pad.leftTrigger.value)
         buttons[7] = pad.rightTrigger.value > 0.02
         values[7] = Double(pad.rightTrigger.value)
-        buttons[8] = pad.buttonMenu.isPressed
-        buttons[9] = pad.buttonOptions?.isPressed ?? false
+        // W3C standard mapping: Back/Select (8), Start/Menu (9).
+        buttons[8] = pad.buttonOptions?.isPressed ?? false
+        buttons[9] = pad.buttonMenu.isPressed
         buttons[10] = pad.leftThumbstickButton?.isPressed ?? false
         buttons[11] = pad.rightThumbstickButton?.isPressed ?? false
         buttons[12] = pad.dpad.up.isPressed
@@ -232,6 +240,7 @@ final class GamepadBridge: ObservableObject {
         for index in buttons.indices where index != 6 && index != 7 {
             values[index] = buttons[index] ? 1 : 0
         }
+        mergeTouch()
         return (axes, buttons, values)
     }
 
