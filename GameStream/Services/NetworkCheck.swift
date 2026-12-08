@@ -134,11 +134,11 @@ final class NetworkCheck: ObservableObject {
         // was reported as poor.
         for attempt in 0..<5 {
             if Task.isCancelled { break }
-            let start = Date()
+            let start = ProcessInfo.processInfo.systemUptime
             do {
                 _ = try await URLSession.shared.data(for: request)
                 if attempt > 0 {
-                    samples.append(Int(Date().timeIntervalSince(start) * 1000))
+                    samples.append(Int(max(0, ProcessInfo.processInfo.systemUptime - start) * 1000))
                 }
             } catch {
                 continue
