@@ -33,7 +33,7 @@ function page(opts = {}) {
         }}
     };
     if (opts.api) sandbox.SettingsDialog = { getInstance() { return {
-        focusTab(tab) { assert.equal(tab, 'stream'); calls.focus++; },
+        focusTab(tab) { assert.equal(tab, 'stream'); calls.focus++; if (opts.focusFails) throw Error('focus'); },
         show() { calls.show++; if (opts.throws) throw Error('show'); mounted = !opts.unmounted; },
         hide() { calls.hide++; if (!opts.hideFails) mounted = false; }
     }; }};
@@ -51,6 +51,9 @@ function page(opts = {}) {
     assert.equal(await p.toggle(), 'closed');
     assert.equal(await page({ api: true, unmounted: true }).toggle(), 'menu-not-mounted');
     assert.equal(await page({ button: true }).toggle(), 'opened');
+    const focusFailure = page({ api: true, focusFails: true });
+    assert.equal(await focusFailure.toggle(), 'opened');
+    assert.equal(focusFailure.calls.show, 1);
     const fallback = page({ api: true, unmounted: true, button: true });
     assert.equal(await fallback.toggle(), 'opened');
     assert.equal(fallback.calls.button, 1);
@@ -67,5 +70,5 @@ function page(opts = {}) {
     assert.equal(await page({ api: true, ariaHidden: true }).toggle(), 'menu-not-mounted');
     assert.equal(await page({ installed: false, api: true }).toggle(), 'missing-script');
     assert.equal(await page({ installed: true, button: true, disabled: true }).toggle(), 'initializing');
-    console.log('22 legacy bridge assertions passed');
+    console.log('Legacy bridge regression checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

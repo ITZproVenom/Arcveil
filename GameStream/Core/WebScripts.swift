@@ -2477,10 +2477,8 @@ enum WebScripts {
             if (status() !== "ready") return status();
             var api = instance();
             if (api && api.show) {
-                try {
-                    if (api.focusTab) api.focusTab("stream");
-                    api.show();
-                } catch (_) {}
+                try { if (api.focusTab) api.focusTab("stream"); } catch (_) {}
+                try { api.show(); } catch (_) {}
                 if (await waitVisible(true, 20)) return "opened";
             }
             // The upstream header control invokes the actual settings API.
