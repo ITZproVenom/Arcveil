@@ -276,14 +276,14 @@ struct XboxWebView: UIViewRepresentable {
         }
 
         if role == .searchResults {
-            controller.addUserScript(WKUserScript(source: WebScripts.xboxSearchResultsJS,
+            controller.addUserScript(WKUserScript(source: WebScripts.cloudCardReaderJS + "\n" + WebScripts.xboxSearchResultsJS,
                                                   injectionTime: .atDocumentEnd,
                                                   forMainFrameOnly: true))
             return
         }
 
         if role == .cloudCatalogue {
-            controller.addUserScript(WKUserScript(source: WebScripts.cloudCatalogueJS,
+            controller.addUserScript(WKUserScript(source: WebScripts.cloudCardReaderJS + "\n" + WebScripts.cloudCatalogueJS,
                                                   injectionTime: .atDocumentEnd,
                                                   forMainFrameOnly: true))
             return

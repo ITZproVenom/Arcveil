@@ -47,6 +47,8 @@ def main():
             continue
         path = os.path.join(outdir, name + ".js")
         with open(path, "w", encoding="utf-8") as handle:
+            if name in ("xboxSearchResultsJS", "cloudCatalogueJS"):
+                handle.write(scripts["cloudCardReaderJS"] + "\n")
             handle.write(scripts[name])
         written.append(path)
     print(f"extracted {len(written)} scripts into {outdir}")

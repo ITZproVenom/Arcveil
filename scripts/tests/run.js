@@ -54,7 +54,8 @@ const suites = [
     ['bx_chrome.test.js', 'streamChromeJS.js'],
     ['bx_touch_surface.test.js', 'streamEnhancerCoreJS.js'],
     ['bx_page_signals.test.js', 'pageSignalsJS.js'],
-    ['search.test.js', 'xboxSearchResultsJS.js']
+    ['search.test.js', 'xboxSearchResultsJS.js'],
+    ['cloud_catalogue.test.js', 'cloudCatalogueJS.js']
 ];
 for (const [test, script] of suites) {
     const testPath = path.join(root, 'scripts', 'tests', test);

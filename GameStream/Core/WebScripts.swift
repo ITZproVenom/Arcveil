@@ -370,73 +370,113 @@ enum WebScripts {
     /// site's own pages list what the cloud can play, including the free
     /// titles and the new arrivals, and the app can read that list the same
     /// way it reads the search results.
-    static let cloudCatalogueJS = #"""
+    static let cloudCardReaderJS = #"""
     (function() {
-        if (window.__gsCloudCatalogue) return;
-        window.__gsCloudCatalogue = true;
-
-        var attempts = 0;
-        var timer = null;
-        var observer = null;
-        var lastSignature = "";
-
-        function send(items) {
-            var signature = items.map(function(item) { return item.id; }).join(",");
-            if (signature === lastSignature) return;
-            lastSignature = signature;
-            try {
-                window.webkit.messageHandlers.gamestream.postMessage({
-                    type: "cloudCatalogue", items: items
-                });
-            } catch (e) {}
-        }
-
-        function scan() {
-            attempts++;
-            var root = document.querySelector("#gamepass-root")
-                || document.querySelector("[id*=gamepass]")
-                || document.body;
-            if (!root) return;
-            if (!observer) {
-                observer = new MutationObserver(scan);
-                observer.observe(root, { childList: true, subtree: true });
-            }
+        window.__arcveilReadCloudCards = function(root) {
             var seen = {};
             var items = [];
-            var links = root.querySelectorAll('a[href*="/play/games/"]');
+
+            // The current site renders each result as a button or a div, not
+            // as a game link. Its product id is the stable part; the title and
+            // artwork live inside that card. A virtual grid also keeps an
+            // inert measuring copy of each card, which must not become the
+            // result in place of the visible one.
+            var cards = root.querySelectorAll("[data-product-id]");
+            for (var c = 0; c < cards.length; c++) {
+                var card = cards[c];
+                if (card.closest("[data-sentinel], [inert]")) continue;
+                var cardID = (card.getAttribute("data-product-id") || "").trim();
+                if (!/^(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{12}$/.test(cardID) || seen[cardID.toUpperCase()]) continue;
+                var cardImage = card.querySelector("img.game-tile-primary-image")
+                    || card.querySelector("img");
+                var titleElement = card.querySelector('[id$="-title"]');
+                var cardTitle = titleElement
+                    ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
+                if (!cardTitle && cardImage) {
+                    cardTitle = (cardImage.getAttribute("alt") || "").trim();
+                }
+                if (!cardTitle) {
+                    titleElement = card.querySelector('[class~="game-title"], [class~="gameTitle"]');
+                    cardTitle = titleElement
+                        ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
+                }
+                if (!cardTitle) cardTitle = (card.getAttribute("aria-label") || "").trim();
+                if (!cardTitle || cardTitle.length > 160) continue;
+                var normalized = cardTitle.normalize ? cardTitle.normalize("NFKD") : cardTitle;
+                var cardSlug = normalized.toLowerCase().replace(/[\u0300-\u036f]/g, "")
+                    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || cardID.toLowerCase();
+                seen[cardID.toUpperCase()] = true;
+                var cardImageURL = cardImage
+                    ? (cardImage.currentSrc || cardImage.src || "") : "";
+                items.push({ id: cardID, slug: cardSlug, title: cardTitle, image: cardImageURL });
+            }
+
+            // Keep reading the old link markup as well, so a market which
+            // has not received the new cards does not lose search.
+            var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
             for (var i = 0; i < links.length; i++) {
                 var link = links[i];
                 var url;
                 try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if (url.protocol !== "https:") continue;
-                if (url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") continue;
+                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
                 var parts = url.pathname.split("/").filter(Boolean);
+                // Some results retain the market prefix, e.g. /en-IN/play/games/…
                 var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                if (parts.length !== offset + 4 || parts[offset] !== "play" || parts[offset + 1] !== "games") continue;
-                var slug = parts[offset + 2];
-                var id = parts[offset + 3];
-                if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
+                var slug, id;
+                if (parts.length === offset + 4 && parts[offset] === "play" && parts[offset + 1] === "games") {
+                    slug = parts[offset + 2]; id = parts[offset + 3];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "products") {
+                    id = parts[offset + 1]; slug = parts[offset + 2];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "games") {
+                    slug = parts[offset + 1]; id = parts[offset + 2];
+                } else continue;
+                if (!/^(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{12}$/.test(id) || seen[id.toUpperCase()]) continue;
                 var titleNode = link.querySelector('[class*="title"]');
-                var title = titleNode ? (titleNode.innerText || "").trim()
+                var title = titleNode ? (titleNode.innerText || titleNode.textContent || "").trim()
                                       : (link.innerText || "").trim().split("\n")[0].trim();
-                if (!title || title.length > 120) continue;
-                seen[id.toUpperCase()] = true;
                 var image = link.querySelector("img");
+                if (!title && image) title = (image.getAttribute("alt") || "").trim();
+                if (!title && link.getAttribute) title = (link.getAttribute("aria-label") || "").trim();
+                if (!title && /^[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(slug)) title = slug.replace(/-/g, " ");
+                if (!title || title.length > 160) continue;
+                slug = slug.toLowerCase().replace(/[^a-z0-9-]/g, "") || id.toLowerCase();
+                seen[id.toUpperCase()] = true;
                 var imageURL = image ? (image.currentSrc || image.src || "") : "";
                 items.push({ id: id, slug: slug, title: title, image: imageURL });
             }
-            if (items.length) {
-                send(items);
-                return;
-            }
-            if (attempts >= 30) {
-                if (timer) clearInterval(timer);
-                send([]);
-            }
-        }
+            return items;
+        };
+    })();
+    """#
 
-        scan();
+    static let cloudCatalogueJS = #"""
+    (function() {
+        if (window.__gsCloudCatalogue) return;
+        window.__gsCloudCatalogue = true;
+        var deadline = Date.now() + 45000;
+        var timer = null;
+        var lastSignature = "";
+        var accumulated = Object.create(null);
+        function scan() {
+            if (Date.now() >= deadline) { clearInterval(timer); return; }
+            // The modern homepage includes free/ad-supported product cards,
+            // not only the old Game Pass root. Scan the entire document body.
+            var root = document.body;
+            if (!root) return;
+            var items = window.__arcveilReadCloudCards(root);
+            for (var i = 0; i < items.length; i++) {
+                accumulated[items[i].id.toUpperCase()] = items[i];
+            }
+            var merged = Object.keys(accumulated).sort().map(function(key) { return accumulated[key]; });
+            var signature = merged.map(function(item) { return item.id + "|" + item.title; }).join(",");
+            if (!merged.length || signature === lastSignature) return;
+            lastSignature = signature;
+            try {
+                window.webkit.messageHandlers.gamestream.postMessage({ type: "cloudCatalogue", items: merged });
+            } catch (_) {}
+        }
         timer = setInterval(scan, 1500);
+        scan();
     })();
     """#
 
@@ -659,72 +699,7 @@ enum WebScripts {
                 observer = new MutationObserver(scheduleScan);
                 observer.observe(root, { childList: true, subtree: true, characterData: true });
             }
-            var seen = {};
-            var items = [];
-
-            // The current site renders each result as a button or a div, not
-            // as a game link. Its product id is the stable part; the title and
-            // artwork live inside that card. A virtual grid also keeps an
-            // inert measuring copy of each card, which must not become the
-            // result in place of the visible one.
-            var cards = root.querySelectorAll("[data-product-id]");
-            for (var c = 0; c < cards.length; c++) {
-                var card = cards[c];
-                if (card.closest("[data-sentinel], [inert]")) continue;
-                var cardID = (card.getAttribute("data-product-id") || "").trim();
-                if (!/^[A-Za-z0-9]{8,20}$/.test(cardID) || seen[cardID.toUpperCase()]) continue;
-                var cardImage = card.querySelector("img.game-tile-primary-image")
-                    || card.querySelector("img");
-                var titleElement = card.querySelector('[id$="-title"]');
-                var cardTitle = titleElement
-                    ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
-                if (!cardTitle && cardImage) {
-                    cardTitle = (cardImage.getAttribute("alt") || "").trim();
-                }
-                if (!cardTitle) {
-                    titleElement = card.querySelector('[class~="game-title"], [class~="gameTitle"]');
-                    cardTitle = titleElement
-                        ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
-                }
-                if (!cardTitle) continue;
-                var normalized = cardTitle.normalize ? cardTitle.normalize("NFKD") : cardTitle;
-                var cardSlug = normalized.toLowerCase().replace(/[\u0300-\u036f]/g, "")
-                    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || cardID.toLowerCase();
-                seen[cardID.toUpperCase()] = true;
-                var cardImageURL = cardImage
-                    ? (cardImage.currentSrc || cardImage.src || "") : "";
-                items.push({ id: cardID, slug: cardSlug, title: cardTitle, image: cardImageURL });
-            }
-
-            // Keep reading the old link markup as well, so a market which
-            // has not received the new cards does not lose search.
-            var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
-            for (var i = 0; i < links.length; i++) {
-                var link = links[i];
-                var url;
-                try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
-                var parts = url.pathname.split("/").filter(Boolean);
-                // Some results retain the market prefix, e.g. /en-IN/play/games/…
-                var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                var slug, id;
-                if (parts.length === offset + 4 && parts[offset] === "play" && parts[offset + 1] === "games") {
-                    slug = parts[offset + 2]; id = parts[offset + 3];
-                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "products") {
-                    id = parts[offset + 1]; slug = parts[offset + 2];
-                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "games") {
-                    slug = parts[offset + 1]; id = parts[offset + 2];
-                } else continue;
-                if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
-                var titleNode = link.querySelector('[class*="title"]');
-                var title = titleNode ? (titleNode.innerText || "").trim()
-                                      : (link.innerText || "").trim().split("\n")[0].trim();
-                if (!title) continue;
-                seen[id.toUpperCase()] = true;
-                var image = link.querySelector("img");
-                var imageURL = image ? (image.currentSrc || image.src || "") : "";
-                items.push({ id: id, slug: slug, title: title, image: imageURL });
-            }
+            var items = window.__arcveilReadCloudCards(root);
             if (items.length) {
                 var signature = JSON.stringify(items);
                 if (signature !== lastItemsSignature) {

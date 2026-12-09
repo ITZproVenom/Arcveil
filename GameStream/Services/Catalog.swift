@@ -24,13 +24,24 @@ final class Catalog: ObservableObject {
     /// own language; a market with nothing behind it falls back to US rather
     /// than showing an empty library.
     private static let siglID = "29a81209-df6f-41fd-a528-2ae6b91f719c"
+    // Public Xbox cloud galleries also used by Better xCloud.
+    private static let cloudGalleryIDs = [
+        siglID,
+        "ce573635-7c18-4d0c-9d68-90b932393470", // All with stream-your-own-games
+        "d8f4afcd-882a-49e3-86b3-f61fa0172b75", // Free-to-play
+        "51f14e5d-bdcb-4e04-b9cb-76e5057702df"  // New cloud main gallery
+    ]
 
     /// Free-to-play cloud titles are not guaranteed to appear in the Game Pass
     /// SIGL above. Keep known launchable titles searchable even when that feed
     /// omits them; merge by product ID so they never duplicate catalog entries.
     private static let additionalCloudGames = [
         Game(id: "BT5P2X999VH2", slug: "fortnite", title: "Fortnite",
-             tagline: "Battle Royale", genre: "Action")
+             tagline: "Battle Royale", genre: "Action"),
+        // Verified on the official Xbox cloud homepage on 2026-12-09.
+        // Offline seed only: the live galleries and site supply other titles.
+        Game(id: "9N76QGDS5GJR", slug: "where-winds-meet", title: "Where Winds Meet",
+             tagline: "Open-world wuxia action RPG", genre: "RPG")
     ]
 
     /// Adds the titles Xbox's own cloud pages list to the catalogue.
@@ -104,10 +115,10 @@ final class Catalog: ObservableObject {
         return result
     }
 
-    static func siglURL(market: String, language: String) -> URL? {
+    static func siglURL(market: String, language: String, galleryID: String? = nil) -> URL? {
         var components = URLComponents(string: "https://catalog.gamepass.com/sigls/v2")
         components?.queryItems = [
-            URLQueryItem(name: "id", value: siglID),
+            URLQueryItem(name: "id", value: galleryID ?? siglID),
             URLQueryItem(name: "language", value: language),
             URLQueryItem(name: "market", value: market)
         ]
@@ -247,7 +258,7 @@ final class Catalog: ObservableObject {
             let details = try await fetchDetails(ids: catalog.ids,
                                                  market: catalog.market,
                                                  language: catalog.language)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             guard !details.games.isEmpty else { throw URLError(.cannotParseResponse) }
 
             // A page that failed must not silently remove the games it would
@@ -255,11 +266,11 @@ final class Catalog: ObservableObject {
             // than nothing, so anything still in the playable list but absent
             // from this response is kept.
             var merged = details.games
-            if details.failedPages > 0 {
+            if details.failedPages > 0 || catalog.incomplete {
                 let present = Set(merged.map { $0.id.uppercased() })
                 let playable = Set(catalog.ids.map { $0.uppercased() })
                 let retained = games.filter {
-                    playable.contains($0.id.uppercased())
+                    (catalog.incomplete || playable.contains($0.id.uppercased()))
                         && !present.contains($0.id.uppercased())
                 }
                 merged.append(contentsOf: retained)
@@ -302,20 +313,47 @@ final class Catalog: ObservableObject {
         }
     }
 
-    private func fetchIDs() async throws -> (ids: [String], market: String, language: String) {
+    private func fetchIDs() async throws -> (ids: [String], market: String, language: String, incomplete: Bool) {
         let currentMarket = Self.market
         let currentLanguage = Self.language
-        var ids = try await Self.fetchIDs(market: currentMarket, language: currentLanguage)
-        if ids.isEmpty, currentMarket != "US" {
+        var result = await Self.fetchGalleryIDs(market: currentMarket, language: currentLanguage)
+        try Task.checkCancellation()
+        if result.ids.isEmpty, currentMarket != "US" {
             log.warn("catalog", "no cloud list for \(currentMarket); using US")
-            ids = try await Self.fetchIDs(market: "US", language: "en-us")
-            return (ids, "US", "en-us")
+            result = await Self.fetchGalleryIDs(market: "US", language: "en-us")
+            try Task.checkCancellation()
+            guard !result.ids.isEmpty else { throw URLError(.cannotParseResponse) }
+            return (result.ids, "US", "en-us", result.incomplete)
         }
-        return (ids, currentMarket, currentLanguage)
+        guard !result.ids.isEmpty else { throw URLError(.cannotParseResponse) }
+        return (result.ids, currentMarket, currentLanguage, result.incomplete)
     }
 
-    private static func fetchIDs(market: String, language: String) async throws -> [String] {
-        guard let url = siglURL(market: market, language: language) else {
+    // Collect each gallery independently. A failed supplemental request must
+    // not empty a previously populated catalogue.
+    private static func fetchGalleryIDs(market: String, language: String) async -> (ids: [String], incomplete: Bool) {
+        let galleries = cloudGalleryIDs
+        return await withTaskGroup(of: (Int, [String]?).self) { group in
+            for (index, gallery) in galleries.enumerated() {
+                group.addTask {
+                    let ids = try? await Self.fetchIDs(market: market, language: language, galleryID: gallery)
+                    return (index, ids)
+                }
+            }
+            var pages: [Int: [String]] = [:]
+            var incomplete = false
+            for await (index, ids) in group {
+                if let ids { pages[index] = ids } else { incomplete = true }
+            }
+            var seen = Set<String>()
+            let ids = galleries.indices.flatMap { pages[$0] ?? [] }
+                .filter { seen.insert($0.uppercased()).inserted }
+            return (ids, incomplete)
+        }
+    }
+
+    private static func fetchIDs(market: String, language: String, galleryID: String) async throws -> [String] {
+        guard let url = siglURL(market: market, language: language, galleryID: galleryID) else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)
@@ -333,8 +371,9 @@ final class Catalog: ObservableObject {
 
         var seen = Set<String>()
         return rows.compactMap { row in
-            guard let id = row["id"] as? String, !id.isEmpty,
-                  seen.insert(id.uppercased()).inserted else { return nil }
+            guard let raw = row["id"] as? String,
+                  let id = DirectLaunch.productID(in: raw),
+                  seen.insert(id).inserted else { return nil }
             return id
         }
     }

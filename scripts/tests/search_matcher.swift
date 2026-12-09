@@ -3,6 +3,9 @@ import Foundation
 @main
 struct SearchMatcherChecks {
     static func main() {
+        let wuxia = Game(id: "9N76QGDS5GJR", title: "Where Winds Meet")
+        precondition(wuxia.matchesSearch("Where winds meet"))
+        precondition(SearchTitleKey.ranked([wuxia], for: "where winds meet").first?.id == wuxia.id)
         let sixth = Game(id: "9ABCDEF12345", title: "Grand Theft Auto VI")
         let fifth = Game(id: "9ABCDEF12346", title: "Grand Theft Auto V")
         let other = Game(id: "9ABCDEF12347", title: "Battlefield 6")
