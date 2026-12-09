@@ -20,6 +20,7 @@ final class MemoryWarningObserver {
                 AppLog.shared.warn("app", "the system warned about memory"
                                    + (StreamCoordinator.shared.phase.isActive
                                       ? " during a stream" : ""))
+                Task { await PosterCache.shared.purgeMemory() }
             }
         }
     }

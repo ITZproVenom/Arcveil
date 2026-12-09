@@ -411,9 +411,10 @@ enum WebScripts {
                 if (url.protocol !== "https:") continue;
                 if (url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") continue;
                 var parts = url.pathname.split("/").filter(Boolean);
-                if (parts.length < 4 || parts[0] !== "play" || parts[1] !== "games") continue;
-                var slug = parts[2];
-                var id = parts[3];
+                var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
+                if (parts.length !== offset + 4 || parts[offset] !== "play" || parts[offset + 1] !== "games") continue;
+                var slug = parts[offset + 2];
+                var id = parts[offset + 3];
                 if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
                 var titleNode = link.querySelector('[class*="title"]');
                 var title = titleNode ? (titleNode.innerText || "").trim()
@@ -608,7 +609,10 @@ enum WebScripts {
         if (window.__gsXboxSearchResults) return;
         window.__gsXboxSearchResults = true;
         var lastSignature = "";
-        var attempts = 0;
+        var deadline = Date.now() + 20000;
+        var scanPending = false;
+        var lastItemsSignature = "";
+        var stableSince = 0;
         var observer = null;
         var timer = null;
         var finished = false;
@@ -626,8 +630,18 @@ enum WebScripts {
             } catch (e) {}
         }
 
+        function stop() {
+            finished = true;
+            if (timer) clearInterval(timer);
+            if (observer) observer.disconnect();
+        }
+        function scheduleScan() {
+            if (finished || scanPending) return;
+            scanPending = true;
+            setTimeout(function() { scanPending = false; scan(); }, 250);
+        }
         function scan() {
-            attempts++;
+            if (finished) return;
             // The results live in an element the site names. If it is
             // renamed - which it has been before - the whole page is read
             // instead, and the same cards are found in it.
@@ -635,15 +649,14 @@ enum WebScripts {
                 || document.querySelector("[id*=gamepass]")
                 || document.body;
             if (!root) {
-                if (attempts >= 30) {
-                    finished = true;
-                    if (timer) clearInterval(timer);
+                if (Date.now() >= deadline) {
+                    stop();
                     send("error", [], "Xbox search did not load. Check your connection and try again.");
                 }
                 return;
             }
             if (!observer) {
-                observer = new MutationObserver(scan);
+                observer = new MutationObserver(scheduleScan);
                 observer.observe(root, { childList: true, subtree: true, characterData: true });
             }
             var seen = {};
@@ -685,19 +698,23 @@ enum WebScripts {
 
             // Keep reading the old link markup as well, so a market which
             // has not received the new cards does not lose search.
-            var links = root.querySelectorAll('a[href*="/play/games/"]');
+            var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
             for (var i = 0; i < links.length; i++) {
                 var link = links[i];
                 var url;
                 try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if (url.hostname !== "www.xbox.com" || url.protocol !== "https:") continue;
+                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
                 var parts = url.pathname.split("/").filter(Boolean);
                 // Some results retain the market prefix, e.g. /en-IN/play/games/…
                 var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                if (parts.length < offset + 4 || parts[offset] !== "play"
-                    || parts[offset + 1] !== "games") continue;
-                var slug = parts[offset + 2];
-                var id = parts[offset + 3];
+                var slug, id;
+                if (parts.length === offset + 4 && parts[offset] === "play" && parts[offset + 1] === "games") {
+                    slug = parts[offset + 2]; id = parts[offset + 3];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "products") {
+                    id = parts[offset + 1]; slug = parts[offset + 2];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "games") {
+                    slug = parts[offset + 1]; id = parts[offset + 2];
+                } else continue;
                 if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
                 var titleNode = link.querySelector('[class*="title"]');
                 var title = titleNode ? (titleNode.innerText || "").trim()
@@ -709,20 +726,35 @@ enum WebScripts {
                 items.push({ id: id, slug: slug, title: title, image: imageURL });
             }
             if (items.length) {
-                send("results", items, "");
+                var signature = JSON.stringify(items);
+                if (signature !== lastItemsSignature) {
+                    lastItemsSignature = signature;
+                    stableSince = Date.now();
+                }
+                // Native search filters out unrelated cards. Keep observing
+                // so a stable recommendation grid cannot end the search
+                // before the actual query results are rendered.
+                if (Date.now() >= deadline) {
+                    stop();
+                    send("complete", items, "");
+                } else if (Date.now() - stableSince >= 750) {
+                    send("results", items, "");
+                }
                 return;
             }
             var text = (root.innerText || "").toLowerCase();
             if (text.indexOf("nothing's come up yet") !== -1
                 || text.indexOf("no results") !== -1) {
-                finished = true;
-                if (timer) clearInterval(timer);
-                send("empty", [], "No Xbox Cloud Gaming titles match this search.");
+                // A loading or stale empty-state banner can precede the
+                // actual results. It is terminal only at the deadline.
+                if (Date.now() >= deadline) {
+                    stop();
+                    send("empty", [], "No Xbox Cloud Gaming titles match this search.");
+                }
                 return;
             }
-            if (attempts >= 30 && !finished) {
-                finished = true;
-                if (timer) clearInterval(timer);
+            if (Date.now() >= deadline && !finished) {
+                stop();
                 send("error", [], "Xbox search results did not arrive. Try again.");
             }
         }
@@ -1801,7 +1833,7 @@ enum WebScripts {
             };
             recorder.onstop = function() {
                 recorder = null;
-                post({ type: "clipEnd" });
+                post({ type: "clipEnd", count: sequence });
             };
             recorder.onerror = function() {
                 recorder = null;
@@ -1820,7 +1852,7 @@ enum WebScripts {
                 recorder.stop();
             } catch (e) {
                 recorder = null;
-                post({ type: "clipEnd" });
+                post({ type: "clipFailed", message: "could not stop the page recording" });
             }
             return true;
         };

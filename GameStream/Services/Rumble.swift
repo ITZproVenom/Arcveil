@@ -125,12 +125,17 @@ enum RumbleBridge {
                     pad.vibrationActuator.reset && pad.vibrationActuator.reset();
                     return true;
                 }
-                pad.vibrationActuator.playEffect("dual-rumble", {
+                var effect = pad.vibrationActuator.playEffect("dual-rumble", {
                     startDelay: 0,
                     duration: duration,
                     strongMagnitude: strong,
                     weakMagnitude: weak
                 });
+                if (effect && typeof effect.catch === "function") {
+                    effect.catch(function(error) {
+                        post({ type: "rumbleCaps", actuator: false, gamepads: "playEffect rejected: " + error });
+                    });
+                }
                 return true;
             } catch (e) {
                 post({ type: "rumbleCaps", actuator: false, gamepads: "playEffect failed: " + e });

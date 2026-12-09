@@ -77,7 +77,8 @@ actor BetterXCloud {
     /// on the main actor and cannot await.
     nonisolated var cachedScript: String? {
         guard UserDefaults.standard.string(forKey: Self.versionKey) == Self.pinnedVersion,
-              let value = UserDefaults.standard.string(forKey: Self.scriptKey),
+              let value = (try? String(contentsOf: Self.scriptURL, encoding: .utf8))
+                ?? UserDefaults.standard.string(forKey: Self.scriptKey),
               betterXCloudSHA256(Data(value.utf8)) == Self.pinnedScriptSHA256 else { return nil }
         return value
     }
@@ -93,6 +94,11 @@ actor BetterXCloud {
     }
 
     private var refreshTask: Task<Bool, Never>?
+    private var generation = 0
+    private static var scriptURL: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("better-xcloud-pinned.user.js")
+    }
 
     /// Fetch the script if it is missing or a day old.
     func refreshIfNeeded() async {
@@ -104,14 +110,15 @@ actor BetterXCloud {
     @discardableResult
     func refresh() async -> Bool {
         if let refreshTask { return await refreshTask.value }
-        let task = Task { await download() }
+        let current = generation
+        let task = Task { await download(generation: current) }
         refreshTask = task
         let result = await task.value
-        refreshTask = nil
+        if current == generation { refreshTask = nil }
         return result
     }
 
-    private func download() async -> Bool {
+    private func download(generation: Int) async -> Bool {
 
         var request = URLRequest(url: Self.sourceURL)
         request.timeoutInterval = 20
@@ -134,8 +141,10 @@ actor BetterXCloud {
                 return false
             }
 
+            guard generation == self.generation, !Task.isCancelled else { return false }
             let version = Self.pinnedVersion
-            UserDefaults.standard.set(raw, forKey: Self.scriptKey)
+            try data.write(to: Self.scriptURL, options: .atomic)
+            UserDefaults.standard.removeObject(forKey: Self.scriptKey)
             UserDefaults.standard.set(Date(), forKey: Self.fetchedKey)
             UserDefaults.standard.set(version, forKey: Self.versionKey)
             await log(.info, "Better xCloud \(version) installed "
@@ -148,6 +157,10 @@ actor BetterXCloud {
     }
 
     func clear() {
+        generation &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        try? FileManager.default.removeItem(at: Self.scriptURL)
         UserDefaults.standard.removeObject(forKey: Self.scriptKey)
         UserDefaults.standard.removeObject(forKey: Self.fetchedKey)
         UserDefaults.standard.removeObject(forKey: Self.versionKey)
@@ -159,11 +172,16 @@ actor BetterXCloud {
     @discardableResult
     func reinstall() async -> Bool {
         await log(.info, "reinstalling Better xCloud")
-        await MainActor.run {
+        let idle = await MainActor.run {
+            guard !StreamCoordinator.shared.phase.isActive else { return false }
             XboxWebView.Registry.shared.purgeBetterXCloudStorage()
             XboxWebView.Registry.shared.release()
+            return true
         }
-        if let refreshTask { _ = await refreshTask.value }
+        guard idle else {
+            await log(.warn, "End the active stream before reinstalling Better xCloud")
+            return false
+        }
         clear()
         let ok = await refresh()
         if !ok { await log(.warn, "reinstall could not download the script") }

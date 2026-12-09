@@ -45,7 +45,7 @@ final class ControllerShortcuts {
     func settingsChanged() { install() }
 
     /// Whether a pad is attached right now.
-    var hasController: Bool { !GCController.controllers().isEmpty }
+    var hasController: Bool { GCController.controllers().contains { $0.extendedGamepad != nil } }
 
     /// A pad appeared or went away: claim or release the View button, and tell
     /// Settings so the on-screen controls can get out of the way.
@@ -70,9 +70,8 @@ final class ControllerShortcuts {
             }
             pad.buttonOptions?.pressedChangedHandler = { [weak self] _, _, pressed in
                 guard pressed else { return }
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.pressed()
+                Task { @MainActor [weak self] in
+                    self?.pressed()
                 }
             }
         }

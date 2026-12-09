@@ -64,7 +64,9 @@ final class Connectivity: ObservableObject {
         self.monitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
             let link: Link
-            if path.usesInterfaceType(.wifi) {
+            if path.status != .satisfied {
+                link = .unknown
+            } else if path.usesInterfaceType(.wifi) {
                 link = .wifi
             } else if path.usesInterfaceType(.cellular) {
                 link = .cellular

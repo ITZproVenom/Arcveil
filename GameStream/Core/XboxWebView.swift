@@ -237,6 +237,13 @@ struct XboxWebView: UIViewRepresentable {
             coordinator.closePopups()
             webView.stopLoading()
             webView.navigationDelegate = nil
+            if coordinator.role == .searchResults {
+                coordinator.onSearchResults = nil
+                webView.uiDelegate = nil
+                let controller = webView.configuration.userContentController
+                controller.removeAllUserScripts()
+                controller.removeScriptMessageHandler(forName: "gamestream")
+            }
         }
     }
 
@@ -414,6 +421,8 @@ struct XboxWebView: UIViewRepresentable {
         var reloadToken = 0
         var legacyRoute = LegacyXboxRoute()
         private weak var webView: WKWebView?
+        private var activeNavigation: ObjectIdentifier?
+        private var navigationReloadToken = 0
         private var signInPopups: [WKWebView] = []
         private let log = AppLog.shared
 
@@ -446,7 +455,15 @@ struct XboxWebView: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any],
-                  let type = body["type"] as? String else { return }
+                  let type = body["type"] as? String,
+                  message.frameInfo.isMainFrame else { return }
+            if role == .stream {
+                guard let source = message.webView, source === Registry.shared.streamView else { return }
+            }
+            let streamOnly = ["streamPlaying", "streamError", "stats", "videoState", "command",
+                              "enhance", "clipChunk", "clipEnd", "clipFailed", "pageSignals",
+                              "touchInput", "rumble", "rumbleCaps", "autoStart", "autoStartMiss"]
+            if streamOnly.contains(type), role != .stream { return }
             if type == "gamepadBridgeReady" {
                 guard role == .stream, message.frameInfo.isMainFrame,
                       let webView = message.webView,
@@ -493,20 +510,16 @@ struct XboxWebView: UIViewRepresentable {
                 CloudServers.shared.absorb(regions)
             case "cloudWait":
                 guard role != .signIn else { return }
-                CloudServers.shared.recordWait(
-                    seconds: body["seconds"] as? Int ?? 0,
-                    for: body["region"] as? String)
+                guard let seconds = body["seconds"] as? Int else { return }
+                CloudServers.shared.recordWait(seconds: seconds, for: body["region"] as? String)
+                if role == .stream { StreamCoordinator.shared.reportQueueWait(seconds: seconds) }
             case "xboxSearchResults":
                 guard role == .searchResults,
                       let href = body["href"] as? String,
                       let sourceURL = URL(string: href),
-                      sourceURL.scheme == "https",
-                      sourceURL.host == "www.xbox.com" || sourceURL.host == "play.xbox.com",
-                      // The site redirects /play/search to a localized path
-                      // like /en-IN/play/search, so the exact path must not
-                      // be required.
-                      sourceURL.path.contains("/search") else { return }
+                      SearchQuery.isSearchPage(sourceURL) else { return }
                 let status = body["status"] as? String ?? "error"
+                guard ["results", "complete", "empty", "error"].contains(status) else { return }
                 let message = body["message"] as? String ?? ""
                 var seen = Set<String>()
                 let rows = body["items"] as? [[String: Any]] ?? []
@@ -590,7 +603,11 @@ struct XboxWebView: UIViewRepresentable {
                 StreamRecorder.shared.pageChunk(index: body["index"] as? Int ?? 0,
                                                 base64: body["data"] as? String ?? "")
             case "clipEnd":
-                StreamRecorder.shared.pageStopped()
+                guard let count = body["count"] as? Int else {
+                    StreamRecorder.shared.pageFailed("Missing final recording chunk count.")
+                    return
+                }
+                StreamRecorder.shared.pageStopped(expectedChunks: count)
             case "clipFailed":
                 StreamRecorder.shared.pageFailed(body["message"] as? String ?? "")
             case "touchInput":
@@ -636,11 +653,19 @@ struct XboxWebView: UIViewRepresentable {
         @MainActor
         func webView(_ webView: WKWebView,
                      didStartProvisionalNavigation navigation: WKNavigation!) {
-            if role == .stream { StreamCoordinator.shared.loadingChanged(true) }
+            guard let navigation, webView === self.webView, webView.navigationDelegate === self else { return }
+            activeNavigation = ObjectIdentifier(navigation)
+            navigationReloadToken = reloadToken
+            if role == .stream, webView === Registry.shared.streamView {
+                StreamCoordinator.shared.loadingChanged(true)
+            }
         }
 
         @MainActor
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let navigation, webView === self.webView, webView.navigationDelegate === self,
+                  activeNavigation == ObjectIdentifier(navigation), navigationReloadToken == reloadToken else { return }
+            if role == .stream, webView !== Registry.shared.streamView { return }
             let href = webView.url?.absoluteString ?? ""
             if role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
                case .connecting = StreamCoordinator.shared.phase,
@@ -673,13 +698,13 @@ struct XboxWebView: UIViewRepresentable {
 
         nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
                                  withError error: Error) {
-            report(error)
+            report(error, from: webView, navigation: navigation)
         }
 
         nonisolated func webView(_ webView: WKWebView,
                                  didFailProvisionalNavigation navigation: WKNavigation!,
                                  withError error: Error) {
-            report(error)
+            report(error, from: webView, navigation: navigation)
         }
 
         /// iOS kills a web content process that uses too much memory, and the
@@ -692,8 +717,9 @@ struct XboxWebView: UIViewRepresentable {
                 webView.reload()
                 return
             }
+            guard webView === Registry.shared.streamView, webView.navigationDelegate === self else { return }
             StreamCoordinator.shared.streamFailed(
-                message: "The player ran out of memory and was shut down by iOS."
+                message: "The player process was shut down by iOS."
             )
         }
 
@@ -763,13 +789,20 @@ struct XboxWebView: UIViewRepresentable {
             return true
         }
 
-        private nonisolated func report(_ error: Error) {
+        private nonisolated func report(_ error: Error, from source: WKWebView, navigation: WKNavigation?) {
+            let navigationID = navigation.map { ObjectIdentifier($0) }
             let code = (error as NSError).code
             let detail = error.localizedDescription
             Task { @MainActor in
                 // -999 is "a newer navigation replaced this one", which is
                 // normal on a single-page app and must not look like a failure.
-                guard code != NSURLErrorCancelled else { return }
+                guard code != NSURLErrorCancelled, source === self.webView,
+                      source.navigationDelegate === self else { return }
+                if let navigationID {
+                    guard self.activeNavigation == navigationID,
+                          self.navigationReloadToken == self.reloadToken else { return }
+                }
+                if role == .stream, source !== Registry.shared.streamView { return }
                 AppLog.shared.warn("web", "\(role) navigation failed: \(detail)")
                 if role == .stream {
                     StreamCoordinator.shared.loadingChanged(false)

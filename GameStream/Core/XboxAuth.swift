@@ -96,6 +96,7 @@ final class XboxAuth: NSObject, ObservableObject {
     private var refreshTask: Task<State, Never>?
     /// Invalidates work that finishes after a user signs out.
     private var authGeneration = 0
+    private var signingOut = false
     private var watchTask: Task<Void, Never>?
     private var lastRedirectNote: Date?
     private let log = AppLog.shared
@@ -141,6 +142,7 @@ final class XboxAuth: NSObject, ObservableObject {
     /// continuation slot collide.
     @discardableResult
     func refresh(reason: String) async -> State {
+        guard !signingOut else { return state }
         if let existing = refreshTask {
             log.debug("auth", "joining the check already running (\(reason))")
             return await existing.value
@@ -158,16 +160,18 @@ final class XboxAuth: NSObject, ObservableObject {
 
     private func performRefresh(reason: String, generation: Int) async -> State {
         isChecking = true
-        defer { isChecking = false }
+        defer { if generation == authGeneration { isChecking = false } }
         log.debug("auth", "checking (\(reason))")
 
         await ensureProbeLoaded()
+        guard generation == authGeneration, !Task.isCancelled else { return state }
         // A document that never loaded cannot be asked anything, so move to
         // the next probe URL before giving up on the session.
         if !probeLoaded, advanceProbeCandidate() {
             await ensureProbeLoaded()
         }
 
+        guard generation == authGeneration, !Task.isCancelled else { return state }
         guard let probeView else {
             lastError = "Could not create the authentication probe."
             log.error("auth", "probe webview unavailable")
@@ -187,6 +191,7 @@ final class XboxAuth: NSObject, ObservableObject {
             probeError = error.localizedDescription
         }
 
+        guard generation == authGeneration, !Task.isCancelled else { return state }
         let initialPayload = authPayload(from: result)
         let needsFullPageProbe = probeIndex == 0 && (
             probeError != nil
@@ -196,6 +201,7 @@ final class XboxAuth: NSObject, ObservableObject {
         )
         if needsFullPageProbe, advanceProbeCandidate() {
             await ensureProbeLoaded()
+            guard generation == authGeneration, !Task.isCancelled else { return state }
             guard probeLoaded else {
                 lastError = "Could not load the full Xbox sign-in page."
                 lastCheck = Date()
@@ -205,6 +211,7 @@ final class XboxAuth: NSObject, ObservableObject {
             do {
                 result = try await probeView.evaluateJavaScript(WebScripts.authProbeJS)
             } catch {
+                guard generation == authGeneration, !Task.isCancelled else { return state }
                 lastError = error.localizedDescription
                 log.error("auth", "full-page probe failed: \(error.localizedDescription)")
                 lastCheck = Date()
@@ -219,6 +226,7 @@ final class XboxAuth: NSObject, ObservableObject {
             return state
         }
 
+        guard generation == authGeneration, !Task.isCancelled else { return state }
         guard let payload = authPayload(from: result) else {
             lastError = "The Xbox page returned an unreadable response."
             log.error("auth", "probe returned no usable payload")
@@ -274,6 +282,7 @@ final class XboxAuth: NSObject, ObservableObject {
             }
         }
 
+        guard generation == authGeneration, !Task.isCancelled else { return state }
         // Memory only. This is a bearer token for the account; it is not
         // written to UserDefaults, not logged, and not included in exports.
         xstsToken = token
@@ -329,14 +338,26 @@ final class XboxAuth: NSObject, ObservableObject {
     // MARK: - Signing out
 
     func signOut() async {
+        guard !signingOut else { return }
+        signingOut = true
+        isChecking = true
+        defer { signingOut = false; isChecking = false }
         log.info("auth", "signing out")
         // The servers belong to the account that is leaving.
         CloudServers.shared.reset()
+        NetworkCheck.shared.resetRegion()
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
         endWatching()
-        apply(.signedOut)
+        apply(.unknown)
+        probeView?.stopLoading()
+        probeView?.navigationDelegate = nil
+        probeView?.removeFromSuperview()
+        probeView = nil
+        finishProbeLoad(success: false, detail: "sign-out")
+        probeLoaded = false
+        probeIndex = 0
         xstsToken = nil
         tokenSource = ""
         tokenExpires = ""
@@ -345,9 +366,11 @@ final class XboxAuth: NSObject, ObservableObject {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await store.dataRecords(ofTypes: types)
         let matching = records.filter { record in
-            let name = record.displayName.lowercased()
-            return name.contains("xbox") || name.contains("microsoft")
-                || name.contains("live") || name.contains("msauth")
+            let name = record.displayName.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let domains = ["xbox.com", "xboxlive.com", "live.com", "microsoft.com",
+                           "microsoftonline.com", "msauth.net", "msauthimages.net",
+                           "msftauth.net", "msftauthimages.net"]
+            return domains.contains { name == $0 || name.hasSuffix("." + $0) }
         }
         await store.removeData(ofTypes: types, for: matching)
 
@@ -355,6 +378,8 @@ final class XboxAuth: NSObject, ObservableObject {
         // Loading it here raced that machine, and a reply arriving outside it
         // was discarded, leaving the probe marked unloaded either way.
         probeLoaded = false
+        lastError = nil
+        apply(.signedOut)
         log.info("auth", "cleared \(matching.count) website data record(s)")
     }
 
@@ -486,6 +511,17 @@ final class XboxAuth: NSObject, ObservableObject {
 }
 
 extension XboxAuth: WKNavigationDelegate {
+    @MainActor
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === probeView else { return }
+        finishProbeLoad(success: false, detail: "authentication process terminated")
+        probeLoaded = false
+        probeView?.navigationDelegate = nil
+        probeView?.removeFromSuperview()
+        probeView = nil
+        probeIndex = 0
+    }
+
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let navigation else { return }
         Task { @MainActor in

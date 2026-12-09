@@ -18,7 +18,7 @@ struct DayTotal: Identifiable, Hashable, Sendable {
     }
 }
 
-struct GameTotal: Identifiable, Hashable, Sendable {
+struct GameTotal: Identifiable, Hashable, Codable, Sendable {
     let gameID: String
     let title: String
     let seconds: TimeInterval

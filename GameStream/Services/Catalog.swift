@@ -77,25 +77,21 @@ final class Catalog: ObservableObject {
             // it before anything is changed.
             await MainActor.run {
                 guard let self else { return }
-                var byID = Dictionary(uniqueKeysWithValues:
-                    details.map { ($0.id.uppercased(), $0) })
-                var replaced: [Game] = []
-                var index = 0
-                while index < self.games.count {
-                    let game = self.games[index]
-                    if let full = byID[game.id.uppercased()] {
-                        replaced.append(full)
-                        self.games.remove(at: index)
-                        continue
-                    }
-                    index += 1
+                var byID: [String: Game] = [:]
+                for detail in details { byID[detail.id.uppercased()] = detail }
+                var replaced = 0
+                let enriched = self.games.map { game -> Game in
+                    guard let full = byID[game.id.uppercased()] else { return game }
+                    replaced += 1
+                    return full
                 }
-                guard !replaced.isEmpty else { return }
-                self.games.append(contentsOf: replaced)
-                self.games.sort {
+                guard replaced > 0 else { return }
+                // Assign once so the search index is rebuilt once rather
+                // than once per removed title plus append and sort.
+                self.games = enriched.sorted {
                     $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
                 }
-                self.log.info("catalog", "filled in the details of \(replaced.count) titles")
+                self.log.info("catalog", "filled in the details of \(replaced) titles")
             }
         }
     }
@@ -163,6 +159,8 @@ final class Catalog: ObservableObject {
                 .contentModificationDate
         }
         games = Self.includingAdditionalCloudGames(cachedGames)
+        // Property observers are not guaranteed to run during initialization.
+        rebuildSearchIndex()
     }
 
     var genres: [String] {
@@ -174,7 +172,7 @@ final class Catalog: ObservableObject {
     }
 
     func game(id: String) -> Game? {
-        games.first { $0.matches(id: id) }
+        gamesByID[id.uppercased()]
     }
 
     func search(_ query: String) -> [Game] {
@@ -206,8 +204,16 @@ final class Catalog: ObservableObject {
     }
 
     private var searchIndex: [SearchEntry] = []
+    private var titleSearchIndex: [SearchTitleKey] = []
+    private var gamesByID: [String: Game] = [:]
+
+    func titleSearch(_ query: String, limit: Int = 100) -> [Game] {
+        SearchTitleKey.rankedKeys(titleSearchIndex, for: SearchQuery(query), limit: limit)
+    }
 
     private func rebuildSearchIndex() {
+        gamesByID = Dictionary(games.map { ($0.id.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        titleSearchIndex = games.map { SearchTitleKey(game: $0) }
         searchIndex = games.map { game in
             SearchEntry(game: game,
                         title: Self.folded(game.title),
@@ -267,9 +273,16 @@ final class Catalog: ObservableObject {
             // feed lists. The feed lags and leaves out anything outside the
             // subscription, so a title that launched yesterday is missing
             // from it; the site's own pages have it.
+            let feedGames = merged
+            var seen = Set(merged.map { $0.id.uppercased() })
+            var previousByID: [String: Game] = [:]
+            for game in games { previousByID[game.id.uppercased()] = game }
+            for (id, game) in CloudCatalogue.shared.currentTitles().sorted(by: { $0.key < $1.key }) {
+                if seen.insert(id).inserted { merged.append(previousByID[id] ?? game) }
+            }
             games = merged
             updatedAt = Date()
-            if let data = try? JSONEncoder().encode(merged) {
+            if let data = try? JSONEncoder().encode(feedGames) {
                 try? data.write(to: Self.cacheURL, options: .atomic)
             }
             log.info("catalog", "loaded \(merged.count) games")

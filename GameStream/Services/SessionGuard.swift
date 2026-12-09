@@ -58,8 +58,8 @@ final class SessionGuard: ObservableObject {
         readBattery()
         checkBattery()
 
-        guard let startedAt, let limit else { return }
-        let left = limit - Date().timeIntervalSince(startedAt)
+        guard let limit, StreamCoordinator.shared.startedAt != nil else { return }
+        let left = limit - StreamCoordinator.shared.elapsedTime(at: Date())
         remaining = max(0, left)
 
         if left <= 0 {
@@ -88,7 +88,7 @@ final class SessionGuard: ObservableObject {
     private func checkBattery() {
         guard AppSettings.shared.batteryGuard, !isCharging else { return }
         if batteryLevel <= 0.05 {
-            warn("Battery is nearly flat. Ending the game so it saves your place.",
+            warn("Battery is nearly flat. Ending the stream; game progress may not be saved.",
                  key: "battery-5")
             StreamCoordinator.shared.exit()
         } else if batteryLevel <= 0.15 {
