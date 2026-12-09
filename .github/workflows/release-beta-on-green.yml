@@ -1,6 +1,9 @@
 name: Release approved Arcveil beta on green CI
 
 on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/release-beta-on-green.yml']
   workflow_run:
     workflows: [Build Arcveil iOS Beta IPA]
     types: [completed]
@@ -8,12 +11,46 @@ on:
 permissions: {}
 
 concurrency:
-  group: arcveil-beta-merge
+  group: arcveil-beta-merge-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
+  validate-approval-parser:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check approval parsing against matching and stale commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          filter=$(mktemp)
+          awk '/^[[:space:]]*if ! jq -e --arg head/ { extract=1; next }
+               extract && /then$/ { exit }
+               extract { print }' .github/workflows/release-beta-on-green.yml > "$filter"
+          test -s "$filter"
+          repo="ITZproVenom/Arcveil"
+          body=$(printf 'Example\r\nArcveil beta auto-publish approved\r\nApproved head SHA: head\r\nValidated base SHA: base\r\n')
+          pr=$(jq -n --arg repo "$repo" --arg body "$body" '
+            {state:"open",draft:false,mergeable:true,user:{login:"ITZproVenom"},
+             head:{sha:"head",repo:{full_name:$repo}},
+             base:{sha:"base",ref:"main",repo:{full_name:$repo}},body:$body}')
+          check() {
+            jq -ef "$filter" --arg head "$1" --arg base "$2" --arg repo "$repo" --arg owner ITZproVenom >/dev/null
+          }
+          check head base <<<"$pr"
+          if check other base <<<"$pr"; then exit 1; fi
+          if check head other <<<"$pr"; then exit 1; fi
+          if jq '.body=""' <<<"$pr" | check head base; then exit 1; fi
+          if jq '.mergeable=false' <<<"$pr" | check head base; then exit 1; fi
+
   merge-and-build:
     if: >-
+      github.event_name == 'workflow_run' &&
       github.repository == 'ITZproVenom/Arcveil' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
@@ -66,11 +103,11 @@ jobs:
             .user.login == $owner and .head.repo.full_name == $repo and
             .base.repo.full_name == $repo and .base.ref == "main" and
             .head.sha == $head and .base.sha == $base and
-            ((.body // "") | gsub("\\r"; "") | split("\\n") |
+            ((.body // "") | gsub("\r"; "") | split("\n") |
               map(select(. == "Arcveil beta auto-publish approved")) | length == 1) and
-            ((.body // "") | gsub("\\r"; "") | split("\\n") |
+            ((.body // "") | gsub("\r"; "") | split("\n") |
               map(select(startswith("Approved head SHA: "))) == ["Approved head SHA: " + $head]) and
-            ((.body // "") | gsub("\\r"; "") | split("\\n") |
+            ((.body // "") | gsub("\r"; "") | split("\n") |
               map(select(startswith("Validated base SHA: "))) == ["Validated base SHA: " + $base])
           ' <<<"$pr" >/dev/null; then
             echo "PR head, approval, base, or mergeability did not match."
