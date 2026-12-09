@@ -7,6 +7,11 @@ name: Build Arcveil iOS Beta IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact merged commit for automated beta publication
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -34,10 +39,21 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 40
 
     steps:
+      - name: Verify automated release commit
+        if: github.event_name == 'workflow_dispatch' && inputs.expected_sha != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          if [[ "$GITHUB_SHA" != "$EXPECTED_SHA" ]]; then
+            echo '::error::Main advanced before the automated beta build started. Refusing to publish a different commit.'
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
