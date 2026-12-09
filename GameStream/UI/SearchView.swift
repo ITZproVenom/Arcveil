@@ -19,6 +19,9 @@ struct SearchView: View {
     @State private var liveSearchStatus = "idle"
     @State private var liveSearchMessage = ""
     @State private var searchReloadToken = 0
+    @State private var receivedLiveCards = false
+    @State private var visibleLocalLimit = 40
+    @State private var visibleLiveLimit = 40
     /// The genre being browsed, when the player picked one from the grid.
     @State private var genreFilter: String?
     /// Game counts by genre, worked out when the catalogue changes rather
@@ -40,7 +43,7 @@ struct SearchView: View {
                                 receiveXboxResults(url, games, status, message)
                             })
                     .id(generation)
-                    .frame(width: 1, height: 1)
+                    .frame(width: 390, height: 700)
                     .opacity(0.001)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -100,9 +103,16 @@ struct SearchView: View {
                     searchFocused = true
                 }
                 .onChange(of: navigator.tab) { _, tab in
-                    if tab != .search { searchFocused = false }
+                    if tab != .search {
+                        searchFocused = false
+                        cancelLiveSearch()
+                    }
                 }
-                .onChange(of: navigator.searchSeed) { _, seed in
+                .onDisappear { cancelLiveSearch() }
+                .onChange(of: stream.phase.isActive) { _, active in
+                    if active { cancelLiveSearch() }
+                }
+                .onChange(of: navigator.searchSeed, initial: true) { _, seed in
                     guard let seed, !seed.isEmpty else { return }
                     query = seed
                     navigator.searchSeed = nil
@@ -118,12 +128,14 @@ struct SearchView: View {
                 .onChange(of: query) { _, value in
                     let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
                     if submittedSearchQuery != clean {
-                        searchReloadToken &+= 1
-                        submittedSearchURL = nil
+                        cancelLiveSearch()
                         submittedSearchQuery = ""
                         liveGames = []
                         localGames = []
                         liveSearchStatus = "idle"
+                        liveSearchMessage = ""
+                        visibleLocalLimit = 40
+                        visibleLiveLimit = 40
                     }
                 }
                 .task(id: query) {
@@ -132,11 +144,24 @@ struct SearchView: View {
                     do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
                     guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
                     refreshLocalResults()
-                    do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
-                    guard !Task.isCancelled, clean == query.trimmingCharacters(in: .whitespacesAndNewlines), submittedSearchQuery != clean else { return }
+                    // Search outside the cached catalog automatically only
+                    // after a deliberate pause, and only while Search is visible.
+                    guard clean.count >= 2,
+                          DirectLaunch.productID(inLink: clean) == nil else { return }
+                    do { try await Task.sleep(for: .milliseconds(780)) } catch { return }
+                    guard !Task.isCancelled, navigator.tab == .search, !stream.phase.isActive,
+                          clean == query.trimmingCharacters(in: .whitespacesAndNewlines),
+                          submittedSearchQuery != clean else { return }
                     openXboxResults(for: clean, recordHistory: false)
                 }
                 .onChange(of: catalog.games) { _, _ in refreshLocalResults() }
+                .task(id: searchReloadToken) {
+                    guard submittedSearchURL != nil else { return }
+                    let generation = searchReloadToken
+                    do { try await Task.sleep(for: .seconds(25)) } catch { return }
+                    guard generation == searchReloadToken, submittedSearchURL != nil else { return }
+                    finishLiveSearch()
+                }
                 }
                 .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             }
@@ -181,18 +206,28 @@ struct SearchView: View {
             idleContent
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                if let direct = directTarget(for: clean) {
+                if let direct = directTarget(for: clean),
+                   !localGames.contains(where: { $0.matches(id: direct.id) }),
+                   !liveGames.contains(where: { $0.matches(id: direct.id) }) {
                     directLaunchCard(direct)
                 }
-                catalogSearchContent(for: clean)
-                if !localGames.isEmpty && (submittedSearchQuery != clean || liveGames.isEmpty) {
+                let liveIDs = Set(liveGames.map { $0.id.uppercased() })
+                let matches = localGames.filter { !liveIDs.contains($0.id.uppercased()) }
+                if !matches.isEmpty {
                     SectionHeader(title: "Catalog matches")
                         .padding(.horizontal, Theme.pageInset)
-                    ForEach(localGames) { game in
-                        ArcadeGameRow(game: game) { stream.play(game) }
+                    LazyVStack(spacing: 10) {
+                        ForEach(Array(matches.prefix(visibleLocalLimit))) { game in
+                            ArcadeGameRow(game: game) { stream.play(game) }
+                                .padding(.horizontal, Theme.pageInset)
+                        }
+                    }
+                    if matches.count > visibleLocalLimit {
+                        Button("Show more catalog matches") { visibleLocalLimit += 40 }
                             .padding(.horizontal, Theme.pageInset)
                     }
                 }
+                catalogSearchContent(for: clean)
             }
         }
     }
@@ -222,17 +257,29 @@ struct SearchView: View {
             switch liveSearchStatus {
             case "loading", "idle":
                 LoadingNotice(title: "Asking Xbox for its live catalog…")
+                Button("Cancel live search") { cancelLiveSearch() }
+                    .font(.caption)
+                    .padding(.horizontal, Theme.pageInset)
             case "results" where !liveGames.isEmpty:
                 VStack(alignment: .leading, spacing: 14) {
                     SectionHeader(title: "Xbox results",
                                   subtitle: "\(liveGames.count) live result\(liveGames.count == 1 ? "" : "s")")
                         .padding(.horizontal, Theme.pageInset)
                     LazyVStack(spacing: 10) {
-                        ForEach(liveGames) { game in
+                        ForEach(Array(liveGames.prefix(visibleLiveLimit))) { game in
                             ArcadeGameRow(game: game) { stream.play(game) }
                         }
                     }
                     .padding(.horizontal, Theme.pageInset)
+                    if liveGames.count > visibleLiveLimit {
+                        Button("Show more Xbox results") { visibleLiveLimit += 40 }
+                            .padding(.horizontal, Theme.pageInset)
+                    }
+                    if submittedSearchURL != nil {
+                        ProgressView("Checking for more matches…")
+                            .font(.caption)
+                            .padding(.horizontal, Theme.pageInset)
+                    }
                 }
             case "empty":
                 EmptyNotice(systemImage: "magnifyingglass",
@@ -279,22 +326,23 @@ struct SearchView: View {
 
     private func refreshLocalResults() {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        localGames = clean.isEmpty ? [] : Array(catalog.search(clean).prefix(20))
+        localGames = clean.isEmpty ? [] : catalog.titleSearch(clean, limit: catalog.games.count)
     }
 
     private func openXboxResults(for value: String? = nil, recordHistory: Bool = true) {
         let clean = (value ?? query).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         if recordHistory { history.record(clean) }
-        var components = URLComponents(string: "https://www.xbox.com/play/search")
-        components?.queryItems = [URLQueryItem(name: "q", value: clean)]
-        guard let url = components?.url else {
+        guard navigator.tab == .search, !stream.phase.isActive else { return }
+        if submittedSearchQuery == clean, submittedSearchURL != nil { return }
+        guard let url = SearchQuery.url(for: clean) else {
             liveSearchStatus = "error"
             liveSearchMessage = "The search text could not be encoded."
             return
         }
         submittedSearchQuery = clean
         liveGames = []
+        receivedLiveCards = false
         liveSearchMessage = ""
         liveSearchStatus = "loading"
         searchReloadToken &+= 1
@@ -305,10 +353,11 @@ struct SearchView: View {
     /// an Xbox link.
     private func directTarget(for query: String) -> Game? {
         if let link = DirectLaunch.productID(inLink: query) {
-            return DirectLaunch.game(forID: link.id, slug: link.slug)
+            return catalog.game(id: link.id) ?? DirectLaunch.game(forID: link.id, slug: link.slug)
         }
         if let id = DirectLaunch.productID(in: query) {
-            return DirectLaunch.game(forID: id)
+            if let known = catalog.game(id: id) { return known }
+            if SearchQuery.looksLikeRawProductCode(query) { return DirectLaunch.game(forID: id) }
         }
         return nil
     }
@@ -328,14 +377,48 @@ struct SearchView: View {
         // that was searched for. The redirect can rewrite the URL and drop
         // the query it carried, and then the answer is the one the search
         // in flight is waiting for.
-        if let returnedQuery = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "q" })?.value {
+        guard SearchQuery.isSearchPage(sourceURL) else { return }
+        if let returnedQuery = SearchQuery.returnedTerm(in: sourceURL) {
             guard returnedQuery.caseInsensitiveCompare(submittedSearchQuery) == .orderedSame else { return }
         }
-        liveGames = games
-        liveSearchStatus = status
-        liveSearchMessage = message
+        if status == "results" || status == "complete" {
+            receivedLiveCards = receivedLiveCards || !games.isEmpty
+            // Virtualized lists can replace an earlier page of cards. Keep
+            // matching IDs already seen, and prefer richer catalog metadata.
+            let incoming = games.map { catalog.game(id: $0.id) ?? $0 }
+            liveGames = SearchTitleKey.ranked(incoming + liveGames, for: submittedSearchQuery, limit: incoming.count + liveGames.count)
+            if !liveGames.isEmpty { liveSearchStatus = "results" }
+            if status == "complete" { finishLiveSearch() }
+        } else {
+            finishLiveSearch(explicitEmpty: status == "empty", error: message)
+        }
+    }
+
+    private func cancelLiveSearch() {
+        guard submittedSearchURL != nil else { return }
+        searchReloadToken &+= 1
         submittedSearchURL = nil
+        if liveGames.isEmpty {
+            submittedSearchQuery = ""
+            liveSearchStatus = "idle"
+            liveSearchMessage = ""
+        }
+    }
+
+    private func finishLiveSearch(explicitEmpty: Bool = false, error: String = "") {
+        submittedSearchURL = nil
+        if !liveGames.isEmpty {
+            liveSearchStatus = "results"
+        } else if explicitEmpty || receivedLiveCards {
+            liveSearchStatus = "empty"
+            liveSearchMessage = "No matching titles were found in the Xbox results."
+        } else {
+            liveSearchStatus = "error"
+            liveSearchMessage = error.isEmpty
+                ? "Xbox did not return results in time. Catalog matches are still available."
+                : error
+        }
+        AppLog.shared.info("search", "Xbox search finished with \(liveGames.count) matches (\(liveSearchStatus))")
     }
 
     @ViewBuilder

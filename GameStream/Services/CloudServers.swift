@@ -45,6 +45,9 @@ final class CloudServers: ObservableObject {
     @Published var chosen: String = ""
     @Published private(set) var measuredAt: Date?
 
+    private var measurementGeneration = 0
+    private var queueDates: [String: Date] = [:]
+
     private init() {}
 
     /// Forgets everything: the servers, the pings and the choice.
@@ -53,9 +56,11 @@ final class CloudServers: ObservableObject {
     /// account's any more, and a server that was picked for the old one
     /// would be asked for on behalf of the new one.
     func reset() {
+        measurementGeneration &+= 1
         servers = []
         pings = [:]
         queues = [:]
+        queueDates = [:]
         chosen = ""
         measuredAt = nil
     }
@@ -65,15 +70,23 @@ final class CloudServers: ObservableObject {
         var parsed: [CloudServer] = []
         for region in regions {
             guard let name = region["name"] as? String, !name.isEmpty else { continue }
-            let base = (region["baseUri"] as? String).flatMap { URL(string: $0) }
+            let base = (region["baseUri"] as? String).flatMap { NetworkCheck.validRegionURL($0) }
             let title = (region["displayName"] as? String) ?? name
             parsed.append(CloudServer(name: name, title: title,
                                       baseURL: base,
                                       isDefault: region["isDefault"] as? Bool ?? false))
         }
-        guard !parsed.isEmpty else { return }
+        guard !parsed.isEmpty else {
+            if regions.isEmpty { reset() }
+            return
+        }
         // The service's own order is the order it prefers.
         servers = parsed
+        let names = Set(parsed.map(\.name))
+        pings = pings.filter { names.contains($0.key) }
+        queues = queues.filter { names.contains($0.key) }
+        queueDates = queueDates.filter { names.contains($0.key) }
+        if !names.contains(chosen) { chosen = "" }
         AppLog.shared.info("servers", "\(parsed.count) cloud servers: "
                            + parsed.map(\.shortName).joined(separator: ", "))
         measure()
@@ -90,12 +103,14 @@ final class CloudServers: ObservableObject {
             guard let url = server.baseURL else { return nil }
             return (server.name, url)
         }
+        measurementGeneration &+= 1
+        let generation = measurementGeneration
         guard !targets.isEmpty else { return }
         Task {
             await withTaskGroup(of: (String, Int?).self) { group in
                 for (name, url) in targets {
                     group.addTask {
-                        let start = Date()
+                        let start = ProcessInfo.processInfo.systemUptime
                         var request = URLRequest(url: url)
                         request.httpMethod = "HEAD"
                         request.timeoutInterval = 6
@@ -106,7 +121,7 @@ final class CloudServers: ObservableObject {
                         // counted as a quick one.
                         do {
                             _ = try await URLSession.shared.data(for: request)
-                            let elapsed = Int(Date().timeIntervalSince(start) * 1000)
+                            let elapsed = Int(max(0, ProcessInfo.processInfo.systemUptime - start) * 1000)
                             return (name, elapsed)
                         } catch {
                             return (name, nil)
@@ -118,6 +133,7 @@ final class CloudServers: ObservableObject {
                     if let elapsed { results[name] = elapsed }
                 }
                 await MainActor.run {
+                    guard self.measurementGeneration == generation else { return }
                     self.pings = results
                     self.measuredAt = Date()
                     AppLog.shared.info("servers", "measured "
@@ -137,10 +153,11 @@ final class CloudServers: ObservableObject {
     /// key. Without that the queue was recorded under a name no server
     /// had, and the picker said "queue unknown" for ever.
     func recordWait(seconds: Int, for name: String?) {
-        guard seconds > 0 else { return }
+        guard seconds >= 0 else { return }
         if let name, !name.isEmpty {
             if let exact = servers.first(where: { $0.name == name }) {
                 queues[exact.name] = seconds
+                queueDates[exact.name] = Date()
                 return
             }
             let wanted = name.lowercased()
@@ -151,6 +168,7 @@ final class CloudServers: ObservableObject {
                     || server.name.lowercased().contains(wanted)
                     || wanted.contains(server.name.lowercased()) {
                     queues[server.name] = seconds
+                    queueDates[server.name] = Date()
                     return
                 }
             }
@@ -160,10 +178,12 @@ final class CloudServers: ObservableObject {
         // to the one the service marked as its own default.
         if let picked = servers.first(where: { $0.name == self.chosen }) {
             queues[picked.name] = seconds
+            queueDates[picked.name] = Date()
             return
         }
         if let fallback = servers.first(where: \.isDefault) ?? servers.first {
             queues[fallback.name] = seconds
+            queueDates[fallback.name] = Date()
         }
     }
 
@@ -174,19 +194,29 @@ final class CloudServers: ObservableObject {
     var ranked: [CloudServer] {
         let maxPing = max(pings.values.max() ?? 1, 1)
         let maxQueue = max(queues.values.max() ?? 1, 1)
-        return servers.sorted { score($0, maxPing: maxPing, maxQueue: maxQueue)
-            < score($1, maxPing: maxPing, maxQueue: maxQueue) }
+        return servers.sorted {
+            let leftMeasured = pings[$0.name] != nil
+            let rightMeasured = pings[$1.name] != nil
+            if leftMeasured != rightMeasured { return leftMeasured }
+            return score($0, maxPing: maxPing, maxQueue: maxQueue)
+                < score($1, maxPing: maxPing, maxQueue: maxQueue)
+        }
     }
 
     private func score(_ server: CloudServer, maxPing: Int, maxQueue: Int) -> Double {
         let ping = Double(pings[server.name] ?? maxPing)
-        let queue = Double(queues[server.name] ?? maxQueue)
+        let queue = Double(freshQueue(for: server.name) ?? maxQueue)
         return 0.75 * ping / Double(maxPing) + 0.25 * queue / Double(maxQueue)
+    }
+
+    private func freshQueue(for name: String) -> Int? {
+        guard let date = queueDates[name], Date().timeIntervalSince(date) < 300 else { return nil }
+        return queues[name]
     }
 
     /// What the picker shows for one server.
     func queueText(for server: CloudServer) -> String {
-        guard let seconds = queues[server.name] else { return "queue unknown" }
+        guard let seconds = freshQueue(for: server.name) else { return "queue unknown" }
         if seconds < 60 { return "queue about \(seconds)s" }
         return "queue about \(seconds / 60) min"
     }
