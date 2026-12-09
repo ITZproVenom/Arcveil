@@ -370,73 +370,113 @@ enum WebScripts {
     /// site's own pages list what the cloud can play, including the free
     /// titles and the new arrivals, and the app can read that list the same
     /// way it reads the search results.
-    static let cloudCatalogueJS = #"""
+    static let cloudCardReaderJS = #"""
     (function() {
-        if (window.__gsCloudCatalogue) return;
-        window.__gsCloudCatalogue = true;
-
-        var attempts = 0;
-        var timer = null;
-        var observer = null;
-        var lastSignature = "";
-
-        function send(items) {
-            var signature = items.map(function(item) { return item.id; }).join(",");
-            if (signature === lastSignature) return;
-            lastSignature = signature;
-            try {
-                window.webkit.messageHandlers.gamestream.postMessage({
-                    type: "cloudCatalogue", items: items
-                });
-            } catch (e) {}
-        }
-
-        function scan() {
-            attempts++;
-            var root = document.querySelector("#gamepass-root")
-                || document.querySelector("[id*=gamepass]")
-                || document.body;
-            if (!root) return;
-            if (!observer) {
-                observer = new MutationObserver(scan);
-                observer.observe(root, { childList: true, subtree: true });
-            }
+        window.__arcveilReadCloudCards = function(root) {
             var seen = {};
             var items = [];
-            var links = root.querySelectorAll('a[href*="/play/games/"]');
+
+            // The current site renders each result as a button or a div, not
+            // as a game link. Its product id is the stable part; the title and
+            // artwork live inside that card. A virtual grid also keeps an
+            // inert measuring copy of each card, which must not become the
+            // result in place of the visible one.
+            var cards = root.querySelectorAll("[data-product-id]");
+            for (var c = 0; c < cards.length; c++) {
+                var card = cards[c];
+                if (card.closest("[data-sentinel], [inert]")) continue;
+                var cardID = (card.getAttribute("data-product-id") || "").trim();
+                if (!/^(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{12}$/.test(cardID) || seen[cardID.toUpperCase()]) continue;
+                var cardImage = card.querySelector("img.game-tile-primary-image")
+                    || card.querySelector("img");
+                var titleElement = card.querySelector('[id$="-title"]');
+                var cardTitle = titleElement
+                    ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
+                if (!cardTitle && cardImage) {
+                    cardTitle = (cardImage.getAttribute("alt") || "").trim();
+                }
+                if (!cardTitle) {
+                    titleElement = card.querySelector('[class~="game-title"], [class~="gameTitle"]');
+                    cardTitle = titleElement
+                        ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
+                }
+                if (!cardTitle) cardTitle = (card.getAttribute("aria-label") || "").trim();
+                if (!cardTitle || cardTitle.length > 160) continue;
+                var normalized = cardTitle.normalize ? cardTitle.normalize("NFKD") : cardTitle;
+                var cardSlug = normalized.toLowerCase().replace(/[\u0300-\u036f]/g, "")
+                    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || cardID.toLowerCase();
+                seen[cardID.toUpperCase()] = true;
+                var cardImageURL = cardImage
+                    ? (cardImage.currentSrc || cardImage.src || "") : "";
+                items.push({ id: cardID, slug: cardSlug, title: cardTitle, image: cardImageURL });
+            }
+
+            // Keep reading the old link markup as well, so a market which
+            // has not received the new cards does not lose search.
+            var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
             for (var i = 0; i < links.length; i++) {
                 var link = links[i];
                 var url;
                 try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if (url.protocol !== "https:") continue;
-                if (url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") continue;
+                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
                 var parts = url.pathname.split("/").filter(Boolean);
+                // Some results retain the market prefix, e.g. /en-IN/play/games/…
                 var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                if (parts.length !== offset + 4 || parts[offset] !== "play" || parts[offset + 1] !== "games") continue;
-                var slug = parts[offset + 2];
-                var id = parts[offset + 3];
-                if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
+                var slug, id;
+                if (parts.length === offset + 4 && parts[offset] === "play" && parts[offset + 1] === "games") {
+                    slug = parts[offset + 2]; id = parts[offset + 3];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "products") {
+                    id = parts[offset + 1]; slug = parts[offset + 2];
+                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "games") {
+                    slug = parts[offset + 1]; id = parts[offset + 2];
+                } else continue;
+                if (!/^(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{12}$/.test(id) || seen[id.toUpperCase()]) continue;
                 var titleNode = link.querySelector('[class*="title"]');
-                var title = titleNode ? (titleNode.innerText || "").trim()
+                var title = titleNode ? (titleNode.innerText || titleNode.textContent || "").trim()
                                       : (link.innerText || "").trim().split("\n")[0].trim();
-                if (!title || title.length > 120) continue;
-                seen[id.toUpperCase()] = true;
                 var image = link.querySelector("img");
+                if (!title && image) title = (image.getAttribute("alt") || "").trim();
+                if (!title && link.getAttribute) title = (link.getAttribute("aria-label") || "").trim();
+                if (!title && /^[a-z0-9]+(?:-[a-z0-9]+)+$/i.test(slug)) title = slug.replace(/-/g, " ");
+                if (!title || title.length > 160) continue;
+                slug = slug.toLowerCase().replace(/[^a-z0-9-]/g, "") || id.toLowerCase();
+                seen[id.toUpperCase()] = true;
                 var imageURL = image ? (image.currentSrc || image.src || "") : "";
                 items.push({ id: id, slug: slug, title: title, image: imageURL });
             }
-            if (items.length) {
-                send(items);
-                return;
-            }
-            if (attempts >= 30) {
-                if (timer) clearInterval(timer);
-                send([]);
-            }
-        }
+            return items;
+        };
+    })();
+    """#
 
-        scan();
+    static let cloudCatalogueJS = #"""
+    (function() {
+        if (window.__gsCloudCatalogue) return;
+        window.__gsCloudCatalogue = true;
+        var deadline = Date.now() + 45000;
+        var timer = null;
+        var lastSignature = "";
+        var accumulated = Object.create(null);
+        function scan() {
+            if (Date.now() >= deadline) { clearInterval(timer); return; }
+            // The modern homepage includes free/ad-supported product cards,
+            // not only the old Game Pass root. Scan the entire document body.
+            var root = document.body;
+            if (!root) return;
+            var items = window.__arcveilReadCloudCards(root);
+            for (var i = 0; i < items.length; i++) {
+                accumulated[items[i].id.toUpperCase()] = items[i];
+            }
+            var merged = Object.keys(accumulated).sort().map(function(key) { return accumulated[key]; });
+            var signature = merged.map(function(item) { return item.id + "|" + item.title; }).join(",");
+            if (!merged.length || signature === lastSignature) return;
+            lastSignature = signature;
+            try {
+                window.webkit.messageHandlers.gamestream.postMessage({ type: "cloudCatalogue", items: merged });
+            } catch (_) {}
+        }
         timer = setInterval(scan, 1500);
+        scan();
     })();
     """#
 
@@ -659,72 +699,7 @@ enum WebScripts {
                 observer = new MutationObserver(scheduleScan);
                 observer.observe(root, { childList: true, subtree: true, characterData: true });
             }
-            var seen = {};
-            var items = [];
-
-            // The current site renders each result as a button or a div, not
-            // as a game link. Its product id is the stable part; the title and
-            // artwork live inside that card. A virtual grid also keeps an
-            // inert measuring copy of each card, which must not become the
-            // result in place of the visible one.
-            var cards = root.querySelectorAll("[data-product-id]");
-            for (var c = 0; c < cards.length; c++) {
-                var card = cards[c];
-                if (card.closest("[data-sentinel], [inert]")) continue;
-                var cardID = (card.getAttribute("data-product-id") || "").trim();
-                if (!/^[A-Za-z0-9]{8,20}$/.test(cardID) || seen[cardID.toUpperCase()]) continue;
-                var cardImage = card.querySelector("img.game-tile-primary-image")
-                    || card.querySelector("img");
-                var titleElement = card.querySelector('[id$="-title"]');
-                var cardTitle = titleElement
-                    ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
-                if (!cardTitle && cardImage) {
-                    cardTitle = (cardImage.getAttribute("alt") || "").trim();
-                }
-                if (!cardTitle) {
-                    titleElement = card.querySelector('[class~="game-title"], [class~="gameTitle"]');
-                    cardTitle = titleElement
-                        ? (titleElement.innerText || titleElement.textContent || "").trim() : "";
-                }
-                if (!cardTitle) continue;
-                var normalized = cardTitle.normalize ? cardTitle.normalize("NFKD") : cardTitle;
-                var cardSlug = normalized.toLowerCase().replace(/[\u0300-\u036f]/g, "")
-                    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || cardID.toLowerCase();
-                seen[cardID.toUpperCase()] = true;
-                var cardImageURL = cardImage
-                    ? (cardImage.currentSrc || cardImage.src || "") : "";
-                items.push({ id: cardID, slug: cardSlug, title: cardTitle, image: cardImageURL });
-            }
-
-            // Keep reading the old link markup as well, so a market which
-            // has not received the new cards does not lose search.
-            var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
-            for (var i = 0; i < links.length; i++) {
-                var link = links[i];
-                var url;
-                try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
-                var parts = url.pathname.split("/").filter(Boolean);
-                // Some results retain the market prefix, e.g. /en-IN/play/games/…
-                var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
-                var slug, id;
-                if (parts.length === offset + 4 && parts[offset] === "play" && parts[offset + 1] === "games") {
-                    slug = parts[offset + 2]; id = parts[offset + 3];
-                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "products") {
-                    id = parts[offset + 1]; slug = parts[offset + 2];
-                } else if (parts.length === offset + 3 && url.hostname === "play.xbox.com" && parts[offset] === "games") {
-                    slug = parts[offset + 1]; id = parts[offset + 2];
-                } else continue;
-                if (!/^[A-Za-z0-9]{8,20}$/.test(id) || seen[id.toUpperCase()]) continue;
-                var titleNode = link.querySelector('[class*="title"]');
-                var title = titleNode ? (titleNode.innerText || "").trim()
-                                      : (link.innerText || "").trim().split("\n")[0].trim();
-                if (!title) continue;
-                seen[id.toUpperCase()] = true;
-                var image = link.querySelector("img");
-                var imageURL = image ? (image.currentSrc || image.src || "") : "";
-                items.push({ id: id, slug: slug, title: title, image: imageURL });
-            }
+            var items = window.__arcveilReadCloudCards(root);
             if (items.length) {
                 var signature = JSON.stringify(items);
                 if (signature !== lastItemsSignature) {
@@ -775,139 +750,37 @@ enum WebScripts {
     (function() {
         if (window.__gsChrome) return;
         window.__gsChrome = true;
-
         var STYLE_ID = "gamestream-stream-chrome";
-        // Deliberately narrow. The previous version hid every
-        // nav[aria-label] and clipped the body, which also hid the stream
-        // menu that Better xCloud adds its button to and clipped its
-        // dialogs — that is why its menu "would not open".
-        var css = [
+        // The verified upstream script owns the legacy HUD, game bar, video
+        // layout, dialog stacking, and overlays. Never blanket-hide its
+        // controls, override its scrolling rules, or sweep its dialogs.
+        var standardCSS = [
             "html, body { background: #000 !important; margin: 0 !important; padding: 0 !important; }",
             "header[role=\"banner\"], footer[role=\"contentinfo\"] { display: none !important; }",
             "video { width: 100% !important; height: 100% !important; object-fit: contain !important; background: #000 !important; }",
-            // Nothing belonging to the enhancement may be clipped or buried.
-            "[class^=\"bx-\"], [class*=\" bx-\"], [id^=\"bx-\"] { overflow: visible !important; }",
-            ".bx-settings-dialog, .bx-centered-dialog, .bx-navigation-dialog, .bx-key-binding-dialog { z-index: 2147483000 !important; }",
-            "#bx-game-bar { z-index: 2147482000 !important; }",
-            // The script disables pointer events on its in-stream button
-            // while the HUD fades, and only restores them when the HUD
-            // reports left: 0px. In this webview that condition often never
-            // holds, so the button stays present and untappable. Forcing it
-            // back is scoped to that one button's subtree, which sits inside
-            // a HUD that is itself unclickable while hidden.
-            "[title=\"Better xCloud\"], [title=\"Better xCloud\"] * { pointer-events: auto !important; }",
-            // The same applies to everything the script opens. Its dialogs
-            // inherit that dead state, so the menu could be opened and read
-            // but not used: no control answered a press and the list would
-            // not scroll. Scoped to dialogs, which exist only while one is
-            // open, so nothing here can reach the game's own touches.
-            ".bx-dialog, .bx-dialog *, .bx-settings-dialog, .bx-settings-dialog *, .bx-centered-dialog, .bx-centered-dialog *, .bx-navigation-dialog, .bx-navigation-dialog *, .bx-key-binding-dialog, .bx-key-binding-dialog * { pointer-events: auto !important; }",
-            // A dialog that cannot scroll is unusable on a phone in
-            // landscape, where the list is taller than the screen.
-            ".bx-dialog, .bx-settings-dialog, .bx-centered-dialog, .bx-navigation-dialog { max-height: 92vh !important; overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; touch-action: pan-y !important; }",
-            // The site's own HUD is redundant now that the app has its own,
-            // and it overlaps it. Hidden with opacity rather than display so
-            // the elements keep their layout and still answer a programmatic
-            // click: quit and the guide are driven by pressing the real
-            // controls, and display:none would be a behaviour change on a
-            // path that already works.
             "#StreamHud { opacity: 0 !important; pointer-events: none !important; }",
-            "#StreamHud button[class^=GripHandle], button[class^=GripHandle], button[class*=\" GripHandle\"] { opacity: 0 !important; pointer-events: none !important; }",
-            "#bx-game-bar { display: none !important; }",
-            // Better xCloud's own stats bar duplicates the app's, in a
-            // different place and a different font, over the game.
-            ".bx-stats-bar { display: none !important; }",
-            // Its failure screen - "Failed to run Better xCloud" with a
-            // "How to fix" link - covers the whole page and stops it. It
-            // appears when the script is not run while the document is
-            // still loading, which is not how the app runs it, but a screen
-            // that blocks the game is not something to leave lying over it.
-            // Keep the upstream failure visible on its supported site.
+            "#StreamHud button[class^=GripHandle], button[class^=GripHandle], button[class*=\" GripHandle\"] { opacity: 0 !important; pointer-events: none !important; }"
         ].join("\n");
-
         function onLaunchPage() {
-            var href = (location.href || "").toLowerCase();
-            // The player lives at /stream/<id>/<slug>. Only the launch URL
-            // was recognised, so on the page where the game actually runs -
-            // and where the enhancement menu opens - none of the styling
-            // that makes the menu usable was applied: it came up with no
-            // z-index, taller than the screen, and below the fold.
-            return href.indexOf("/play/launch") !== -1
-                || href.indexOf("/stream/") !== -1;
+            var path = location.pathname || "";
+            if (location.hostname === "play.xbox.com") return /^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?(?:play\/launch|stream)(?:\/|$)/i.test(path);
+            return location.hostname === "www.xbox.com" &&
+                /^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?play\/launch(?:\/|$)/i.test(path);
         }
-
-        function apply() {
+        function tick() {
             var existing = document.getElementById(STYLE_ID);
-            if (!onLaunchPage()) {
+            if (window.__gsBxInstalled || !onLaunchPage()) {
                 if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
                 return;
             }
+            // Recover if a SPA route replaces its head without changing URL.
             if (!existing) {
                 existing = document.createElement("style");
                 existing.id = STYLE_ID;
+                existing.textContent = standardCSS;
                 (document.head || document.documentElement).appendChild(existing);
             }
-            if (existing.textContent !== css) existing.textContent = css;
         }
-
-        /// The dimming layer behind the enhancement menu outlives it.
-        ///
-        /// Closing the menu with the app's own button already swept this up,
-        /// but closing it with the script's own close button did not, and
-        /// the game was left dimmed until the stream was restarted. Hidden
-        /// rather than removed, and cleared again the moment a dialog is
-        /// genuinely open, so the script keeps control of its own element.
-        function sweepOverlay() {
-            if (!onLaunchPage()) return;
-            // No overlay means there cannot be stale dimming to clean up.
-            // Avoid scanning dialogs and forcing layout/style reads 2x/sec
-            // throughout an otherwise ordinary stream.
-            if (!document.querySelector(".bx-dialog-overlay")) return;
-            var dialogs = document.querySelectorAll(
-                ".bx-settings-dialog, .bx-navigation-dialog, .bx-centered-dialog, .bx-key-binding-dialog"
-            );
-            var open = false;
-            for (var d = 0; d < dialogs.length; d++) {
-                var node = dialogs[d];
-                if (node.classList.contains("bx-gone") || node.getAttribute("aria-hidden") === "true") continue;
-                var style = window.getComputedStyle(node);
-                var box = node.getBoundingClientRect();
-                var opacity = parseFloat(style.opacity || "1");
-                if (style.display !== "none" && style.visibility !== "hidden"
-                    && style.visibility !== "collapse" && opacity > 0.01
-                    && box.width > 8 && box.height > 8) { open = true; break; }
-            }
-            var overlays = document.querySelectorAll(".bx-dialog-overlay");
-            for (var i = 0; i < overlays.length; i++) {
-                var overlay = overlays[i];
-                if (open) {
-                    if (overlay.style.display === "none") {
-                        overlay.style.display = "";
-                        overlay.style.pointerEvents = "";
-                    }
-                } else if (overlay.style.display !== "none") {
-                    overlay.style.display = "none";
-                    overlay.style.pointerEvents = "none";
-                }
-            }
-        }
-
-        // The styling only has to be applied when the page changes, and
-        // the overlay only has to be swept when one is there. Both were
-        // being done twice a second for the whole session, while the game
-        // was playing and the phone was already hot: the styling is
-        // compared against a long string of rules every time, and the page
-        // is searched for an overlay every time.
-        var lastURL = "";
-        function tick() {
-            var href = location.href || "";
-            if (href !== lastURL) {
-                lastURL = href;
-                apply();
-            }
-            sweepOverlay();
-        }
-
         tick();
         setInterval(tick, 1000);
     })();
@@ -2267,8 +2140,10 @@ enum WebScripts {
                 // What can be timed is the origin the session is negotiated
                 // over, which is play.xbox.com.
                 var region = "";
+                var bxVisible = false;
+                try { bxVisible = !!(window.__arcveilBx && window.__arcveilBx.visible()); } catch (_) {}
                 var signature = href + "|" + labels.join("|") + "|" + dialog.join("|")
-                    + "|" + standalone + displayMode + serviceWorker + bx;
+                    + "|" + standalone + displayMode + serviceWorker + bx + "|" + bxVisible;
                 if (signature === lastSignature) return;
                 lastSignature = signature;
                 window.webkit.messageHandlers.gamestream.postMessage({
@@ -2281,7 +2156,8 @@ enum WebScripts {
                     platform: platform,
                     userAgent: ua,
                     bx: bx,
-                    bxVisible: window.__arcveilBx ? window.__arcveilBx.visible() : false,
+                    bxVisible: bxVisible,
+                    bxGeneration: window.__arcveilBxGeneration,
                     region: region,
                     buttons: labels,
                     dialogs: dialog
@@ -2438,16 +2314,46 @@ enum WebScripts {
     })();
     """#
 
+    // WKUserScript does not honor userscript metadata.
+    static let betterXCloudScopeJS = #"""
+    "use strict";
+    window.__arcveilBxAllowed = (function() {
+        if (location.protocol !== "https:" || location.hostname !== "www.xbox.com") return false;
+        var path = location.pathname || "";
+        if (/^\/[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/play(?:\/|$)/i.test(path)) return true;
+        return /^\/[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/auth\/msa\/?$/i.test(path) &&
+            /(?:^|[?&])loggedIn(?:[=&]|$)/i.test(location.search || "");
+    })();
+    """#
+
+    // Keep the upstream script in its original global scope. The exact
+    // wrapper is also verified against the pinned release asset in CI.
+    static let betterXCloudBootstrapPrefixJS = #"""
+    "use strict";
+    if (!window.__arcveilBxAllowed) throw new Error("Better xCloud: skipped unsupported page");
+    window.__gsBxInstalled = true;
+    """#
+
+    static let betterXCloudBootstrapSuffixJS = #"""
+    ;window.__gsBxBootCompleted = true;
+    """#
+
     static let arcveilBxBridgeJS = #"""
     (function() {
         if (window.__arcveilBx) return;
-        function visible() {
+        function dialogNode() {
             var node = document.querySelector(".bx-navigation-dialog:not(.bx-gone)");
-            if (!node || !node.querySelector(".bx-settings-tabs")) return false;
+            return node && node.querySelector(".bx-settings-tabs") ? node : null;
+        }
+        function visible() {
+            var node = dialogNode();
+            if (!node || node.getAttribute("aria-hidden") === "true") return false;
             var style = window.getComputedStyle(node);
             var rect = node.getBoundingClientRect();
             return style.display !== "none" && style.visibility !== "hidden" &&
-                rect.width > 8 && rect.height > 8 && rect.bottom > 0 && rect.right > 0;
+                style.visibility !== "collapse" && parseFloat(style.opacity || "1") > 0.01 &&
+                rect.width > 8 && rect.height > 8 && rect.bottom > 0 && rect.right > 0 &&
+                rect.left < window.innerWidth && rect.top < window.innerHeight;
         }
         function instance() {
             try {
@@ -2456,51 +2362,68 @@ enum WebScripts {
             } catch (_) {}
             return null;
         }
+        function opener() {
+            var button = document.querySelector(".bx-header-settings-button");
+            return button && !button.disabled ? button : null;
+        }
         function status() {
             if (location.hostname !== "www.xbox.com" ||
                 !/^\/(?:[a-z]{2}-[a-z]{2}\/)?play(?:\/|$)/i.test(location.pathname))
                 return "unsupported-site";
+            if (!window.__gsBxInstalled) return "missing-script";
             if (document.querySelector(".bx-reload-overlay")) return "startup-failed";
-            if (instance() || document.querySelector(".bx-header-settings-button")) return "ready";
-            return window.__gsBxInstalled ? "initializing" : "missing-script";
+            // The injection marker alone is not proof the upstream main()
+            // completed. Do not call a partially initialized dialog class.
+            if (!window.__gsBxBootCompleted)
+                return document.readyState === "loading" ? "initializing" : "startup-failed";
+            if ((typeof SettingsDialog !== "undefined" && typeof SettingsDialog.getInstance === "function") || opener()) return "ready";
+            return "initializing";
         }
         function delay() { return new Promise(function(resolve) { setTimeout(resolve, 100); }); }
+        async function waitVisible(wanted, count) {
+            for (var i = 0; i <= count; i++) {
+                if (wanted) {
+                    var node = dialogNode();
+                    if (node) {
+                        node.style.setProperty("position", "fixed", "important");
+                        node.style.setProperty("inset", "0 auto auto 0", "important");
+                        node.style.setProperty("max-height", "100dvh", "important");
+                        node.style.setProperty("max-width", "100vw", "important");
+                        node.style.setProperty("overflow-y", "auto", "important");
+                    }
+                }
+                if (visible() === wanted) return true;
+                if (i < count) await delay();
+            }
+            return false;
+        }
         async function toggle() {
             var initial = status();
             if (initial === "unsupported-site" || initial === "startup-failed" || initial === "missing-script") return initial;
             if (visible()) {
+                var dialog = instance();
+                try { if (dialog && dialog.hide) dialog.hide(); } catch (_) {}
+                if (await waitVisible(false, 8)) return "closed";
                 try {
-                    var dialog = instance();
-                    if (dialog && dialog.hide) dialog.hide();
-                    else if (window.BX_EXPOSED && window.BX_EXPOSED.backButtonPressed) window.BX_EXPOSED.backButtonPressed();
+                    if (window.BX_EXPOSED && window.BX_EXPOSED.backButtonPressed)
+                        window.BX_EXPOSED.backButtonPressed();
                 } catch (_) {}
-                for (var i = 0; i < 8 && visible(); i++) await delay();
-                return visible() ? "still-open" : "closed";
+                return await waitVisible(false, 8) ? "closed" : "still-open";
             }
             for (var j = 0; j < 20 && status() === "initializing"; j++) await delay();
             if (status() !== "ready") return status();
             var api = instance();
-            try {
-                if (api && api.show) api.show();
-                else {
-                    var button = document.querySelector(".bx-header-settings-button");
-                    if (button && !button.disabled) button.click();
-                }
-            } catch (_) {
-                var fallback = document.querySelector(".bx-header-settings-button");
-                if (fallback && !fallback.disabled) fallback.click();
+            if (api && api.show) {
+                try { if (api.focusTab) api.focusTab("stream"); } catch (_) {}
+                try { api.show(); } catch (_) {}
+                if (await waitVisible(true, 20)) return "opened";
             }
-            for (var k = 0; k < 20; k++) {
-                var node = document.querySelector(".bx-navigation-dialog:not(.bx-gone)");
-                if (node && node.querySelector(".bx-settings-tabs")) {
-                    node.style.setProperty("position", "fixed", "important");
-                    node.style.setProperty("inset", "0 auto auto 0", "important");
-                    node.style.setProperty("max-height", "100dvh", "important");
-                    node.style.setProperty("max-width", "100vw", "important");
-                    node.style.setProperty("overflow-y", "auto", "important");
-                    if (visible()) return "opened";
-                }
-                await delay();
+            // The upstream header control invokes the actual settings API.
+            // Try it even when the direct call returned without mounting.
+            if (!dialogNode()) {
+                var button = opener();
+                try { if (button) button.click(); } catch (_) {}
+                if (await waitVisible(true, 20)) return "opened";
             }
             return "menu-not-mounted";
         }
@@ -2510,47 +2433,54 @@ enum WebScripts {
 
     // MARK: - Better xCloud preferences
 
-    /// Writes Better xCloud preferences before the script boots.
-    static func betterXCloudPrefsJS(global: [String: String],
-                                    stream: [String: String]) -> String {
-        func assignments(_ values: [String: String]) -> String {
-            values.map { key, value in
-                "data[\(jsString(key))] = \(jsString(value));"
-            }.joined(separator: "\n                    ")
-        }
+    /// Encode actual upstream types, not strings containing "false" or "0".
+    static func betterXCloudPrefsJS(global: [String: Any],
+                                    stream: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: ["global": global, "stream": stream], options: [.sortedKeys]),
+              let json = String(data: data, encoding: .utf8) else { return "" }
+        return "window.__arcveilBxPreferences = \(json);\n" + betterXCloudPreferenceWriterJS
+    }
 
-        return """
-        (function() {
+    static let betterXCloudPreferenceWriterJS = #"""
+    (function() {
+        if (!window.__arcveilBxAllowed) return;
+        var prefs = window.__arcveilBxPreferences || {};
+        function write(storageKey, updates) {
+            var data = {};
             try {
-                if ((location.host || "").indexOf("xbox.com") === -1) return;
+                var parsed = JSON.parse(localStorage.getItem(storageKey) || "{}");
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+            } catch (_) {}
+            Object.keys(updates || {}).forEach(function(key) {
+                if (key !== "__proto__" && key !== "constructor" && key !== "prototype")
+                    data[key] = updates[key];
+            });
+            localStorage.setItem(storageKey, JSON.stringify(data));
+        }
+        try {
+            write("BetterXcloud", prefs.global);
+            write("BetterXcloud.Stream", prefs.stream);
+        } catch (_) {}
+    })();
+    """#
 
-                function write(storageKey, apply) {
-                    var data = {};
-                    try {
-                        data = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
-                    } catch (e) { data = {}; }
-                    apply(data);
-                    localStorage.setItem(storageKey, JSON.stringify(data));
+    static let betterXCloudPurgeOnceJS = #"""
+    (function() {
+        var token = window.__arcveilBxPurgeToken;
+        if (!window.__arcveilBxAllowed || typeof token !== "string" || !token) return;
+        var marker = "Arcveil.BetterXCloud.PurgeToken";
+        try {
+            if (localStorage.getItem(marker) !== token) {
+                for (var i = localStorage.length - 1; i >= 0; i--) {
+                    var key = localStorage.key(i);
+                    if (key && key.indexOf("BetterXcloud") === 0) localStorage.removeItem(key);
                 }
-
-                write("BetterXcloud", function(data) {
-                    \(assignments(global))
-                });
-                write("BetterXcloud.Stream", function(data) {
-                    \(assignments(stream))
-                });
-            } catch (e) {}
-        })();
-        """
-    }
-
-    /// JSON is a subset of JavaScript literals, so this is a safe way to embed
-    /// arbitrary user-visible values without hand-rolling escape rules.
-    private static func jsString(_ value: String) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: [value], options: [])
-        guard let data, var text = String(data: data, encoding: .utf8) else { return "\"\"" }
-        text.removeFirst()
-        text.removeLast()
-        return text
-    }
+                localStorage.setItem(marker, token);
+            }
+            window.webkit.messageHandlers.gamestream.postMessage({ type: "bxPurgeComplete", token: token });
+        } catch (_) {
+            // No acknowledgment on failure: retain the request for retry.
+        }
+    })();
+    """#
 }

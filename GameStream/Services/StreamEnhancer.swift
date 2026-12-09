@@ -30,6 +30,7 @@ enum StreamEnhancer {
         var saturation: Int           // percent
         var contrast: Int             // percent
         var hideTouchControls: Bool
+        var legacyUpstream: Bool = false
     }
 
     static func json(_ configuration: Configuration) -> String {
@@ -38,10 +39,10 @@ enum StreamEnhancer {
     }
 
     static func script(_ configuration: Configuration) -> String {
-        "window.__gsEnhanceConfig = \(json(configuration));\n" + core
+        "window.__gsEnhanceConfig = \(json(configuration));\n" + streamEnhancerCoreJS
     }
 
-    private static let core = #"""
+    private static let streamEnhancerCoreJS = #"""
     (function() {
         if (window.__gsEnhance) return;
         window.__gsEnhance = true;
@@ -208,14 +209,14 @@ enum StreamEnhancer {
                 pc.setLocalDescription = function(description) {
                     var rest = Array.prototype.slice.call(arguments, 1);
                     try {
-                        if (description && description.sdp) {
-                            description = {
-                                type: description.type,
-                                sdp: edit(description.sdp)
-                            };
+                        if (config.enabled && description && description.sdp) {
+                            var edited = edit(description.sdp);
+                            if (edited !== description.sdp) {
+                                description = { type: description.type, sdp: edited };
+                            }
                         }
                     } catch (e) {}
-                    return setLocal.apply(null, [description].concat(rest));
+                    return arguments.length === 0 ? setLocal() : setLocal.apply(null, [description].concat(rest));
                 };
 
                 var setRemote = pc.setRemoteDescription.bind(pc);
@@ -235,7 +236,7 @@ enum StreamEnhancer {
                             }
                         }
                     } catch (e) {}
-                    return setRemote.apply(null, [description].concat(rest));
+                    return arguments.length === 0 ? setRemote() : setRemote.apply(null, [description].concat(rest));
                 };
 
                 return pc;
@@ -294,8 +295,14 @@ enum StreamEnhancer {
                 rules.push("video { filter: " + parts.join(" ") + " !important; }");
             }
             if (config.hideTouchControls) {
-                rules.push("#TouchControls, [class*=\"TouchControl\"], "
-                           + "[class*=\"touch-control\"] { display: none !important; }");
+                if (config.legacyUpstream) {
+                    // Upstream uses the Babylon canvas parent to hide its own
+                    // touch overlay. Scope the native override to that surface.
+                    rules.push("#BabylonCanvasContainer-main, :has(> #BabylonCanvasContainer-main) { visibility: hidden !important; pointer-events: none !important; }");
+                } else {
+                    rules.push("#TouchControls, [class*=\"TouchControl\"], "
+                               + "[class*=\"touch-control\"] { display: none !important; }");
+                }
             }
 
             var style = document.getElementById(STYLE_ID);

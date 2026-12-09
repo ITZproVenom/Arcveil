@@ -62,20 +62,11 @@ struct XboxWebView: UIViewRepresentable {
             }
         }
 
-        /// Wipes what Better xCloud stored inside the page.
-        ///
-        /// A live page is cleaned immediately; the flag makes the next page
-        /// clean itself before the script runs, which is the case that
-        /// matters when nothing is streaming at the time.
+        /// Schedule a single purge on the verified legacy origin before its
+        /// script boots. Do not clear unrelated storage or race a live page.
         func purgeBetterXCloudStorage() {
-            UserDefaults.standard.set(true, forKey: "betterXCloud.purgePending")
-            guard let view = streamView else { return }
-            view.evaluateJavaScript(BetterXCloud.purgeJS) { result, _ in
-                let removed = (result as? String) ?? ""
-                AppLog.shared.info("betterxcloud", removed.isEmpty
-                                   ? "nothing stored in the page to clear"
-                                   : "cleared from the page: \(removed)")
-            }
+            UserDefaults.standard.set(UUID().uuidString, forKey: "betterXCloud.purgeToken")
+            UserDefaults.standard.removeObject(forKey: "betterXCloud.purgePending")
         }
 
         /// Runs a snippet and hands back what it evaluated to.
@@ -215,13 +206,20 @@ struct XboxWebView: UIViewRepresentable {
     private func loadStream(_ webView: WKWebView, coordinator: Coordinator) {
         let generation = coordinator.reloadToken
         let requestURL = url
-        let needsScript = StreamCoordinator.shared.usesLegacyBetterXCloud && requestURL.host == "www.xbox.com" && BetterXCloud.shared.cachedScript == nil
+        let requiresLegacy = StreamCoordinator.shared.usesLegacyBetterXCloud && requestURL.host == "www.xbox.com"
+        let needsScript = requiresLegacy && BetterXCloud.shared.cachedScript == nil
         Task { @MainActor in
             if needsScript { await BetterXCloud.shared.refreshIfNeeded() }
             guard Registry.shared.streamView === webView,
                   webView.navigationDelegate === coordinator,
                   coordinator.reloadToken == generation,
-                  coordinator.loadedURL == requestURL else { return }
+                  coordinator.loadedURL == requestURL,
+                  case .connecting = StreamCoordinator.shared.phase else { return }
+            if requiresLegacy && BetterXCloud.shared.cachedScript == nil {
+                AppLog.shared.warn("betterxcloud", "verified script unavailable; legacy launch stopped before navigation")
+                StreamCoordinator.shared.streamFailed(message: "Better xCloud could not be downloaded or verified. Retry, or choose Standard player.")
+                return
+            }
             coordinator.legacyRoute = LegacyXboxRoute()
             let controller = webView.configuration.userContentController
             controller.removeAllUserScripts()
@@ -278,14 +276,14 @@ struct XboxWebView: UIViewRepresentable {
         }
 
         if role == .searchResults {
-            controller.addUserScript(WKUserScript(source: WebScripts.xboxSearchResultsJS,
+            controller.addUserScript(WKUserScript(source: WebScripts.cloudCardReaderJS + "\n" + WebScripts.xboxSearchResultsJS,
                                                   injectionTime: .atDocumentEnd,
                                                   forMainFrameOnly: true))
             return
         }
 
         if role == .cloudCatalogue {
-            controller.addUserScript(WKUserScript(source: WebScripts.cloudCatalogueJS,
+            controller.addUserScript(WKUserScript(source: WebScripts.cloudCardReaderJS + "\n" + WebScripts.cloudCatalogueJS,
                                                   injectionTime: .atDocumentEnd,
                                                   forMainFrameOnly: true))
             return
@@ -328,32 +326,35 @@ struct XboxWebView: UIViewRepresentable {
             source: StreamEnhancer.script(settings.enhancerConfiguration()),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true))
-        // The input configuration leaves the page over the network, so the
-        // wrapper has to be in place before the site builds its session.
-        //
-        // It used to be installed only when touch controls were set to
-        // "every game", so with the ordinary setting - "when offered" - the
-        // request was never made at all and the page never sent an input
-        // configuration to patch. The wrapper asks for touch input; whether
-        // the on-screen controls are shown is the separate question the
-        // setting decides.
-        // The session settings - HEVC, the resolution, the bitrate ceiling -
-        // are asked for whatever the touch setting says. Only the touch
-        // fields themselves are conditional, and the script is told which.
-        controller.addUserScript(WKUserScript(
-            source: "window.__gsWantTouch = "
-                + (settings.touchControls != .hidden ? "true" : "false") + ";",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true))
-        controller.addUserScript(WKUserScript(source: WebScripts.touchInputJS,
-                                              injectionTime: .atDocumentStart,
-                                              forMainFrameOnly: true))
+        // On the standard route Arcveil owns configuration overrides. On
+        // the legacy route Better xCloud intercepts those same requests.
+        // Do not stack two mutators on the same response.
+        if !StreamCoordinator.shared.usesLegacyBetterXCloud {
+            controller.addUserScript(WKUserScript(
+                source: "window.__gsWantTouch = "
+                    + (settings.touchControls != .hidden ? "true" : "false") + ";",
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true))
+            controller.addUserScript(WKUserScript(source: WebScripts.touchInputJS,
+                                                  injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true))
+        }
         // Upstream Better xCloud runs only on the explicitly selected legacy
         // player. Keep it isolated from the native enhancement path.
         if StreamCoordinator.shared.usesLegacyBetterXCloud {
-            if UserDefaults.standard.bool(forKey: "betterXCloud.purgePending") {
-                UserDefaults.standard.set(false, forKey: "betterXCloud.purgePending")
-                controller.addUserScript(WKUserScript(source: BetterXCloud.purgeJS,
+            controller.addUserScript(WKUserScript(source: "window.__arcveilBxGeneration = \(coordinator.reloadToken);\n" + WebScripts.betterXCloudScopeJS,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            let defaults = UserDefaults.standard
+            if defaults.bool(forKey: "betterXCloud.purgePending"),
+               defaults.string(forKey: "betterXCloud.purgeToken") == nil {
+                defaults.set(UUID().uuidString, forKey: "betterXCloud.purgeToken")
+                defaults.removeObject(forKey: "betterXCloud.purgePending")
+            }
+            if let token = defaults.string(forKey: "betterXCloud.purgeToken"),
+               let uuid = UUID(uuidString: token) {
+                let source = "window.__arcveilBxPurgeToken = '\(uuid.uuidString)';\n"
+                    + WebScripts.betterXCloudPurgeOnceJS
+                controller.addUserScript(WKUserScript(source: source,
                                                       injectionTime: .atDocumentStart,
                                                       forMainFrameOnly: true))
             }
@@ -362,9 +363,10 @@ struct XboxWebView: UIViewRepresentable {
                 stream: settings.betterXCloudStreamPreferences()),
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
             if let script = BetterXCloud.shared.cachedScript {
-                controller.addUserScript(WKUserScript(source: "window.__gsBxInstalled = true;",
-                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
-                controller.addUserScript(WKUserScript(source: script,
+                // Preserve upstream global declarations for the patcher.
+                let guarded = WebScripts.betterXCloudBootstrapPrefixJS + "\n" + script
+                    + "\n" + WebScripts.betterXCloudBootstrapSuffixJS
+                controller.addUserScript(WKUserScript(source: guarded,
                     injectionTime: .atDocumentStart, forMainFrameOnly: true))
             } else {
                 AppLog.shared.warn("betterxcloud", "verified userscript unavailable for legacy navigation")
@@ -464,6 +466,17 @@ struct XboxWebView: UIViewRepresentable {
                               "enhance", "clipChunk", "clipEnd", "clipFailed", "pageSignals",
                               "touchInput", "rumble", "rumbleCaps", "autoStart", "autoStartMiss"]
             if streamOnly.contains(type), role != .stream { return }
+            if type == "bxPurgeComplete" {
+                guard role == .stream, message.frameInfo.isMainFrame,
+                      message.webView === Registry.shared.streamView,
+                      message.frameInfo.request.url?.scheme == "https",
+                      message.frameInfo.request.url?.host == "www.xbox.com",
+                      let token = body["token"] as? String,
+                      UserDefaults.standard.string(forKey: "betterXCloud.purgeToken") == token else { return }
+                UserDefaults.standard.removeObject(forKey: "betterXCloud.purgeToken")
+                log.info("betterxcloud", "legacy storage purge acknowledged")
+                return
+            }
             if type == "gamepadBridgeReady" {
                 guard role == .stream, message.frameInfo.isMainFrame,
                       let webView = message.webView,
@@ -473,8 +486,13 @@ struct XboxWebView: UIViewRepresentable {
             }
             if type == "pageSignals", role == .stream, message.frameInfo.isMainFrame,
                let webView = message.webView, webView === Registry.shared.streamView,
-               let visible = body["bxVisible"] as? Bool {
-                StreamCoordinator.shared.syncEnhancementVisibility(visible)
+               body["bxGeneration"] as? Int == reloadToken {
+                if let status = body["bx"] as? String {
+                    StreamCoordinator.shared.reportBetterXCloudStatus(status)
+                }
+                if let visible = body["bxVisible"] as? Bool {
+                    StreamCoordinator.shared.syncEnhancementVisibility(visible)
+                }
             }
             handle(type: type, body: body)
         }
@@ -677,7 +695,10 @@ struct XboxWebView: UIViewRepresentable {
                 }
                 // Server-side redirects can settle without an action-policy
                 // callback. The legacy launch can also land on its store page.
-                let isStore = page.host == "www.xbox.com" && page.path.contains("/play/games/")
+                if legacyRoute.consumeLegacyLaunch(page, target: target) {
+                    log.info("betterxcloud", "migration returned directly to the requested game")
+                }
+                let isStore = LegacyXboxRoute.isLegacyStore(page)
                 let decision = isStore && !legacyRoute.resetAttempted
                     ? legacyRoute.requestReset() : legacyRoute.decide(page)
                 if decision == .reset {

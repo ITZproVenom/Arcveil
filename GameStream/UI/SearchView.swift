@@ -281,13 +281,16 @@ struct SearchView: View {
                             .padding(.horizontal, Theme.pageInset)
                     }
                 }
-            case "empty":
+            case "empty" where !matchesLocalCatalog(clean):
                 EmptyNotice(systemImage: "magnifyingglass",
                             title: "No Xbox results",
                             message: liveSearchMessage.isEmpty
                                 ? "Xbox Cloud Gaming returned no matches for ‘\(clean)’."
                                 : liveSearchMessage,
                             actionTitle: "Search again") { openXboxResults() }
+            case "empty" where matchesLocalCatalog(clean),
+                 "error" where matchesLocalCatalog(clean):
+                EmptyView()
             default:
                 ErrorNotice(title: "Xbox search unavailable",
                             message: liveSearchMessage.isEmpty
@@ -322,6 +325,10 @@ struct SearchView: View {
             }
         }
         .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func matchesLocalCatalog(_ clean: String) -> Bool {
+        !localGames.isEmpty && clean == query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func refreshLocalResults() {
@@ -385,7 +392,13 @@ struct SearchView: View {
             receivedLiveCards = receivedLiveCards || !games.isEmpty
             // Virtualized lists can replace an earlier page of cards. Keep
             // matching IDs already seen, and prefer richer catalog metadata.
-            let incoming = games.map { catalog.game(id: $0.id) ?? $0 }
+            let incoming = games.map { game in
+                if let cached = catalog.game(id: game.id),
+                   SearchTitleKey(game: cached).score(SearchQuery(submittedSearchQuery)) != nil {
+                    return cached
+                }
+                return game
+            }
             liveGames = SearchTitleKey.ranked(incoming + liveGames, for: submittedSearchQuery, limit: incoming.count + liveGames.count)
             if !liveGames.isEmpty { liveSearchStatus = "results" }
             if status == "complete" { finishLiveSearch() }
@@ -409,9 +422,12 @@ struct SearchView: View {
         submittedSearchURL = nil
         if !liveGames.isEmpty {
             liveSearchStatus = "results"
-        } else if explicitEmpty || receivedLiveCards {
+        } else if explicitEmpty {
             liveSearchStatus = "empty"
-            liveSearchMessage = "No matching titles were found in the Xbox results."
+            liveSearchMessage = "Xbox returned no live matches. Local catalog matches may still be available."
+        } else if receivedLiveCards {
+            liveSearchStatus = "error"
+            liveSearchMessage = "Xbox returned unrelated cards instead of matching search results. Try again or use the local catalog."
         } else {
             liveSearchStatus = "error"
             liveSearchMessage = error.isEmpty

@@ -18,11 +18,13 @@ struct LegacyXboxRoute {
 
     mutating func decide(_ url: URL) -> Decision {
         guard url.scheme == "https", url.host == "play.xbox.com" else { return .allow }
-        let path = url.path.lowercased()
-        if path == "/migration/clear", awaitingLegacyHome { return .allow }
-        // Allow the site's authentication callback; it is not a player route.
-        if path.hasPrefix("/auth/") { return .allow }
-        if path.hasPrefix("/login") || path.hasPrefix("/signin") { return .allow }
+        let parts = Self.routeComponents(url)
+        if parts == ["migration", "clear"], awaitingLegacyHome { return .allow }
+        // Authentication can be localized and may omit the final slash.
+        // Do not mistake that navigation for a migration back to the preview.
+        if let first = parts.first, ["auth", "login", "signin"].contains(first) {
+            return .allow
+        }
         return requestReset()
     }
 
@@ -35,9 +37,38 @@ struct LegacyXboxRoute {
 
     mutating func consumeLegacyHome(_ url: URL) -> Bool {
         guard awaitingLegacyHome, url.scheme == "https", url.host == "www.xbox.com" else { return false }
-        let components = url.path.split(separator: "/").map { $0.lowercased() }
-        guard components == ["play"] || (components.count == 2 && components[1] == "play") else { return false }
+        guard Self.routeComponents(url) == ["play"] else { return false }
         awaitingLegacyHome = false
         return true
+    }
+
+    // A migration may return directly to the requested title rather than home.
+    // In that case do not reload the game a second time.
+    mutating func consumeLegacyLaunch(_ url: URL, target: URL) -> Bool {
+        guard awaitingLegacyHome, url.scheme == "https", url.host == "www.xbox.com",
+              target.host == "www.xbox.com", target.scheme == "https" else { return false }
+        let parts = Self.routeComponents(url)
+        let expected = Self.routeComponents(target)
+        guard parts.count == 4, expected.count == 4,
+              parts.prefix(2).elementsEqual(["play", "launch"]),
+              expected.prefix(2).elementsEqual(["play", "launch"]),
+              parts.last == expected.last else { return false }
+        awaitingLegacyHome = false
+        return true
+    }
+
+    static func isLegacyStore(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.host == "www.xbox.com" else { return false }
+        let parts = routeComponents(url)
+        return parts.count == 4 && parts.prefix(2).elementsEqual(["play", "games"])
+    }
+
+    private static func routeComponents(_ url: URL) -> [String] {
+        var parts = url.path.split(separator: "/").map { $0.lowercased() }
+        if let first = parts.first,
+           first.range(of: #"^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$"#, options: .regularExpression) != nil {
+            parts.removeFirst()
+        }
+        return parts
     }
 }

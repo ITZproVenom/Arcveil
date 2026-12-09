@@ -113,7 +113,7 @@ struct StreamView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity)
             }
-            if stream.phase == .playing, showingControls, !showingEnhancements {
+            if stream.phase == .playing, showingControls, !showingEnhancements, !stream.enhancementMenuOpen {
                 hud
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
@@ -177,10 +177,18 @@ struct StreamView: View {
         // worked. The controls hide themselves on a timer and the grab
         // handle above brings them back.
         .onChange(of: stream.overlayRequest) { _, _ in
-            guard stream.phase == .playing else { return }
+            guard stream.phase == .playing, !stream.enhancementMenuOpen else { return }
             showingEnhancements = false
             withAnimation(.smooth(duration: 0.25)) { showingControls = true }
             scheduleHide()
+        }
+        .onChange(of: stream.enhancementMenuOpen) { _, open in
+            if open {
+                hideTask?.cancel()
+                showingControls = false
+                showingEnhancements = false
+                gamepad.clearTouchInput()
+            }
         }
         // Anything of the app's that is on screen would be recorded, so
         // the recorder is told about all of it and leaves those frames out.
@@ -389,7 +397,7 @@ struct StreamView: View {
                         else { gamepad.showVirtualControls() }
                     }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
-                    command("Better xCloud", "slider.horizontal.2.square") {
+                    command(stream.usesLegacyBetterXCloud ? "Better xCloud" : "Enable Better xCloud", "slider.horizontal.2.square") {
                         closeMenu()
                         if stream.usesLegacyBetterXCloud { stream.toggleEnhancementMenu() }
                         else { showingEnhancements = true }
@@ -457,6 +465,11 @@ struct StreamView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if stream.usesLegacyBetterXCloud {
+                        LabeledContent("Better xCloud", value: stream.betterXCloudStatus)
+                        Text("The upstream legacy player manages picture, codec and bitrate options. Open its real settings menu to change them.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
                     Toggle("Picture adjustments", isOn: $settings.enhancerEnabled)
                     if settings.enhancerEnabled {
                         enhancementSlider("Sharpness", value: $settings.sharpness, range: 0...5)
@@ -479,8 +492,11 @@ struct StreamView: View {
                         stream.retry()
                     }
                     .buttonStyle(.borderedProminent)
+                    }
                     Divider()
                     if !stream.usesLegacyBetterXCloud {
+                        Text("Better xCloud is not running on the standard player.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Button("Reconnect with Better xCloud") {
                             showingEnhancements = false
                             stream.reconnectWithBetterXCloud()
@@ -497,6 +513,11 @@ struct StreamView: View {
                         .buttonStyle(.bordered)
                         Text("Upstream options require a compatible legacy Xbox page.")
                             .font(.caption).foregroundStyle(.secondary)
+                        Button("Reconnect with standard player") {
+                            showingEnhancements = false
+                            stream.retryWithoutBetterXCloud()
+                        }
+                        .buttonStyle(.bordered)
                     }
                 }
                 .font(.subheadline)

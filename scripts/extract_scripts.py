@@ -17,7 +17,7 @@ SOURCE = os.path.join(ROOT, "GameStream", "Core", "WebScripts.swift")
 RUMBLE = os.path.join(ROOT, "GameStream", "Services", "Rumble.swift")
 
 WANTED = ["touchInputJS", "cloudServersJS", "gamepadBridgeJS", "streamChromeJS",
-          "streamCommandsJS", "arcveilBxBridgeJS", "xboxSearchResultsJS", "cloudCatalogueJS",
+          "streamEnhancerCoreJS", "streamCommandsJS", "arcveilBxBridgeJS", "betterXCloudScopeJS", "betterXCloudBootstrapPrefixJS", "betterXCloudBootstrapSuffixJS", "betterXCloudPreferenceWriterJS", "betterXCloudPurgeOnceJS", "xboxSearchResultsJS", "cloudCatalogueJS",
           "autoStartJS", "captureJS", "clipJS", "pageSignalsJS", "streamStateJS"]
 
 
@@ -39,6 +39,7 @@ def main():
     os.makedirs(outdir, exist_ok=True)
     scripts = extract(SOURCE)
     scripts.update(extract(RUMBLE))
+    scripts.update(extract(os.path.join(ROOT, "GameStream", "Services", "StreamEnhancer.swift")))
     written = []
     for name in WANTED:
         if name not in scripts:
@@ -46,6 +47,8 @@ def main():
             continue
         path = os.path.join(outdir, name + ".js")
         with open(path, "w", encoding="utf-8") as handle:
+            if name in ("xboxSearchResultsJS", "cloudCatalogueJS"):
+                handle.write(scripts["cloudCardReaderJS"] + "\n")
             handle.write(scripts[name])
         written.append(path)
     print(f"extracted {len(written)} scripts into {outdir}")

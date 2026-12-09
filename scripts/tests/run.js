@@ -47,7 +47,15 @@ const suites = [
     ['gamepad.test.js', 'gamepadBridgeJS.js'],
     ['stream_commands.test.js', 'streamCommandsJS.js'],
     ['arcveil_bx.test.js', 'arcveilBxBridgeJS.js'],
-    ['search.test.js', 'xboxSearchResultsJS.js']
+    ['bx_scope.test.js', 'betterXCloudScopeJS.js'],
+    ['rtc_owner.test.js', 'streamEnhancerCoreJS.js'],
+    ['bx_prefs.test.js', 'betterXCloudPreferenceWriterJS.js'],
+    ['bx_purge.test.js', 'betterXCloudPurgeOnceJS.js'],
+    ['bx_chrome.test.js', 'streamChromeJS.js'],
+    ['bx_touch_surface.test.js', 'streamEnhancerCoreJS.js'],
+    ['bx_page_signals.test.js', 'pageSignalsJS.js'],
+    ['search.test.js', 'xboxSearchResultsJS.js'],
+    ['cloud_catalogue.test.js', 'cloudCatalogueJS.js']
 ];
 for (const [test, script] of suites) {
     const testPath = path.join(root, 'scripts', 'tests', test);
@@ -90,6 +98,16 @@ try {
 } catch (e) {
     failed++;
     console.log('FAIL names.test.js');
+    console.log(String(e.stdout || '') + String(e.stderr || ''));
+}
+
+// Verify the actual pinned upstream release, not just synthetic DOM mocks.
+try {
+    const output = run('node', [path.join(root, 'scripts', 'tests', 'bx_upstream_contract.test.js'), root, outdir]);
+    console.log(output.trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL Better xCloud pinned upstream contract');
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 
