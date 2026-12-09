@@ -1,0 +1,91 @@
+name: Release approved Arcveil beta on green CI
+
+on:
+  workflow_run:
+    workflows: [Build Arcveil iOS Beta IPA]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: arcveil-beta-merge
+  cancel-in-progress: false
+
+jobs:
+  merge-and-build:
+    if: >-
+      github.repository == 'ITZproVenom/Arcveil' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the approved PR and request a beta build
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          run_id=$(jq -er '.workflow_run.id' "$GITHUB_EVENT_PATH")
+          run=$(gh api "repos/$repo/actions/runs/$run_id")
+          workflow_id=$(gh api "repos/$repo/actions/workflows/build-ipa.yml" --jq .id)
+          if ! jq -e --argjson id "$workflow_id" --slurpfile event "$GITHUB_EVENT_PATH" '
+            .workflow_id == $id and .event == "pull_request" and
+            .status == "completed" and .conclusion == "success" and
+            .run_attempt == $event[0].workflow_run.run_attempt and
+            .head_repository.id == $event[0].repository.id
+          ' <<<"$run" >/dev/null; then
+            echo "Not the current successful Arcveil beta PR run."
+            exit 0
+          fi
+          head_sha=$(jq -er .head_sha <<<"$run")
+          branch=$(jq -er .head_branch <<<"$run")
+          owner=${repo%%/*}
+          prs=$(gh api --method GET "repos/$repo/pulls" -f state=open -f base=main -f head="$owner:$branch")
+          number=$(jq -r 'if length == 1 then .[0].number else empty end' <<<"$prs")
+          if [[ -z "$number" ]]; then
+            echo "No matching open PR."
+            exit 0
+          fi
+          pr=$(gh api "repos/$repo/pulls/$number")
+          base_sha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+          if ! jq -e --argjson number "$number" --arg base "$base_sha" '
+            any(.pull_requests[]?; .number == $number and .base.ref == "main" and .base.sha == $base)
+          ' <<<"$run" >/dev/null; then
+            echo "The successful run does not attest to the current main base."
+            exit 0
+          fi
+          if ! jq -e --arg head "$head_sha" --arg base "$base_sha" --arg repo "$repo" --arg owner "$owner" '
+            .state == "open" and .draft == false and .mergeable == true and
+            .user.login == $owner and .head.repo.full_name == $repo and
+            .base.repo.full_name == $repo and .base.ref == "main" and
+            .head.sha == $head and .base.sha == $base and
+            ((.body // "") | gsub("\\r"; "") | split("\\n") |
+              map(select(. == "Arcveil beta auto-publish approved")) | length == 1) and
+            ((.body // "") | gsub("\\r"; "") | split("\\n") |
+              map(select(startswith("Approved head SHA: "))) == ["Approved head SHA: " + $head]) and
+            ((.body // "") | gsub("\\r"; "") | split("\\n") |
+              map(select(startswith("Validated base SHA: "))) == ["Validated base SHA: " + $base])
+          ' <<<"$pr" >/dev/null; then
+            echo "PR head, approval, base, or mergeability did not match."
+            exit 0
+          fi
+          if [[ "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" != "$base_sha" ]]; then
+            echo "Main advanced during validation."
+            exit 0
+          fi
+          result=$(gh api --method PUT "repos/$repo/pulls/$number/merge" -f sha="$head_sha" -f merge_method=squash)
+          merged_sha=$(jq -er 'select(.merged == true) | .sha' <<<"$result")
+          parent_sha=$(gh api "repos/$repo/commits/$merged_sha" --jq '.parents[0].sha')
+          if [[ "$parent_sha" != "$base_sha" ]]; then
+            echo '::error::Main changed during the merge. The merged commit will not be published automatically.'
+            exit 1
+          fi
+          # GITHUB_TOKEN merges do not fire push workflows. Dispatch explicitly.
+          gh workflow run build-ipa.yml --repo "$repo" --ref main -f expected_sha="$merged_sha"
