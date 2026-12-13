@@ -58,3 +58,35 @@ enum CatalogRegion: String, CaseIterable, Identifiable, Sendable {
         }
     }
 }
+
+/// The native feeds and their cache must use the same market as Settings.
+struct CatalogMarket: Equatable, Sendable {
+    let code: String
+    let language: String
+    let automatic: Bool
+
+    init(_ region: CatalogRegion, locale: Locale = .current) {
+        automatic = region == .defaultRegion
+        let device = locale.region?.identifier.uppercased() ?? "US"
+        let localCode = device.count == 2 ? device : "US"
+        code = automatic ? localCode : region.bypassCode.uppercased()
+        let lang = locale.language.languageCode?.identifier.lowercased() ?? "en"
+        language = "\(lang)-\(localCode.lowercased())"
+    }
+
+    var cacheName: String { "catalog-v2-\(code)-\(language)-\(automatic ? "auto" : "selected").json" }
+
+    /// Preserve editorial order even when a successful HTTP response omits
+    /// some products. A complete feed may still retire a departed game.
+    static func reconcile(ids: [String], fresh: [Game], cached: [Game], incomplete: Bool) -> [Game] {
+        var byID = Dictionary(cached.map { ($0.id.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        for game in fresh { byID[game.id.uppercased()] = game }
+        var seen = Set<String>()
+        let ordered = ids + (incomplete ? cached.map(\.id) : [])
+        return ordered.compactMap { id in
+            let key = id.uppercased()
+            guard seen.insert(key).inserted else { return nil }
+            return byID[key]
+        }
+    }
+}

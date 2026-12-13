@@ -16,12 +16,12 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-                    if let error = catalog.errorMessage, catalog.games.isEmpty {
+                    if let error = catalog.errorMessage {
                         ErrorNotice(title: "Catalog unavailable", message: error) {
                             Task { await catalog.refresh() }
                         }
                         .padding(.horizontal, Theme.pageInset)
-                    } else if catalog.games.isEmpty && catalog.isLoading {
+                    } else if catalog.updatedAt == nil && catalog.isLoading {
                         LoadingNotice()
                             .padding(.horizontal, Theme.pageInset)
                     }

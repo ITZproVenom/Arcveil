@@ -23,7 +23,7 @@ enum DeepLink {
         switch host {
         case "play" where !value.isEmpty: return .play(value)
         case "game" where !value.isEmpty: return .open(value)
-        case "search": return .search(value.removingPercentEncoding ?? value)
+        case "search": return .search(value)
         case "library": return .library
         default: return nil
         }
@@ -46,15 +46,26 @@ enum DeepLink {
         // loaded, which on a cold start is most of the time, and the games
         // someone is most likely to ask for by name are the ones already in
         // their own library.
+        guard !identifier.isEmpty else { return nil }
         let library = LibraryStore.shared
-        let all = catalog.games + library.recents + library.favorites + library.queue
+        let all = catalog.games + library.recents + library.favorites + library.queue + library.pinned
+        if let link = DirectLaunch.productID(inLink: identifier) {
+            return catalog.game(id: link.id) ?? library.knownGame(id: link.id)
+                ?? DirectLaunch.game(forID: link.id, slug: link.slug)
+        }
         if let exact = all.first(where: { $0.matches(id: identifier) }) { return exact }
         if let remembered = library.knownGame(id: identifier) { return remembered }
         if let slug = all.first(where: { $0.slug.caseInsensitiveCompare(identifier) == .orderedSame }) {
             return slug
         }
-        let needle = identifier.lowercased()
-        return all.first { $0.title.lowercased() == needle }
-            ?? all.first { $0.title.lowercased().contains(needle) }
+        if let exact = all.first(where: { $0.title.localizedCaseInsensitiveCompare(identifier) == .orderedSame }) {
+            return exact
+        }
+        if SearchQuery.looksLikeRawProductCode(identifier), let id = DirectLaunch.productID(in: identifier) {
+            return DirectLaunch.game(forID: id)
+        }
+        // Avoid launching an arbitrary edition for an ambiguous title.
+        let matches = SearchTitleKey.ranked(all, for: identifier, limit: 2)
+        return matches.count == 1 ? matches.first : nil
     }
 }

@@ -641,6 +641,7 @@ final class AppSettings: ObservableObject {
     /// until the next launch. Rumble is carried the same way: it is read
     /// from two globals that were only ever written when the page loaded.
     private func applyToLiveStream() {
+        guard XboxWebView.Registry.shared.streamView != nil else { return }
         let config = StreamEnhancer.json(enhancerConfiguration())
         XboxWebView.Registry.shared.run(
             "window.__gsEnhanceApply && window.__gsEnhanceApply(\(config));"

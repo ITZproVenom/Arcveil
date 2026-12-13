@@ -42,6 +42,12 @@ console.log('');
 
 // 3. The three that decide what the page is told.
 const suites = [
+    ['autostart.test.js', 'autoStartJS.js'],
+    ['clip.test.js', 'clipJS.js'],
+    ['auth_probe.test.js', 'authProbeJS.js'],
+    ['navigation.test.js', 'navigationBridgeJS.js'],
+    ['stream_lifecycle.test.js', 'streamStateJS.js'],
+    ['stream_stats.test.js', 'streamStatsJS.js'],
     ['session.test.js', 'touchInputJS.js'],
     ['cloud_servers.test.js', 'cloudServersJS.js'],
     ['gamepad.test.js', 'gamepadBridgeJS.js'],
@@ -135,13 +141,18 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 try {
+    const catalog = path.join(outdir, 'market-checks');
+    run('swiftc', [path.join(root, 'GameStream', 'Models', 'Game.swift'),
+                   path.join(root, 'GameStream', 'Services', 'CatalogRegion.swift'),
+                   path.join(root, 'scripts', 'tests', 'catalog_market.swift'), '-o', catalog]);
+    console.log(run(catalog, []).trim());
     const binary = path.join(outdir, 'search-matcher-checks');
     run('swiftc', [path.join(root, 'GameStream', 'Models', 'Game.swift'),
                    path.join(root, 'scripts', 'tests', 'search_matcher.swift'), '-o', binary]);
     console.log(run(binary, []).trim());
 } catch (e) {
     failed++;
-    console.log('FAIL search matcher checks');
+    console.log('FAIL catalog or search matcher checks');
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 try {

@@ -411,10 +411,9 @@ struct SettingsView: View {
             return "Xbox decides. The on-screen pad appears for the games "
                 + "Microsoft built a layout for."
         case .everyGame:
-            return "Arcveil asks for touch input on every game by rewriting the "
-                + "session configuration on its way to Xbox. Games without a layout "
-                + "of their own get the generic overlay, and if the server refuses "
-                + "it is reported here rather than ignored. Applies to the next launch."
+            return "The standard player opens Arcveil’s touch gamepad automatically. "
+                + "Better xCloud uses its own layouts. You can switch the Arcveil pad "
+                + "on or off from the player menu."
         }
     }
 

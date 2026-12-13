@@ -76,33 +76,20 @@ final class Catalog: ObservableObject {
         })
         log.info("catalog", "added \(added.count) titles from Xbox's own cloud list")
 
-        // Now their details: the genre, the description and the artwork.
-        guard !missing.isEmpty else { return }
+        // A homepage may contain hundreds of cards. Use the same bounded
+        // requests as the feed and discard replies after a market switch.
+        let requested = market
         let wanted = missing
         Task { [weak self] in
-            let details = await Self.fetchPage(wanted,
-                                              market: Self.market,
-                                              language: Self.language) ?? []
-            guard !details.isEmpty else { return }
-            // The catalogue is the main actor's, so the work comes back to
-            // it before anything is changed.
-            await MainActor.run {
-                guard let self else { return }
-                var byID: [String: Game] = [:]
-                for detail in details { byID[detail.id.uppercased()] = detail }
-                var replaced = 0
-                let enriched = self.games.map { game -> Game in
-                    guard let full = byID[game.id.uppercased()] else { return game }
-                    replaced += 1
-                    return full
-                }
-                guard replaced > 0 else { return }
-                // Assign once so the search index is rebuilt once rather
-                // than once per removed title plus append and sort.
-                self.games = enriched.sorted {
-                    $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-                }
-                self.log.info("catalog", "filled in the details of \(replaced) titles")
+            guard let self else { return }
+            let details = try? await self.fetchDetails(ids: wanted, market: requested.code,
+                                                       language: requested.language)
+            guard self.market == requested, let details, !details.games.isEmpty else { return }
+            let byID = Dictionary(uniqueKeysWithValues: details.games.map { ($0.id.uppercased(), $0) })
+            self.games = self.games.map { game in
+                // A fresh feed response might have filled this slot already.
+                guard game.genre == "Cloud", let full = byID[game.id.uppercased()] else { return game }
+                return full
             }
         }
     }
@@ -125,32 +112,10 @@ final class Catalog: ObservableObject {
         return components?.url
     }
 
-    /// The device's market, as a two-letter region the catalogue understands.
-    static var market: String {
-        let region = Locale.current.region?.identifier.uppercased() ?? "US"
-        return region.count == 2 ? region : "US"
-    }
-
-    /// The device's language as `en-us`, which is the only shape both
-    /// catalogue endpoints accept.
-    static var language: String {
-        let locale = Locale.current
-        guard let code = locale.language.languageCode?.identifier.lowercased() else {
-            return "en-us"
-        }
-        // A locale with a language but no region would otherwise produce
-        // "en-en", which neither endpoint accepts.
-        guard let region = locale.region?.identifier.lowercased(), region.count == 2 else {
-            return code == "en" ? "en-us" : "\(code)-\(market.lowercased())"
-        }
-        return "\(code)-\(region)"
-    }
-    /// The catalog runs to a few hundred entries with artwork URLs, which is
-    /// far too large for UserDefaults; that store is loaded whole on launch.
-    private static let cacheURL: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("catalog-v1.json")
-    }()
+    private var market = CatalogMarket(AppSettings.shared.catalogRegion)
+    private var feed: [Game] = []
+    private static let cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    private var cacheURL: URL { Self.cacheDirectory.appendingPathComponent(market.cacheName) }
     private static let pageSize = 40
 
     private var task: Task<Void, Never>?
@@ -160,18 +125,37 @@ final class Catalog: ObservableObject {
     private let log = AppLog.shared
 
     private init() {
-        // Show the previous catalog immediately; a cold start should never be
-        // an empty screen just because the network is slow.
-        var cachedGames: [Game] = []
-        if let data = try? Data(contentsOf: Self.cacheURL),
-           let cached = try? JSONDecoder().decode([Game].self, from: data) {
-            cachedGames = cached
-            updatedAt = (try? Self.cacheURL.resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate
+        restoreCache()
+    }
+
+    private func restoreCache() {
+        feed = []
+        updatedAt = nil
+        let file = cacheURL
+        if market.automatic, !FileManager.default.fileExists(atPath: file.path) {
+            // v1 only ever used the device market. Migrate it once.
+            let legacy = Self.cacheDirectory.appendingPathComponent("catalog-v1.json")
+            try? FileManager.default.moveItem(at: legacy, to: file)
         }
-        games = Self.includingAdditionalCloudGames(cachedGames)
-        // Property observers are not guaranteed to run during initialization.
-        rebuildSearchIndex()
+        if let data = try? Data(contentsOf: file),
+           let cached = try? JSONDecoder().decode([Game].self, from: data) {
+            feed = cached
+            updatedAt = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        }
+        games = Self.includingAdditionalCloudGames(feed)
+    }
+
+    func selectMarket() {
+        let requested = CatalogMarket(AppSettings.shared.catalogRegion)
+        guard market != requested else { return }
+        task?.cancel()
+        task = nil
+        loadGeneration &+= 1
+        isLoading = false
+        errorMessage = nil
+        market = requested
+        CloudCatalogue.shared.reset()
+        restoreCache()
     }
 
     var genres: [String] {
@@ -239,15 +223,18 @@ final class Catalog: ObservableObject {
 
     /// Awaitable so pull-to-refresh keeps its spinner until the work is done.
     func refresh() async {
-        task?.cancel()
-        let task = Task { await load() }
+        selectMarket()
+        if let task { await task.value; return }
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        let task = Task { await load(generation: generation) }
         self.task = task
         await task.value
+        if generation == loadGeneration { self.task = nil }
     }
 
-    private func load() async {
-        loadGeneration += 1
-        let generation = loadGeneration
+    private func load(generation: Int) async {
+        guard !Task.isCancelled, generation == loadGeneration else { return }
         isLoading = true
         errorMessage = nil
         defer { if generation == loadGeneration { isLoading = false } }
@@ -261,30 +248,16 @@ final class Catalog: ObservableObject {
             guard !Task.isCancelled, generation == loadGeneration else { return }
             guard !details.games.isEmpty else { throw URLError(.cannotParseResponse) }
 
-            // A page that failed must not silently remove the games it would
-            // have carried. What is already on screen is better information
-            // than nothing, so anything still in the playable list but absent
-            // from this response is kept.
-            var merged = details.games
+            feed = CatalogMarket.reconcile(ids: catalog.ids, fresh: details.games,
+                                           cached: feed, incomplete: catalog.incomplete)
             if details.failedPages > 0 || catalog.incomplete {
-                let present = Set(merged.map { $0.id.uppercased() })
-                let playable = Set(catalog.ids.map { $0.uppercased() })
-                let retained = games.filter {
-                    (catalog.incomplete || playable.contains($0.id.uppercased()))
-                        && !present.contains($0.id.uppercased())
-                }
-                merged.append(contentsOf: retained)
-                log.warn("catalog", "\(details.failedPages) of \(details.pageCount) "
-                         + "catalog pages failed; kept \(retained.count) games "
-                         + "from the previous list")
+                log.warn("catalog", "partial refresh, \(details.failedPages) of \(details.pageCount) detail pages incomplete")
             }
-
-            merged = Self.includingAdditionalCloudGames(merged)
+            var merged = Self.includingAdditionalCloudGames(feed)
             // What the site itself lists is added to what the subscription
             // feed lists. The feed lags and leaves out anything outside the
             // subscription, so a title that launched yesterday is missing
             // from it; the site's own pages have it.
-            let feedGames = merged
             var seen = Set(merged.map { $0.id.uppercased() })
             var previousByID: [String: Game] = [:]
             for game in games { previousByID[game.id.uppercased()] = game }
@@ -293,8 +266,8 @@ final class Catalog: ObservableObject {
             }
             games = merged
             updatedAt = Date()
-            if let data = try? JSONEncoder().encode(feedGames) {
-                try? data.write(to: Self.cacheURL, options: .atomic)
+            if let data = try? JSONEncoder().encode(feed) {
+                try? data.write(to: cacheURL, options: .atomic)
             }
             log.info("catalog", "loaded \(merged.count) games")
         } catch is CancellationError {
@@ -306,6 +279,7 @@ final class Catalog: ObservableObject {
             // warning about a failure that never happened.
             log.debug("catalog", "the refresh was replaced by a newer one")
         } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             // Keep whatever is already on screen; an error banner beats
             // replacing a usable catalog with nothing.
             errorMessage = error.localizedDescription
@@ -314,11 +288,11 @@ final class Catalog: ObservableObject {
     }
 
     private func fetchIDs() async throws -> (ids: [String], market: String, language: String, incomplete: Bool) {
-        let currentMarket = Self.market
-        let currentLanguage = Self.language
+        let currentMarket = market.code
+        let currentLanguage = market.language
         var result = await Self.fetchGalleryIDs(market: currentMarket, language: currentLanguage)
         try Task.checkCancellation()
-        if result.ids.isEmpty, currentMarket != "US" {
+        if result.ids.isEmpty, market.automatic, currentMarket != "US" {
             log.warn("catalog", "no cloud list for \(currentMarket); using US")
             result = await Self.fetchGalleryIDs(market: "US", language: "en-us")
             try Task.checkCancellation()
@@ -343,7 +317,7 @@ final class Catalog: ObservableObject {
             var pages: [Int: [String]] = [:]
             var incomplete = false
             for await (index, ids) in group {
-                if let ids { pages[index] = ids } else { incomplete = true }
+                if let ids, !ids.isEmpty { pages[index] = ids } else { incomplete = true }
             }
             var seen = Set<String>()
             let ids = galleries.indices.flatMap { pages[$0] ?? [] }
@@ -388,16 +362,20 @@ final class Catalog: ObservableObject {
         var collected = [Int: [Game]]()
         var failedPages = 0
         try await withThrowingTaskGroup(of: (Int, [Game]?).self) { group in
-            for (index, page) in pages.enumerated() {
-                group.addTask {
-                    (index, await Self.fetchPage(page, market: market, language: language))
-                }
+            var next = 0
+            // Avoid starting dozens of URLSession timeouts at once.
+            for index in 0..<min(pages.count, 5) {
+                group.addTask { (index, await Self.fetchPage(pages[index], market: market, language: language)) }
+                next += 1
             }
             for try await (index, games) in group {
-                if let games {
-                    collected[index] = games
-                } else {
-                    failedPages += 1
+                try Task.checkCancellation()
+                if let games { collected[index] = games }
+                if (games?.count ?? 0) < pages[index].count { failedPages += 1 }
+                if next < pages.count {
+                    let index = next
+                    group.addTask { (index, await Self.fetchPage(pages[index], market: market, language: language)) }
+                    next += 1
                 }
             }
         }
@@ -422,7 +400,7 @@ final class Catalog: ObservableObject {
         var pageCount: Int
     }
 
-    private static func fetchPage(_ ids: [String], market: String, language: String) async -> [Game]? {
+    nonisolated private static func fetchPage(_ ids: [String], market: String, language: String) async -> [Game]? {
         var components = URLComponents(string: "https://displaycatalog.mp.microsoft.com/v7.0/products")
         components?.queryItems = [
             URLQueryItem(name: "bigIds", value: ids.joined(separator: ",")),
@@ -443,11 +421,12 @@ final class Catalog: ObservableObject {
               let products = json["Products"] as? [[String: Any]] else {
             return nil
         }
-        return products.compactMap(game(from:))
+        let wanted = Set(ids.map { $0.uppercased() })
+        return products.compactMap(game(from:)).filter { wanted.contains($0.id) }
     }
 
-    private static func game(from product: [String: Any]) -> Game? {
-        guard let id = product["ProductId"] as? String, !id.isEmpty else { return nil }
+    nonisolated private static func game(from product: [String: Any]) -> Game? {
+        guard let raw = product["ProductId"] as? String, let id = DirectLaunch.productID(in: raw) else { return nil }
         let localized = (product["LocalizedProperties"] as? [[String: Any]])?.first ?? [:]
         let title = ((localized["ProductTitle"] as? String) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -471,7 +450,7 @@ final class Catalog: ObservableObject {
         )
     }
 
-    private static func image(from images: [[String: Any]], purposes: [String]) -> URL? {
+    nonisolated private static func image(from images: [[String: Any]], purposes: [String]) -> URL? {
         for purpose in purposes {
             if let row = images.first(where: { ($0["ImagePurpose"] as? String) == purpose }),
                let raw = row["Uri"] as? String, let url = normalised(raw) {
@@ -481,15 +460,19 @@ final class Catalog: ObservableObject {
         return images.compactMap { $0["Uri"] as? String }.compactMap(normalised).first
     }
 
-    private static func normalised(_ raw: String) -> URL? {
-        URL(string: raw.hasPrefix("//") ? "https:" + raw : raw)
+    nonisolated private static func normalised(_ raw: String) -> URL? {
+        guard var parts = URLComponents(string: raw.hasPrefix("//") ? "https:" + raw : raw),
+              let scheme = parts.scheme?.lowercased(), ["https", "http"].contains(scheme),
+              parts.host != nil, parts.user == nil, parts.password == nil else { return nil }
+        parts.scheme = "https"
+        return parts.url
     }
 
     /// Microsoft's categories are inconsistent, so they are folded into a small
     /// set of names that are actually useful as filters.
-    private static func genre(from raw: String) -> String {
+    nonisolated private static func genre(from raw: String) -> String {
         let value = raw.lowercased()
-        if value.contains("race") || value.contains("driv") { return "Racing" }
+        if value.contains("race") || value.contains("racing") || value.contains("driv") { return "Racing" }
         if value.contains("shoot") { return "Shooter" }
         if value.contains("role") || value.contains("rpg") { return "RPG" }
         if value.contains("sport") { return "Sports" }

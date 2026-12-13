@@ -16,6 +16,7 @@ struct RootView: View {
     /// that is already up: the request is dropped and the tap does nothing
     /// at all. The sheet is closed first and the player follows it.
     @State private var showingPlayer = false
+    @State private var selectingServer: Game?
     @State private var pendingServerLaunch: (game: Game, server: CloudServer?)?
     @State private var showingIntro = false
     @State private var showingBetaDebug = false
@@ -184,6 +185,23 @@ struct RootView: View {
         if settingsTapCount == 7 { openBetaDebug() }
     }
 
+    // Wait for the outgoing sheet's real dismissal. Guessing an animation
+    // duration loses the picker or player on busy devices.
+    private func presentPendingLaunch() {
+        guard stream.phase.isActive || stream.serverPickerGame != nil else { return }
+        if navigator.presented != nil || showingBrowser || showingBetaDebug {
+            navigator.presented = nil
+            showingBrowser = false
+            showingBetaDebug = false
+            return
+        }
+        if stream.phase.isActive {
+            showingPlayer = true
+        } else {
+            selectingServer = stream.serverPickerGame
+        }
+    }
+
     private var shell: some View {
         nativeTabShell
         .background {
@@ -198,7 +216,7 @@ struct RootView: View {
         .onChange(of: navigator.tab) { _, tab in
             if tab != .settings { settingsTapCount = 0; lastSettingsTap = 0 }
         }
-        .sheet(isPresented: $showingBetaDebug) { BetaDebugMenu() }
+        .sheet(isPresented: $showingBetaDebug, onDismiss: presentPendingLaunch) { BetaDebugMenu() }
         // The player covers everything, and dismissing it always ends the
         // session cleanly so Insights and the idle timer stay correct.
         .fullScreenCover(isPresented: Binding(
@@ -211,12 +229,17 @@ struct RootView: View {
         // be shown them before a launch. It is here and not in the player:
         // the player only appears once a session is under way, and the
         // choice has to be made before that.
-        .sheet(item: $stream.serverPickerGame, onDismiss: {
-            if let launch = pendingServerLaunch {
-                pendingServerLaunch = nil
+        .onChange(of: stream.serverPickerGame, initial: true) { _, game in
+            if game != nil { presentPendingLaunch() }
+            else { selectingServer = nil }
+        }
+        .sheet(item: $selectingServer, onDismiss: {
+            let requested = stream.serverPickerGame
+            stream.serverPickerGame = nil
+            defer { pendingServerLaunch = nil }
+            if let launch = pendingServerLaunch, requested?.id == launch.game.id,
+               auth.state.isSignedIn, !stream.phase.isActive {
                 stream.launch(launch.game, on: launch.server)
-            } else {
-                stream.serverPickerCancelled()
             }
         }) { game in
             ServerPickerSheet(game: game) { server in
@@ -225,27 +248,17 @@ struct RootView: View {
             }
             .environmentObject(CloudServers.shared)
         }
-        .onChange(of: stream.phase.isActive) { _, active in
+        .onChange(of: stream.phase.isActive, initial: true) { _, active in
             guard active else {
                 showingPlayer = false
                 return
             }
-            let dismissingSheet = navigator.presented != nil || showingBrowser
-            navigator.presented = nil
-            showingBrowser = false
-            guard dismissingSheet else {
-                showingPlayer = true
-                return
-            }
-            Task {
-                try? await Task.sleep(for: .milliseconds(320))
-                showingPlayer = stream.phase.isActive
-            }
+            presentPendingLaunch()
         }
-        .sheet(isPresented: $showingBrowser) {
+        .sheet(isPresented: $showingBrowser, onDismiss: presentPendingLaunch) {
             BrowserView()
         }
-        .sheet(item: $navigator.presented) { game in
+        .sheet(item: $navigator.presented, onDismiss: presentPendingLaunch) { game in
             NavigationStack {
                 GameDetailView(game: game)
                     .toolbar {

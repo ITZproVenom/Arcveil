@@ -1,4 +1,5 @@
 import UIKit
+import ImageIO
 import CryptoKit
 
 /// Two-level artwork cache: memory, then disk, then the network.
@@ -24,6 +25,7 @@ actor PosterCache {
     /// catalogue of five hundred titles is a hundred megabytes of files
     /// that were never tidied away. The cache now keeps itself to a size.
     private let diskLimit = 240 * 1024 * 1024
+    private var estimatedDiskUsage: Int?
 
     private init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -34,11 +36,16 @@ actor PosterCache {
     }
 
     func image(for url: URL) async -> UIImage? {
+        guard !Task.isCancelled, url.scheme?.lowercased() == "https" else { return nil }
         if let cached = memory.object(forKey: url as NSURL) { return cached }
 
         // Coalesce concurrent requests for the same artwork; a grid asks for
         // the same poster from several cells at once while scrolling.
-        if let existing = inFlight[url] { return await existing.value }
+        if let existing = inFlight[url] {
+            let generation = clearGeneration
+            let result = await existing.value
+            return generation == clearGeneration ? result : nil
+        }
 
         let generation = clearGeneration
         let memoryEpoch = memoryGeneration
@@ -51,7 +58,7 @@ actor PosterCache {
             activeDownloads += 1
             defer { activeDownloads -= 1 }
             let file = Self.fileURL(for: url, in: directory)
-            if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
+            if let data = try? Data(contentsOf: file), let image = Self.decode(data) {
                 return image
             }
             var request = URLRequest(url: url)
@@ -59,20 +66,26 @@ actor PosterCache {
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
-                  let image = UIImage(data: data) else {
+                  let image = Self.decode(data) else {
                 return nil
             }
             guard generation == clearGeneration, !Task.isCancelled else { return nil }
-            try? data.write(to: file, options: .atomic)
-            // The cache is tidied as it grows, rather than waiting for the
-            // player to clear it by hand.
-            await trimDiskIfNeeded()
+            do {
+                try data.write(to: file, options: .atomic)
+                if let used = estimatedDiskUsage { estimatedDiskUsage = used + data.count }
+                if estimatedDiskUsage == nil || (estimatedDiskUsage ?? 0) > diskLimit {
+                    await trimDiskIfNeeded()
+                }
+            } catch {
+                // Cache storage can be evicted while the app is running.
+                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            }
             return image
         }
 
         inFlight[url] = task
         let image = await task.value
-        guard generation == clearGeneration else { return image }
+        guard generation == clearGeneration else { return nil }
         inFlight[url] = nil
         if let image, memoryEpoch == memoryGeneration {
             // Without a cost the total cost limit never applies and the cache
@@ -81,6 +94,20 @@ actor PosterCache {
             memory.setObject(image, forKey: url as NSURL, cost: Self.cost(of: image))
         }
         return image
+    }
+
+    // Decode at display size off the main actor. A 4K image otherwise
+    // needs more memory than the entire in-memory poster cache budget.
+    private static func decode(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1280
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
     }
 
     /// Roughly the decoded size in bytes.
@@ -103,16 +130,18 @@ actor PosterCache {
             let date = values.contentAccessDate ?? values.creationDate ?? .distantPast
             entries.append((file, size, date))
         }
+        estimatedDiskUsage = total
         guard total > diskLimit else { return }
         // The least recently used go first.
         entries.sort { $0.date < $1.date }
         for entry in entries {
-            guard total > diskLimit else { break }
+            guard total > diskLimit * 9 / 10 else { break }
             do {
                 try FileManager.default.removeItem(at: entry.url)
                 total -= entry.size
             } catch { continue }
         }
+        estimatedDiskUsage = total
         // The log belongs to the main actor, and the cache is an actor of
         // its own, so the line is written from there.
         await MainActor.run {
@@ -127,6 +156,7 @@ actor PosterCache {
 
     func clear() {
         clearGeneration &+= 1
+        estimatedDiskUsage = nil
         for task in inFlight.values { task.cancel() }
         inFlight.removeAll()
         memory.removeAllObjects()

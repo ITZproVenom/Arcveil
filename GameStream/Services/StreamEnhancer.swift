@@ -190,6 +190,7 @@ enum StreamEnhancer {
                 // drawn on top of it.
                 pc.addEventListener("track", function(event) {
                     try {
+                        if (event.track && event.track.kind === "video") window.__gsVideoPeer = pc;
                         if (event.streams && event.streams.length) {
                             window.__gsMediaStream = event.streams[0];
                         } else if (event.track) {

@@ -134,6 +134,16 @@ function check(name, ok, detail) {
     const wait = posted.find(p => p.type === "cloudWait");
     check("the queue is reported", !!wait, wait ? wait.seconds + "s" : "nothing reported");
 
+    const xhr = new sandbox.XMLHttpRequest();
+    xhr.open('GET', '/v2/sessions/abc/waittime');
+    xhr.send();
+    xhr.responseType = 'json';
+    xhr.response = {estimatedTotalWaitTimeInSeconds: 0, estimatedAllocationTimeInSeconds: 20};
+    xhr.fire('load');
+    check('zero queue replaces a stale wait even for JSON XHR', posted.at(-1).seconds === 0);
+    const count = posted.length;
+    await sandbox.window.fetch('https://play.xbox.com/media/images/test.png?next=/sessions/abc');
+    check('an asset with a session query is not a queue', posted.length === count);
     // 6. A request body is not lost.
     const req = new sandbox.Request("https://xhome.gssv-play-prod.xboxlive.com/v2/login/user", { method: "POST", body: "{\"offeringId\":\"xhome\"}" });
     await sandbox.window.fetch(req);

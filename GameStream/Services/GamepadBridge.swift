@@ -30,18 +30,38 @@ final class GamepadBridge: ObservableObject {
         return GCController.controllers().first { $0.extendedGamepad != nil }
     }
 
-    // GameStream renders these controls itself; it does not depend on the
-    // system finding a window for GCVirtualController over the web player.
-    func showVirtualControls() {
-        guard !virtualControlsEnabled else { return }
-        virtualControlsEnabled = true
-        controllerChanged()
-        AppSettings.shared.controllerPresenceChanged()
+    // Manual HUD choices last until the next game. In Every game mode the
+    // standard player has a pad before Xbox checks for attached input.
+    private var manualTouch: Bool?
+
+    func beginSession() {
+        manualTouch = nil
+        syncTouchControls()
     }
 
-    func hideVirtualControls() {
-        guard virtualControlsEnabled else { return }
-        virtualControlsEnabled = false
+    func endSession() {
+        manualTouch = nil
+        setVirtualControls(false)
+        detach()
+    }
+
+    func toggleVirtualControls() {
+        manualTouch = !virtualControlsEnabled
+        syncTouchControls()
+    }
+
+    func syncTouchControls() {
+        let stream = StreamCoordinator.shared
+        guard stream.phase.isActive else { return }
+        let settings = AppSettings.shared
+        let automatic = settings.touchControls == .everyGame && !stream.usesLegacyBetterXCloud
+            && !(settings.touchAutoOffWithController && activeController != nil)
+        setVirtualControls(manualTouch ?? automatic)
+    }
+
+    private func setVirtualControls(_ enabled: Bool) {
+        guard enabled != virtualControlsEnabled else { return }
+        virtualControlsEnabled = enabled
         clearTouchInput()
         controllerChanged()
         AppSettings.shared.controllerPresenceChanged()
@@ -67,7 +87,6 @@ final class GamepadBridge: ObservableObject {
         inputChanged()
     }
 
-    private var observers: [NSObjectProtocol] = []
     /// Pushes are coalesced: a controller reports every value it moves, and
     /// the page only needs to hear about it a few times a second.
     private var pendingPush = false
@@ -91,6 +110,8 @@ final class GamepadBridge: ObservableObject {
     /// more than enough for a game to feel direct and little enough to cost
     /// nothing.
     func attach() {
+        guard XboxWebView.Registry.shared.streamView != nil else { return }
+        syncTouchControls()
         push(force: true)
         guard pollTask == nil else { return }
         pollTask = Task { @MainActor [weak self] in
@@ -116,21 +137,6 @@ final class GamepadBridge: ObservableObject {
         pollTask = nil
     }
 
-    func start() {
-        guard observers.isEmpty else { return }
-        let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: .GCControllerDidConnect,
-                                           object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { GamepadBridge.shared.controllerChanged() }
-        })
-        observers.append(center.addObserver(forName: .GCControllerDidDisconnect,
-                                           object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { GamepadBridge.shared.controllerChanged() }
-        })
-        controllerChanged()
-    }
-
-    /// A pad appeared or went away.
     func controllerChanged() {
         let controller = activeController
         controllerName = virtualControlsEnabled ? "GameStream Touch" : (controller?.vendorName ?? "")

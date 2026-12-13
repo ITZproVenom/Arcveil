@@ -84,3 +84,16 @@ check("each new document requests a snapshot once", first.ready === 1 && reconne
 check("Reconnect shows a neutral controller without a touch", !!reconnected.pad?.connected &&
     reconnected.pad.axes.every(value => value === 0) &&
     reconnected.pad.buttons.every(button => !button.pressed));
+
+// WebKit may expose a GamepadEvent constructor that rejects synthetic pads.
+const events = [];
+sandbox.GamepadEvent = class { constructor() { throw new TypeError('expected a native Gamepad'); } };
+sandbox.Event = class { constructor(type) { this.type = type; } };
+sandbox.window.dispatchEvent = e => events.push(e);
+bridge(pushed);
+bridge(pushed);
+bridge({ connected: false });
+check('WebKit fallback sends exactly one connect and disconnect with the correct pad',
+    events.length === 2 && events[0].type === 'gamepadconnected' && events[0].gamepad?.connected &&
+    events[1].type === 'gamepaddisconnected' && events[1].gamepad?.connected === false &&
+    events[1].gamepad.index === 1);
