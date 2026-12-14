@@ -1,0 +1,82 @@
+name: Refresh Arcveil 3.0.17 release date
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+    paths: [.github/workflows/refresh-stable-3.0.17.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'ITZproVenom/Arcveil' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'release/stable-date-1016' &&
+      (github.event.action != 'closed' || github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify both links point to the tested 1016 IPA
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          for tag in latest-ios ios-3.0.17; do
+            test "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" = 837a64eba447ed21f683afbb4bedb42b6f55a041
+            gh api "$api/releases/tags/$tag" > "$tag.json"
+            jq -e '(.draft or .prerelease or .immutable | not) and
+              any(.assets[]; .name == "Arcveil-unsigned.ipa" and .digest == "sha256:fe8495a0777ffa4795e255f09acfef9d0a0b0c8f70fa9c7a73e9c78e9bbed6ff")' "$tag.json"
+          done
+          jq -e '.id == 482215738 and .published_at == "2026-12-14T19:57:01Z"' ios-3.0.17.json
+          jq -e '.id == 472100160 and .published_at == "2026-12-07T10:04:47Z" and
+            (.assets | length == 2) and any(.assets[]; .name == "Previous-3.0.1.ipa.bak" and
+            .digest == "sha256:aabeefc9c6b060cfb5c5c79fccc2f1fc46a46fd9d0b76ae9c8a59325366184ae")' latest-ios.json
+
+  refresh:
+    needs: verify
+    if: github.event.action == 'closed' && github.event.pull_request.merged && github.event.pull_request.changed_files == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: ios-stable
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Keep the original version date on Latest and refresh the rolling download
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$api/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = addb77a598018b2d9b53620813055213efa17f67
+          test "$(gh api "$api/releases/latest" --jq .id)" = 472100160
+          # GitHub keeps published_at when an existing release gets a new asset.
+          # Use the versioned release for the repository's Latest badge.
+          gh api -X PATCH "$api/releases/482215738" -f make_latest=true -f name='Arcveil 3.0.17 stable' --silent
+          gh api "$api/releases/472100160" > old.json
+          jq -r .body old.json > notes.md
+          gh release download latest-ios --dir out
+          (cd out && jq -r '.assets[] | [.digest[7:], .name] | join("  ")' ../old.json | sha256sum -c -)
+          stage="ios-staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$stage" out/* --draft --title 'iOS stable download • Arcveil 3.0.17' \
+            --target 837a64eba447ed21f683afbb4bedb42b6f55a041 --notes-file notes.md
+          id=$(gh api "$api/releases?per_page=100" --jq ".[] | select(.draft and .tag_name==\"$stage\") | .id")
+          test -n "$id"
+          assets() { jq -c '[.assets[] | [.name, .size, .digest]] | sort' ; }
+          test "$(gh api "$api/releases/$id" | assets)" = "$(assets < old.json)"
+          test "$(gh api "$api/releases/tags/latest-ios" --jq .id)" = 472100160
+          # Keep both original assets in a recoverable draft. No tag is deleted or moved.
+          gh api -X PATCH "$api/releases/472100160" -F draft=true --silent
+          if ! gh api -X PATCH "$api/releases/$id" -f tag_name=latest-ios -F draft=false -f make_latest=false --silent; then
+            gh api -X PATCH "$api/releases/472100160" -F draft=false -f make_latest=false --silent
+            exit 1
+          fi
+          gh api -X PATCH "$api/releases/472100160" -f tag_name=archive-ios-472100160 \
+            -f name='Archive of the previous iOS download page' -F draft=true --silent
+          test "$(gh api "$api/releases/tags/latest-ios" --jq .id)" = "$id"
+          test "$(gh api "$api/releases/tags/latest-ios" | assets)" = "$(assets < old.json)"
+          test "$(gh api "$api/releases/latest" --jq .id)" = 482215738
