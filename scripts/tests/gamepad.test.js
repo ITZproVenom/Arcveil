@@ -53,6 +53,16 @@ if (pad) {
     check("the vertical axis is the browser's way round", Math.abs(pad.axes[1] - 0.25) < 0.001, String(pad.axes[1]));
 }
 
+// Hold a stick steady during repeated reads. Other clients may fill slot zero.
+pads[0] = { id: 'virtual' };
+const held = Array.from({length: 1000}, () => sandbox.navigator.getGamepads());
+check("idle polls reuse the pad without leaking slot zero", held.every(p => p[1] === pad && p[0] === null));
+bridge({...pushed, axes:[1, 0, 0, 0], buttons:new Array(17).fill(0), values:new Array(17).fill(0)});
+const updated = sandbox.navigator.getGamepads()[1];
+check("a fresh snapshot delivers axes and releases without changing prior readings",
+    updated !== pad && updated.axes[0] === 1 && !updated.buttons[0].pressed &&
+    updated.buttons[6].value === 0 && pad.axes[0] === -0.5 && pad.buttons[0].pressed);
+
 // With nothing connected there is no pad.
 bridge({ connected: false, axes: [0, 0, 0, 0], buttons: new Array(17).fill(0), values: new Array(17).fill(0) });
 const empty = sandbox.window.navigator.getGamepads();

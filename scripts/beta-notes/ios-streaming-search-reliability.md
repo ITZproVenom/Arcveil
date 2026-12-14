@@ -1,3 +1,9 @@
+### Streaming efficiency
+
+- Stop polling for physical controller input when none is paired. Touch remains event-driven and paired controllers keep their 16 ms sampling interval.
+- Reuse unchanged gamepad readings and skip launch-page layout scans during play. Sample stream statistics every five seconds with the HUD closed and every second when visible. Video quality, frame rate and bitrate settings stay unchanged.
+- Check hardware support for H.264 and HEVC in the player’s enhancements panel. WebKit’s live decoder efficiency appears separately when available.
+
 ### Streaming and controls
 
 - Wait for a live game frame before adding a title to Recents or removing it from Up next. Trailers and hidden error dialogs no longer end the launch sequence.

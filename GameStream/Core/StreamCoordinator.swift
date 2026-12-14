@@ -14,6 +14,13 @@ struct StreamStats: Equatable, Sendable {
     var width = 0
     var height = 0
     var codec = ""
+    var sampleSeconds: Double = 0
+    var powerEfficientDecoder: Bool?
+
+    var decoderEfficiency: String {
+        guard let powerEfficientDecoder else { return "Not reported" }
+        return powerEfficientDecoder ? "Power efficient" : "Not power efficient"
+    }
 
     init() {}
 
@@ -22,6 +29,10 @@ struct StreamStats: Equatable, Sendable {
             guard let value = payload[key] as? Int, (0...Int(Int32.max)).contains(value) else { return 0 }
             return value
         }
+        if let interval = payload["sampleSeconds"] as? Double, (0...15).contains(interval) {
+            sampleSeconds = interval
+        }
+        powerEfficientDecoder = payload["powerEfficientDecoder"] as? Bool
         fps = number("fps")
         bitrateKbps = number("bitrateKbps")
         rttMs = number("rttMs")
@@ -113,10 +124,10 @@ final class StreamCoordinator: ObservableObject {
     // Invalidate callbacks from a previous launch, reconnect or exit.
     private var sessionGeneration = 0
     /// Running totals, so a session can report how it actually played.
-    private var sampleCount = 0
-    private var fpsTotal = 0
-    private var rttTotal = 0
-    private var bitrateTotal = 0
+    private var sampledSeconds = 0.0
+    private var fpsTotal = 0.0
+    private var rttTotal = 0.0
+    private var bitrateTotal = 0.0
     private var poorSince: Date?
     private var reducedQuality = false
     /// The last reading of the connection's lost-packet count, so the change
@@ -407,13 +418,13 @@ final class StreamCoordinator: ObservableObject {
     /// The lost packets are counted by the connection for the whole session,
     /// so the total says nothing about how the connection is doing *now*:
     /// a session that lost forty packets in its first minute was told its
-    //// connection was bad for the rest of its life, however well it ran
-    /// afterwards. What matters is how many were lost in the last second,
-    /// so the change between two readings is what is looked at.
+    /// connection was bad for the rest of its life. Compare rates across
+    /// the different intervals used with the HUD open and closed.
     private func considerReducingQuality(for value: StreamStats) {
         guard AppSettings.shared.adaptiveQuality, !reducedQuality else { return }
         let lostNow: Int
-        if let previous = lastPacketsLost, value.packetsLost >= previous {
+        if value.sampleSeconds == 0 { poorSince = nil }
+        if value.sampleSeconds > 0, let previous = lastPacketsLost, value.packetsLost >= previous {
             lostNow = value.packetsLost - previous
         } else {
             // The count went backwards - the connection was replaced - so
@@ -422,7 +433,7 @@ final class StreamCoordinator: ObservableObject {
         }
         lastPacketsLost = value.packetsLost
         // A deliberately selected 30 FPS stream is not a network fault.
-        let bad = value.rttMs > 140 || lostNow > 8
+        let bad = value.rttMs > 140 || Double(lostNow) > 8 * max(1, value.sampleSeconds)
         guard bad else {
             poorSince = nil
             return
@@ -490,7 +501,7 @@ final class StreamCoordinator: ObservableObject {
 
     private func resetSessionMetrics() {
         resetConnectionState()
-        sampleCount = 0
+        sampledSeconds = 0
         fpsTotal = 0
         rttTotal = 0
         bitrateTotal = 0
@@ -504,13 +515,15 @@ final class StreamCoordinator: ObservableObject {
         let seconds = elapsedTime(at: Date())
         // Anything shorter than this is a mis-tap, not a play session.
         guard seconds >= 15 else { return }
-        let samples = max(sampleCount, 1)
+        func average(_ total: Double) -> Int {
+            sampledSeconds > 0 ? Int((total / sampledSeconds).rounded()) : 0
+        }
         LibraryStore.shared.record(
             PlayRecord(gameID: game.id, title: game.title,
                        startedAt: startedAt, seconds: seconds,
-                       averageFPS: sampleCount > 0 ? fpsTotal / samples : 0,
-                       averageLatencyMs: sampleCount > 0 ? rttTotal / samples : 0,
-                       averageBitrateKbps: sampleCount > 0 ? bitrateTotal / samples : 0)
+                       averageFPS: average(fpsTotal),
+                       averageLatencyMs: average(rttTotal),
+                       averageBitrateKbps: average(bitrateTotal))
         )
         log.info("stream", "session ended after \(Int(seconds))s")
     }
@@ -602,12 +615,14 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func statsUpdated(_ value: StreamStats) {
-        stats = value
+        if stats != value { stats = value }
         if phase == .playing {
-            sampleCount += 1
-            fpsTotal += value.fps
-            rttTotal += value.rttMs
-            bitrateTotal += value.bitrateKbps
+            // The first report establishes a baseline. Later snapshots
+            // represent real time, irrespective of the HUD sampling rate.
+            sampledSeconds += value.sampleSeconds
+            fpsTotal += Double(value.fps) * value.sampleSeconds
+            rttTotal += Double(value.rttMs) * value.sampleSeconds
+            bitrateTotal += Double(value.bitrateKbps) * value.sampleSeconds
             considerReducingQuality(for: value)
         }
         // The page knows the true frame size; use it rather than whatever the

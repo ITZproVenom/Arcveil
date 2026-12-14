@@ -177,8 +177,13 @@ enum WebScripts {
             return "other";
         }
 
+        var reportedGameURL = null;
         function report() {
             try {
+                // Keep the SPA fallback for a missed navigation, but don't
+                // send the same playing URL across the bridge indefinitely.
+                if (window.__gsGamePlaying && reportedGameURL === location.href) return;
+                reportedGameURL = window.__gsGamePlaying ? location.href : null;
                 window.webkit.messageHandlers.gamestream.postMessage({
                     type: "nav",
                     href: location.href || "",
@@ -203,10 +208,7 @@ enum WebScripts {
 
         window.addEventListener("popstate", function() { setTimeout(report, 60); });
         window.addEventListener("hashchange", function() { setTimeout(report, 60); });
-        // Every report walks the page for its buttons and its dialogs, which
-        // costs a layout read. Four seconds is often enough to notice a
-        // dialog that needs answering, and a fraction of the work: the
-        // report used to run twice a second.
+        // Fallback for navigation that bypasses the history wrappers.
         setInterval(report, 4000);
     })();
     """#
@@ -337,6 +339,7 @@ enum WebScripts {
         setInterval(function() {
             try {
                 checkConnection();
+                if (document.hidden) return;
                 var nodes = document.querySelectorAll('[class*="ErrorScreen"], [class*="error-screen"], [data-testid*="error"]');
                 var node = Array.from(nodes).find(function(candidate) {
                     if (candidate.hidden || !candidate.getClientRects().length) return false;
@@ -929,7 +932,7 @@ enum WebScripts {
             .replacingOccurrences(of: "\n", with: "\\n")
     }
 
-    /// Reports the real WebRTC numbers to the app once a second.
+    /// Sample live HUD metrics each second and history less often during play.
     ///
     /// The figures come from the peer connection itself rather than from
     /// scraping somebody else's overlay, so the native HUD keeps working
@@ -943,6 +946,27 @@ enum WebScripts {
         // A second constructor wrapper here missed peers opened before DOM ready.
         var previous = null;
         var sampling = null;
+        var timer = null, interval = 0, hud = false;
+
+        function schedule(ms) {
+            if (ms === interval) return;
+            if (timer !== null) clearInterval(timer);
+            interval = ms;
+            timer = ms ? setInterval(sample, ms) : null;
+        }
+        function updateSchedule() {
+            schedule(document.hidden ? 0 : (hud || !previous ? 1000 : 5000));
+        }
+        window.__gsStatsHUD = function(visible) {
+            hud = !!visible;
+            updateSchedule();
+            if (hud) sample();
+        };
+        document.addEventListener("visibilitychange", function() {
+            previous = null;
+            updateSchedule();
+            if (!document.hidden) sample();
+        });
 
         function report(payload) {
             try {
@@ -952,11 +976,11 @@ enum WebScripts {
 
         async function sample() {
             var pc = window.__gsVideoPeer;
-            if (!pc || pc.connectionState === "closed" || sampling === pc) return;
+            if (document.hidden || !pc || pc.connectionState === "closed" || sampling === pc) return;
             sampling = pc;
             try {
                 var entries = await pc.getStats();
-                if (pc !== window.__gsVideoPeer || pc.connectionState === "closed") return;
+                if (document.hidden || pc !== window.__gsVideoPeer || pc.connectionState === "closed") return;
                 var video = null, pair = null, selectedPair = null;
                 var codecs = {};
                 entries.forEach(function(entry) {
@@ -970,9 +994,9 @@ enum WebScripts {
                 if (selectedPair) pair = entries.get(selectedPair) || pair;
                 var codecName = codecs[video.codecId] || "";
                 var last = previous;
-                var bitrate = 0, fps = video.framesPerSecond;
+                var bitrate = 0, fps = video.framesPerSecond, seconds = 0;
                 if (last && last.pc === pc && last.id === video.id && video.timestamp > last.timestamp) {
-                    var seconds = (video.timestamp - last.timestamp) / 1000;
+                    seconds = (video.timestamp - last.timestamp) / 1000;
                     if (video.bytesReceived >= last.bytesReceived) {
                         bitrate = Math.round((video.bytesReceived - last.bytesReceived) * 8 / seconds / 1000);
                     }
@@ -985,6 +1009,9 @@ enum WebScripts {
 
                 report({
                     type: "stats",
+                    sampleSeconds: seconds,
+                    powerEfficientDecoder: typeof video.powerEfficientDecoder === "boolean"
+                        ? video.powerEfficientDecoder : null,
                     fps: Math.round(fps || 0),
                     bitrateKbps: bitrate,
                     rttMs: pair && pair.currentRoundTripTime
@@ -999,6 +1026,9 @@ enum WebScripts {
                     height: video.frameHeight || 0,
                     codec: codecName
                 });
+                // First get a one-second baseline on each new track.
+                if (seconds > 0) updateSchedule();
+                else schedule(1000);
             } catch (e) {
                 // A closing peer may reject getStats while a replacement starts.
             } finally {
@@ -1006,7 +1036,7 @@ enum WebScripts {
             }
         }
 
-        setInterval(sample, 1000);
+        updateSchedule();
     })();
     """#
 
@@ -1261,9 +1291,9 @@ enum WebScripts {
         // A dialog dismissed by tapping outside never routes through our
         // close command, so the sweep also runs on a slow timer. It is a
         // cheap query and only acts when there is nothing open.
-        setInterval(function() {
+        if (window.__gsBxInstalled) setInterval(function() {
             try {
-                if (document.querySelector(".bx-dialog-overlay")) sweepOverlays();
+                if (!document.hidden && document.querySelector(".bx-dialog-overlay")) sweepOverlays();
             } catch (e) {}
         }, 1000);
 
@@ -2023,11 +2053,12 @@ enum WebScripts {
             };
         }
 
+        // Xbox polls even when a stick is resting. Reuse the immutable
+        // input snapshot until the next native update, with a fresh slot
+        // array for Better xCloud to populate. Timestamp means last change.
+        var currentPad = null;
         function pads() {
-            // The real API returns a fixed-length array with nulls where
-            // there is no pad, and the site's own code indexes into it.
-            // Slot 0 is left empty for Better xCloud's own virtual pad.
-            return [null, state.connected ? makePad() : null];
+            return [null, currentPad];
         }
 
         try {
@@ -2046,9 +2077,10 @@ enum WebScripts {
                 if (next && next.axes) state.axes = next.axes;
                 if (next && next.buttons) state.buttons = next.buttons;
                 if (next && next.values) state.values = next.values;
+                currentPad = state.connected ? makePad() : null;
                 if (was !== state.connected) {
                     var type = state.connected ? "gamepadconnected" : "gamepaddisconnected";
-                    var pad = makePad();
+                    var pad = currentPad || makePad();
                     var event;
                     try {
                         event = new GamepadEvent(type, { gamepad: pad });
@@ -2115,8 +2147,13 @@ enum WebScripts {
         function report() {
             try {
                 var href = location.href || "";
-                var labels = buttons();
-                var dialog = dialogs();
+                // Button labels and dialog text are launch diagnostics.
+                // Reading innerText and bounding boxes forces layout during
+                // play. Error and connection monitoring run independently.
+                var playing = !!window.__gsGamePlaying;
+                if (document.hidden || (playing && !window.__arcveilBx)) return;
+                var labels = playing ? [] : buttons();
+                var dialog = playing ? [] : dialogs();
                 var standalone = false;
                 try { standalone = navigator.standalone === true; } catch (e) {}
                 var displayMode = false;

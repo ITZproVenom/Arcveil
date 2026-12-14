@@ -145,11 +145,14 @@ struct XboxWebView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = role != .stream
-        webView.isOpaque = role != .stream
+        // The game fills an opaque black surface. Let WebKit composite
+        // video without blending an unnecessary transparent page layer.
+        webView.isOpaque = true
         webView.backgroundColor = role == .stream ? .black : nil
         webView.scrollView.backgroundColor = role == .stream ? .black : nil
 
         if role == .stream {
+            webView.underPageBackgroundColor = .black
             webView.scrollView.bounces = false
             webView.scrollView.contentInsetAdjustmentBehavior = .never
             Registry.shared.streamView = webView

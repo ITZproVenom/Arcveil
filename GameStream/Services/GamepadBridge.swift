@@ -1,6 +1,7 @@
 import Foundation
 import GameController
 import Combine
+import WebKit
 
 /// Mirrors the phone's controller into the streaming page as a Gamepad API device.
 ///
@@ -25,9 +26,17 @@ final class GamepadBridge: ObservableObject {
     private var touchAxes = [Double](repeating: 0, count: 4)
     private var touchButtons = [Bool](repeating: false, count: 17)
 
+    // Enumerate devices on lifecycle and controller notifications, never
+    // on every stick sample. With multiple pads follow the one in use.
+    private var controllers: [GCController] = []
+    private func refreshDevices() {
+        controllers = GCController.controllers().filter { $0.extendedGamepad != nil }
+    }
+
     private var activeController: GCController? {
-        if let current = GCController.current, current.extendedGamepad != nil { return current }
-        return GCController.controllers().first { $0.extendedGamepad != nil }
+        if controllers.count > 1, let current = GCController.current,
+           controllers.contains(where: { $0 === current }) { return current }
+        return controllers.first
     }
 
     // Manual HUD choices last until the next game. In Every game mode the
@@ -35,6 +44,7 @@ final class GamepadBridge: ObservableObject {
     private var manualTouch: Bool?
 
     func beginSession() {
+        refreshDevices()
         manualTouch = nil
         syncTouchControls()
     }
@@ -63,7 +73,7 @@ final class GamepadBridge: ObservableObject {
         guard enabled != virtualControlsEnabled else { return }
         virtualControlsEnabled = enabled
         clearTouchInput()
-        controllerChanged()
+        refreshController()
         AppSettings.shared.controllerPresenceChanged()
     }
 
@@ -82,13 +92,13 @@ final class GamepadBridge: ObservableObject {
 
     func setTouchStick(_ index: Int, x: Double, y: Double) {
         guard virtualControlsEnabled, index == 0 || index == 2 else { return }
+        guard touchAxes[index] != x || touchAxes[index + 1] != y else { return }
         touchAxes[index] = x
         touchAxes[index + 1] = y
         inputChanged()
     }
 
-    /// Pushes are coalesced: a controller reports every value it moves, and
-    /// the page only needs to hear about it a few times a second.
+    private var attached = false
     private var pendingPush = false
     private var lastPayload = ""
     /// The last thing the controller was doing, so nothing is sent when
@@ -103,41 +113,52 @@ final class GamepadBridge: ObservableObject {
 
     private init() {}
 
-    /// Starts mirroring the controller into the live player page.
-    ///
-    /// The page polls `navigator.getGamepads()` itself, so the state has to
-    /// be pushed into it rather than waited for. Thirty times a second is
-    /// more than enough for a game to feel direct and little enough to cost
-    /// nothing.
     func attach() {
         guard XboxWebView.Registry.shared.streamView != nil else { return }
+        attached = true
+        refreshDevices()
         syncTouchControls()
         push(force: true)
+        updatePolling()
+    }
+
+    // Native touch sends changes directly. Only an attached physical pad
+    // needs the 16 ms sampler. ControllerShortcuts observes hot-plug events
+    // even when this task is asleep or absent.
+    private func updatePolling() {
+        guard attached, activeController != nil else {
+            pollTask?.cancel()
+            pollTask = nil
+            return
+        }
         guard pollTask == nil else { return }
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                // The loop only runs while there is a page to keep in step.
-                // It used to run for the whole life of the app, waking
-                // thirty times a second to do nothing at all whenever no
-                // game was running - and a game is not running most of the
-                // time.
                 guard XboxWebView.Registry.shared.streamView != nil else {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    continue
+                    self?.pollTask = nil
+                    return
                 }
                 self?.push(force: false)
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
-        log.debug("controller", "the page is being kept in step with the controller")
     }
 
     func detach() {
-        pollTask?.cancel()
-        pollTask = nil
+        attached = false
+        updatePolling()
     }
 
     func controllerChanged() {
+        refreshDevices()
+        let previouslyEnabled = virtualControlsEnabled
+        syncTouchControls()
+        // A touch mode transition already sent the new controller state.
+        if virtualControlsEnabled == previouslyEnabled { refreshController() }
+    }
+
+    private func refreshController() {
+        updatePolling()
         let controller = activeController
         controllerName = virtualControlsEnabled ? "GameStream Touch" : (controller?.vendorName ?? "")
         let present = virtualControlsEnabled || controller?.extendedGamepad != nil
@@ -161,7 +182,7 @@ final class GamepadBridge: ObservableObject {
     }
 
     /// The current state of the pad, in the page's own terms.
-    private func snapshot() -> (axes: [Double], buttons: [Bool], values: [Double]) {
+    private func snapshot(_ pad: GCExtendedGamepad?) -> (axes: [Double], buttons: [Bool], values: [Double]) {
         var buttons = [Bool](repeating: false, count: 17)
         var values = [Double](repeating: 0, count: 17)
         var axes = [Double](repeating: 0, count: 4)
@@ -184,8 +205,7 @@ final class GamepadBridge: ObservableObject {
             }
             for i in buttons.indices where buttons[i] && i != 6 && i != 7 { values[i] = 1 }
         }
-        let controller = activeController
-        guard let pad = controller?.extendedGamepad else {
+        guard let pad else {
             mergeTouch()
             return (axes, buttons, values)
         }
@@ -251,21 +271,14 @@ final class GamepadBridge: ObservableObject {
     }
 
     private func push(force: Bool) {
-        guard XboxWebView.Registry.shared.streamView != nil else { return }
+        guard let page = XboxWebView.Registry.shared.streamView else { return }
         if pendingPush, !force { return }
         pendingPush = true
         defer { pendingPush = false }
 
-        // Only advertise a pad when we have an actual input source, either
-        // the on-screen controller or a paired extended controller.
-        let connected = virtualControlsEnabled || activeController?.extendedGamepad != nil
-        let state = snapshot()
-
-        // Nothing has moved: there is nothing to send. The loop runs thirty
-        // times a second, and turning every reading into JSON thirty times
-        // a second is work the phone does for nothing - and it is work it
-        // was doing while a game was playing, which is when the phone was
-        // already hot.
+        let pad = activeController?.extendedGamepad
+        let connected = virtualControlsEnabled || pad != nil
+        let state = snapshot(pad)
         if !force, connected == lastConnected, state.axes == lastAxes,
            state.buttons == lastButtons, state.values == lastValues {
             return
@@ -286,6 +299,8 @@ final class GamepadBridge: ObservableObject {
         guard force || json != lastPayload else { return }
         lastPayload = json
 
-        XboxWebView.Registry.shared.run("window.__gsGamepad && window.__gsGamepad(\(json));")
+        // Input is fire-and-forget. Skip a result callback on the main
+        // thread for every stick movement. New pages request a fresh snapshot.
+        page.evaluateJavaScript("window.__gsGamepad && window.__gsGamepad(\(json));", completionHandler: nil)
     }
 }

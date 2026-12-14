@@ -1,4 +1,21 @@
 import SwiftUI
+import CoreMedia
+import VideoToolbox
+
+// Support for a codec is a device capability. Only WebKit can report
+// whether the actual decoder chosen for this session is power efficient.
+private enum HardwareVideo {
+    static let h264 = VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)
+    static let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+
+    static func capability(for codec: String) -> String {
+        switch codec {
+        case "H264", "AVC": return h264 ? "Supported" : "Unavailable"
+        case "H265", "HEVC": return hevc ? "Supported" : "Unavailable"
+        default: return "Unknown"
+        }
+    }
+}
 
 /// The player: the Xbox launch page plus an overlay that reports the truth.
 struct StreamView: View {
@@ -201,6 +218,10 @@ struct StreamView: View {
         .onChange(of: overlayShowing, initial: true) { _, showing in
             recorder.setOverlayVisible(showing)
         }
+        .onChange(of: needsLiveStats, initial: true) { _, visible in
+            guard stream.phase == .playing else { return }
+            XboxWebView.Registry.shared.run("window.__gsStatsHUD && window.__gsStatsHUD(\(visible));")
+        }
         .onChange(of: stream.phase) { _, phase in
             scrollingHUD = false
             if phase != .playing {
@@ -365,7 +386,13 @@ struct StreamView: View {
 
     // MARK: - HUD
 
-    /// True whenever the app is drawing anything over the game.
+    private var needsLiveStats: Bool {
+        guard stream.phase == .playing, !stream.enhancementMenuOpen else { return false }
+        return showingControls || showingEnhancements
+            || (showingStats && !(recorder.isRecording && recorder.route == .screen))
+    }
+
+    /// Only overlays that should pause screen recording.
     private var overlayShowing: Bool {
         stream.phase != .playing || showingControls
             || showingEnhancements || stream.enhancementMenuOpen
@@ -482,6 +509,12 @@ struct StreamView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let stats = stream.stats {
+                        LabeledContent("Video codec", value: stats.codec.isEmpty ? "Not reported" : stats.codec)
+                        LabeledContent("Hardware support", value: HardwareVideo.capability(for: stats.codec))
+                        LabeledContent("WebKit decoder", value: stats.decoderEfficiency)
+                        Divider()
+                    }
                     if stream.usesLegacyBetterXCloud {
                         LabeledContent("Better xCloud", value: stream.betterXCloudStatus)
                         Text("The upstream legacy player manages picture, codec and bitrate options. Open its real settings menu to change them.")

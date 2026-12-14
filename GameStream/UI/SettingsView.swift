@@ -783,10 +783,8 @@ struct SettingsView: View {
 
             setting("Arcveil enhancements", icon: "slider.horizontal.3",
                        isOn: $settings.enhancerEnabled)
-            Text("Our own in-page layer. It edits the session description before "
-                 + "the stream is negotiated, which is where the codec and the "
-                 + "bitrate are decided, and it asks the session itself for "
-                 + "hardware decoding.")
+            Text("Sets picture, codec and bitrate preferences. WebKit chooses the decoder. "
+                 + "Open the player’s enhancements panel to check hardware support and decoder efficiency.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)

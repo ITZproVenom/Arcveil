@@ -78,11 +78,13 @@ final class SessionGuard: ObservableObject {
         // for, and -1 is read here as "full". The guard was therefore
         // never able to see a low battery: it was switched on nowhere in
         // the app.
-        UIDevice.current.isBatteryMonitoringEnabled = true
-        let level = UIDevice.current.batteryLevel
-        batteryLevel = level < 0 ? 1 : Double(level)
-        isCharging = UIDevice.current.batteryState == .charging
-            || UIDevice.current.batteryState == .full
+        let device = UIDevice.current
+        let level = device.batteryLevel
+        let measured = level < 0 ? 1 : Double(level)
+        let state = device.batteryState
+        let charging = state == .charging || state == .full
+        if measured != batteryLevel { batteryLevel = measured }
+        if charging != isCharging { isCharging = charging }
     }
 
     private func checkBattery() {

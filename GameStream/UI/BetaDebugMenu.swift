@@ -128,6 +128,7 @@ struct BetaDebugMenu: View {
                     LabeledContent("Touch input", value: stream.touchInputOutcome.isEmpty ? "Not reported" : stream.touchInputOutcome)
                     LabeledContent("Codec", value: stream.codecOutcome.isEmpty ? "Not reported" : stream.codecOutcome)
                     if let stats = stream.stats {
+                        LabeledContent("WebKit decoder", value: stats.decoderEfficiency)
                         LabeledContent("FPS", value: String(stats.fps))
                         LabeledContent("RTT", value: "\(stats.rttMs) ms")
                         LabeledContent("Dropped frames", value: String(stats.framesDropped))
