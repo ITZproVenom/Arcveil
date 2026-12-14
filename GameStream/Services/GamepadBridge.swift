@@ -90,6 +90,14 @@ final class GamepadBridge: ObservableObject {
         inputChanged()
     }
 
+    func setDirections(x: CGFloat, y: CGFloat) {
+        guard virtualControlsEnabled else { return }
+        let next = [y < 0, y > 0, x < 0, x > 0]
+        guard !touchButtons[12...15].elementsEqual(next) else { return }
+        touchButtons.replaceSubrange(12...15, with: next)
+        inputChanged()
+    }
+
     func setTouchStick(_ index: Int, x: Double, y: Double) {
         guard virtualControlsEnabled, index == 0 || index == 2 else { return }
         guard touchAxes[index] != x || touchAxes[index + 1] != y else { return }
@@ -160,7 +168,7 @@ final class GamepadBridge: ObservableObject {
     private func refreshController() {
         updatePolling()
         let controller = activeController
-        controllerName = virtualControlsEnabled ? "GameStream Touch" : (controller?.vendorName ?? "")
+        controllerName = virtualControlsEnabled ? "Arcveil Touch" : (controller?.vendorName ?? "")
         let present = virtualControlsEnabled || controller?.extendedGamepad != nil
         log.info("controller", present
                  ? "the page will be shown a gamepad (\(controllerName))"

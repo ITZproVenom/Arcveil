@@ -33,6 +33,59 @@ async function test(browser) {
     assert.ok(await legacy.locator('.bx-settings-dialog').isVisible());
     await legacy.close();
 
+    const modern = await fixture(browser);
+    const errors = [];
+    modern.on('pageerror', e => errors.push(e.message));
+    await modern.route('**/sessions/cloud/test/configuration*', route => {
+        const format = new URL(route.request().url()).searchParams.get('format');
+        const config = {inputConfiguration: {keep:true}, videoConfiguration: {}};
+        return route.fulfill({json: {clientStreamingConfigOverrides:
+            format === 'object' ? config : format === 'bad' ? 'invalid' : JSON.stringify(config)}});
+    });
+    await modern.addInitScript({content:[
+        'window.events = [];window.webkit={messageHandlers:{gamestream:{postMessage:m=>events.push(m)}}};window.__gsPreferHEVC=true;',
+        read('gamepadBridgeJS'),read('streamEnhancerCoreJS'),read('play'),read('touchInputJS')
+    ].join('\n')});
+    await modern.goto('https://play.xbox.com/stream/ID/game');
+    await modern.evaluate(read('arcveilBxBridgeJS'));
+    assert.equal(await modern.evaluate(()=>__arcveilBx.status()),'ready');
+    assert.equal(await modern.evaluate(()=>window.__gsTouchInput),undefined);
+    assert.equal(await modern.evaluate(()=>window.BxRecordings),undefined);
+    for (const format of ['string','object','bad']) {
+        let result = await modern.evaluate(async format=>(await (await fetch('/sessions/cloud/test/configuration?format='+format)).json()).clientStreamingConfigOverrides,format);
+        if (format === 'bad') { assert.equal(result, 'invalid'); continue; }
+        assert.equal(typeof result,format);
+        if (format === 'string') result = JSON.parse(result);
+        assert.equal(result.inputConfiguration.offloadGamepadInputToWorker, false);
+        assert.equal(result.inputConfiguration.keep, true);
+        assert.equal(result.videoConfiguration.enableHevc,true);
+    }
+    assert.equal(await modern.evaluate(()=>{
+        window.__gsGamePlaying=true;
+        window.__gsGamepad({connected:true,axes:[0,0,0,0],buttons:[1]});
+        return navigator.getGamepads()[1].buttons[0].pressed;
+    }),true);
+    for (const viewport of [{width:844,height:390},{width:390,height:844}]) {
+        await modern.setViewportSize(viewport);
+        assert.equal(await modern.evaluate(()=>__arcveilBx.toggle()),'opened');
+        assert.deepEqual(await modern.locator('.bx-settings-tabs [data-group]').evaluateAll(t=>t.map(n=>n.dataset.group)),
+            ['global','stream','controller','mkb','stats']);
+        assert.ok(await modern.locator('.bx-settings-dialog input,.bx-settings-dialog select').count()>50);
+        for(const tab of ['global','controller','mkb','stats','stream']) {
+            await modern.locator('.bx-settings-tabs [data-group="'+tab+'"]').tap({timeout:3000});
+        }
+        assert.equal(await modern.evaluate(()=>__arcveilBx.toggle()),'closed');
+        await modern.waitForFunction(()=>events.filter(e=>e.type==='bxVisibility').at(-1)?.bxVisible===false,null,{timeout:2000});
+    }
+    await modern.evaluate(()=>window.__gsEnhanceApply({enabled:true,sharpness:1,saturation:100,brightness:112,contrast:100}));
+    const picture = () => modern.evaluate(()=>JSON.parse(localStorage.getItem('BetterXcloud.Stream'))['video.brightness']);
+    assert.equal(await picture(),112);
+    await modern.reload();
+    assert.equal(await picture(),112);
+    assert.deepEqual(errors,[]);
+    await modern.close();
+    console.log('Modern WebKit: all five tabs, session formats, controller, live picture and preference retention passed');
+
     const page = await fixture(browser);
     await page.goto('https://play.xbox.com/stream/ID/game');
     await page.evaluate(() => {

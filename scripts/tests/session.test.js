@@ -111,6 +111,19 @@ function report(state) {
           && changed.detail.indexOf('https://play.xbox.com/configuration?device=web') !== -1,
           changed ? changed.detail : '');
 
+    sandbox.window.__gsGamepadBridge = true;
+    configurationAnswer = JSON.stringify({clientStreamingConfigOverrides: JSON.stringify({
+        inputConfiguration: {keepMe: 1, offloadGamepadInputToWorker: true}, videoConfiguration: {}
+    })});
+    const encoded = await sandbox.window.fetch('https://play.xbox.com/configuration');
+    const data = JSON.parse(JSON.parse(await encoded.text()).clientStreamingConfigOverrides);
+    check('JSON text preserves unknown fields and exposes the page gamepad', data.inputConfiguration.keepMe === 1 &&
+        data.inputConfiguration.offloadGamepadInputToWorker === false && data.inputConfiguration.enableTouchInput === true);
+    check('HEVC preference also reaches encoded configuration', data.videoConfiguration.enableHevc === true);
+    configurationAnswer = '{"clientStreamingConfigOverrides":"not json"}';
+    check('bad nested data passes through', await (await sandbox.window.fetch('https://play.xbox.com/configuration')).text() === configurationAnswer);
+    delete sandbox.window.__gsGamepadBridge;
+
     // No configuration is fabricated when the answer omits the override or
     // one of its children. Only the audio object supplied here may change.
     configurationAnswer = JSON.stringify({

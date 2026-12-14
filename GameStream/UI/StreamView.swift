@@ -24,6 +24,7 @@ struct StreamView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: AppSettings
     @State private var showingControls = false
+    @State private var editingPad = false
     @State private var showingEnhancements = false
     @StateObject private var guardian = SessionGuard.shared
     @State private var hideTask: Task<Void, Never>?
@@ -98,7 +99,7 @@ struct StreamView: View {
                 // the button that turned them on looked like it did nothing.
                 // They are their own layer now and stay until turned off.
                 VStack(spacing: 10) {
-                    if stream.showsStatistics && !(recorder.isRecording && recorder.route == .screen) {
+                    if stream.showsStatistics && !editingPad && !showingControls && !showingEnhancements && !(recorder.isRecording && recorder.route == .screen) {
                         // The statistics strip sat on top of Better
                         // xCloud's menu, which opens at the top of the
                         // screen. While that menu is open the strip is in
@@ -113,7 +114,8 @@ struct StreamView: View {
                             }
                             .scrollIndicators(.visible)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
+                            .padding(.leading, 8)
+                            .padding(.trailing, 94)
                             .transition(.move(edge: .top).combined(with: .opacity))
                         }
                     }
@@ -122,10 +124,13 @@ struct StreamView: View {
             }
 
             if stream.phase == .playing, gamepad.virtualControlsEnabled, !stream.enhancementMenuOpen, !showingEnhancements {
-                StreamTouchControls(bridge: gamepad)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 12)
-                    .onDisappear { gamepad.clearTouchInput() }
+                StreamTouchControls(bridge: gamepad, editing: $editingPad)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 6)
+                    .onDisappear {
+                        editingPad = false
+                        gamepad.clearTouchInput()
+                    }
             }
 
             // The command palette is above the virtual controller but claims
@@ -144,7 +149,7 @@ struct StreamView: View {
             // A guaranteed way back to the overlay. The page owns the touches
             // over the video, so there has to be something that is always
             // present and unambiguously ours.
-            if stream.phase == .playing, !showingControls, !showingEnhancements, !stream.enhancementMenuOpen {
+            if stream.phase == .playing, !editingPad, !showingControls, !showingEnhancements, !stream.enhancementMenuOpen {
                 VStack {
                     Button {
                         withAnimation(.smooth(duration: 0.25)) { showingControls = true }
@@ -164,6 +169,8 @@ struct StreamView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Show player menu")
+                    .padding(.trailing, 8)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                     Spacer()
                 }
                 .transition(.opacity)
@@ -200,6 +207,7 @@ struct StreamView: View {
         // handle above brings them back.
         .onChange(of: stream.overlayRequest) { _, _ in
             guard stream.phase == .playing, !stream.enhancementMenuOpen else { return }
+            editingPad = false
             showingEnhancements = false
             withAnimation(.smooth(duration: 0.25)) { showingControls = true }
             scheduleHide()
@@ -386,7 +394,7 @@ struct StreamView: View {
     // MARK: - HUD
 
     private var needsLiveStats: Bool {
-        guard stream.phase == .playing, !stream.enhancementMenuOpen else { return false }
+        guard stream.phase == .playing, !stream.enhancementMenuOpen, !editingPad else { return false }
         return showingControls || showingEnhancements
             || (stream.showsStatistics && !(recorder.isRecording && recorder.route == .screen))
     }
@@ -394,7 +402,7 @@ struct StreamView: View {
     /// Only overlays that should pause screen recording.
     private var overlayShowing: Bool {
         stream.phase != .playing || showingControls
-            || showingEnhancements || stream.enhancementMenuOpen
+            || editingPad || showingEnhancements || stream.enhancementMenuOpen
     }
 
     private var hud: some View {
@@ -439,8 +447,13 @@ struct StreamView: View {
                         gamepad.toggleVirtualControls()
                         closeMenu()
                     }
+                    command("Edit touch", "move.3d") {
+                        if !gamepad.virtualControlsEnabled { gamepad.toggleVirtualControls() }
+                        closeMenu()
+                        editingPad = true
+                    }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
-                    command("Better xCloud", "slider.horizontal.2.square") {
+                    command(stream.usesFullMenu ? "Better xCloud" : "Quick controls", "slider.horizontal.2.square") {
                         closeMenu()
                         stream.toggleEnhancementMenu()
                     }
@@ -513,8 +526,8 @@ struct StreamView: View {
                         LabeledContent("WebKit decoder", value: stats.decoderEfficiency)
                         Divider()
                     }
+                    if stream.usesFullMenu { LabeledContent("Better xCloud", value: stream.betterXCloudStatus) }
                     if stream.usesLegacyBetterXCloud {
-                        LabeledContent("Better xCloud", value: stream.betterXCloudStatus)
                         Text("The upstream legacy player manages picture, codec and bitrate options. Open its real settings menu to change them.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
@@ -545,17 +558,17 @@ struct StreamView: View {
                     }
                     Divider()
                     if !stream.usesLegacyBetterXCloud {
-                        Button("Open Better xCloud controls") {
+                        Button(stream.usesFullMenu ? "Open Better xCloud" : "Open quick controls") {
                             showingEnhancements = false
                             stream.toggleEnhancementMenu()
                         }
                         .buttonStyle(.bordered)
-                        Button("Try full legacy Better xCloud") {
+                        Button("Try the legacy Xbox site") {
                             showingEnhancements = false
                             stream.reconnectWithBetterXCloud()
                         }
                         .buttonStyle(.bordered)
-                        Text("The standard player includes picture, controller and statistics controls. Trying the full 6.x menu reconnects this game and requires the legacy Xbox site.")
+                        Text("The legacy site uses the official 6.x script and reconnects your game. Xbox may redirect you back.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if stream.usesLegacyBetterXCloud {

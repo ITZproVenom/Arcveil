@@ -777,7 +777,7 @@ enum WebScripts {
         }
         function tick() {
             var existing = document.getElementById(STYLE_ID);
-            if (window.__gsBxInstalled || !onLaunchPage()) {
+            if ((window.__gsBxInstalled && !window.__arcveilModern) || !onLaunchPage()) {
                 if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
                 return;
             }
@@ -785,7 +785,9 @@ enum WebScripts {
             if (!existing) {
                 existing = document.createElement("style");
                 existing.id = STYLE_ID;
-                existing.textContent = standardCSS;
+                existing.textContent = window.__arcveilModern
+                    ? standardCSS.split("\n").filter(function(rule) { return !rule.startsWith("video {"); }).join("\n")
+                    : standardCSS;
                 (document.head || document.documentElement).appendChild(existing);
             }
         }
@@ -1291,13 +1293,14 @@ enum WebScripts {
         // A dialog dismissed by tapping outside never routes through our
         // close command, so the sweep also runs on a slow timer. It is a
         // cheap query and only acts when there is nothing open.
-        if (window.__gsBxInstalled) setInterval(function() {
+        if (window.__gsBxInstalled && !window.__arcveilModern) setInterval(function() {
             try {
                 if (!document.hidden && document.querySelector(".bx-dialog-overlay")) sweepOverlays();
             } catch (e) {}
         }, 1000);
 
         function bxStatus() {
+            if (window.__arcveilBx) return window.__arcveilBx.status();
             var host = window.location && window.location.hostname;
             var path = window.location && window.location.pathname;
             if (host && (host !== "www.xbox.com" || !/^\/[a-z]{2}-[a-z]{2}\/play(?:\/|$)/i.test(path || ""))) return "unsupported-site";
@@ -1310,6 +1313,7 @@ enum WebScripts {
             var target = null;
 
             if (command === "bxVisible") {
+                if (window.__arcveilBx) return window.__arcveilBx.visible();
                 var dialog = document.querySelector(".bx-navigation-dialog:not(.bx-gone)");
                 return !!(dialog && visible(dialog) && document.querySelector(".bx-navigation-dialog:not(.bx-gone) .bx-settings-tabs"));
             } else if (command === "bxStatus") {
@@ -2063,7 +2067,7 @@ enum WebScripts {
 
         try {
             Object.defineProperty(navigator, "getGamepads", {
-                get: function() { return pads; },
+                value: pads, writable: true,
                 configurable: true
             });
         } catch (e) {
@@ -2151,7 +2155,7 @@ enum WebScripts {
                 // Reading innerText and bounding boxes forces layout during
                 // play. Error and connection monitoring run independently.
                 var playing = !!window.__gsGamePlaying;
-                if (document.hidden || (playing && !window.__arcveilBx)) return;
+                if (document.hidden || (playing && (!window.__arcveilBx || window.__arcveilBx.observing))) return;
                 var labels = playing ? [] : buttons();
                 var dialog = playing ? [] : dialogs();
                 var standalone = false;
@@ -2221,7 +2225,7 @@ enum WebScripts {
     /// sections are edited in place; missing sections are never invented.
     static let touchInputJS = #"""
     (function() {
-        if (window.__gsTouchInput) return;
+        if (window.__gsTouchInput || window.__arcveilModern) return;
         window.__gsTouchInput = true;
 
         var MAX_TOUCH_POINTS = 10;
@@ -2266,6 +2270,11 @@ enum WebScripts {
                 return { changed: false, reason: "the /configuration answer is not an object" };
             }
             var overrides = answer.clientStreamingConfigOverrides;
+            var encoded = typeof overrides === "string";
+            if (encoded) {
+                try { overrides = JSON.parse(overrides); }
+                catch (_) { return {changed: false, reason: "invalid configuration text"}; }
+            }
             if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
                 return { changed: false, reason: "no clientStreamingConfigOverrides in the /configuration answer" };
             }
@@ -2285,6 +2294,7 @@ enum WebScripts {
             var input = overrides.inputConfiguration;
             if (input && typeof input === "object" && !Array.isArray(input)) {
                 present.push("inputConfiguration");
+                if (window.__gsGamepadBridge && setValue(input, "offloadGamepadInputToWorker", false)) changed = true;
                 if (window.__gsWantTouch) {
                     if (setValue(input, "enableTouchInput", true)) changed = true;
                     if (setValue(input, "maxTouchPoints", MAX_TOUCH_POINTS)) changed = true;
@@ -2300,6 +2310,7 @@ enum WebScripts {
             if (present.length === 0) {
                 return { changed: false, reason: "clientStreamingConfigOverrides has no video, input or audio configuration" };
             }
+            if (encoded && changed) answer.clientStreamingConfigOverrides = JSON.stringify(overrides);
             return { changed: changed, reason: "existing " + present.join(", ") };
         }
 
@@ -2361,6 +2372,46 @@ enum WebScripts {
     """#
 
     // WKUserScript does not honor userscript metadata.
+    // Install page hooks before the Xbox app is evaluated. UI creation waits
+    // for the user or site hydration, so the initial empty document is safe.
+    static func playBootstrap(_ source: String, preferences: String, generation: Int) -> String {
+        #"""
+        (function() {
+            "use strict";
+            if (window.top !== window || location.origin !== "https://play.xbox.com" || window.__arcveilModern) return;
+            window.__arcveilBxGeneration = \#(generation);
+            window.__arcveilBxAllowed = true;
+            window.__arcveilModern = true;
+            \#(preferences)
+            try {
+                let arcveilStyled = false;
+                window.BX_FLAGS = {Debug:false, CheckForUpdate:false};
+                \#(source)
+                startPlayXbox();
+                window.__arcveilBxDialog = function() {
+                    addCss();
+                    return SettingsDialog.getInstance();
+                };
+                window.__arcveilPicture = function(c) {
+                    const values = {
+                        "video.processing.sharpness": c.enabled ? c.sharpness : 0,
+                        "video.saturation": c.enabled ? c.saturation : 100,
+                        "video.contrast": c.enabled ? c.contrast : 100,
+                        "video.brightness": c.enabled ? c.brightness : 100
+                    };
+                    for (const [k,v] of Object.entries(values)) if (Number.isFinite(v)) setStreamPref(k,v);
+                    updateVideoPlayer();
+                };
+                window.__gsBxInstalled = window.__gsBxBootCompleted = true;
+            } catch (error) {
+                window.__arcveilModern = false;
+                window.__gsBxBootFailed = true;
+                console.warn("Better xCloud could not initialize", error.name);
+            }
+        })();
+        """#
+    }
+
     static let betterXCloudScopeJS = #"""
     "use strict";
     window.__arcveilBxAllowed = (function() {
@@ -2451,8 +2502,8 @@ enum WebScripts {
             return button && !button.disabled ? button : null;
         }
         function status() {
-            if (location.hostname !== "www.xbox.com" ||
-                !/^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?play(?:\/|$)/i.test(location.pathname))
+            if (!window.__arcveilModern && (location.hostname !== "www.xbox.com" ||
+                !/^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?play(?:\/|$)/i.test(location.pathname)))
                 return "unsupported-site";
             if (!window.__gsBxInstalled) return "missing-script";
             if (window.__gsBxBootFailed || document.querySelector(".bx-reload-overlay")) return "startup-failed";
@@ -2509,7 +2560,36 @@ enum WebScripts {
             }
             return "menu-not-mounted";
         }
-        window.__arcveilBx = { status: status, visible: visible, toggle: toggle };
+        var api = window.__arcveilBx = { status: status, visible: visible, toggle: toggle };
+        // The settings panel, its remapping dialogs and the close button share
+        // one navigation container. Follow its lifetime, not the video frame rate.
+        if (window.__gsBxBootCompleted && typeof MutationObserver !== "undefined" && document.documentElement) {
+            var last = false;
+            var notify = function(container) {
+                var shown = !container.classList.contains("bx-gone") &&
+                    container.getAttribute("aria-hidden") !== "true" && !!container.firstElementChild;
+                if (last === shown) return;
+                last = shown;
+                try {
+                    window.webkit.messageHandlers.gamestream.postMessage({
+                        type:"bxVisibility", bxGeneration:window.__arcveilBxGeneration, bxVisible:shown
+                    });
+                } catch (_) {}
+            };
+            var root = new MutationObserver(bind);
+            function bind() {
+                var container = document.querySelector(".bx-navigation-dialog");
+                if (!container) return;
+                root.disconnect();
+                new MutationObserver(function() { notify(container); }).observe(container, {
+                    childList:true, attributes:true, attributeFilter:["class","aria-hidden"]
+                });
+                notify(container);
+            }
+            root.observe(document.documentElement, {childList:true});
+            bind();
+            api.observing = true;
+        }
     })();
     """#
 
@@ -2533,11 +2613,20 @@ enum WebScripts {
                 var parsed = JSON.parse(localStorage.getItem(storageKey) || "{}");
                 if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
             } catch (_) {}
+            // Seed once. A reconnect must not undo changes made inside Better xCloud.
+            var seed = storageKey + ".ArcveilSeed";
+            var previous = {};
+            if (window.__arcveilModern) {
+                try { previous = JSON.parse(localStorage.getItem(seed) || "{}") || {}; } catch (_) {}
+            }
             Object.keys(updates || {}).forEach(function(key) {
+                if (window.__arcveilModern && key in data &&
+                    (!(key in previous) || previous[key] === updates[key])) return;
                 if (key !== "__proto__" && key !== "constructor" && key !== "prototype")
                     data[key] = updates[key];
             });
             localStorage.setItem(storageKey, JSON.stringify(data));
+            if (window.__arcveilModern) localStorage.setItem(seed, JSON.stringify(updates || {}));
         }
         try {
             write("BetterXcloud", prefs.global);

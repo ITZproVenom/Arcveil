@@ -211,7 +211,7 @@ enum StreamEnhancer {
                 pc.setLocalDescription = function(description) {
                     var rest = Array.prototype.slice.call(arguments, 1);
                     try {
-                        if (config.enabled && description && description.sdp) {
+                        if (!window.__arcveilModern && config.enabled && description && description.sdp) {
                             var edited = edit(description.sdp);
                             if (edited !== description.sdp) {
                                 description = { type: description.type, sdp: edited };
@@ -281,17 +281,20 @@ enum StreamEnhancer {
         }
 
         function applyPicture() {
+            // The port owns the renderer. The observer and native input
+            // visibility must stay active even with no native video filters.
+            var picture = config.enabled && !window.__arcveilModern;
             var parts = [];
-            if (config.enabled && config.saturation && config.saturation !== 100) {
+            if (picture && config.saturation && config.saturation !== 100) {
                 parts.push("saturate(" + (config.saturation / 100) + ")");
             }
-            if (config.enabled && config.contrast && config.contrast !== 100) {
+            if (picture && config.contrast && config.contrast !== 100) {
                 parts.push("contrast(" + (config.contrast / 100) + ")");
             }
-            if (config.enabled && config.brightness && config.brightness !== 100) {
+            if (picture && config.brightness && config.brightness !== 100) {
                 parts.push("brightness(" + (config.brightness / 100) + ")");
             }
-            if (installSharpen(config.enabled ? (config.sharpness || 0) : 0)) {
+            if (installSharpen(picture ? (config.sharpness || 0) : 0)) {
                 parts.push("url(#gamestream-sharpen-filter)");
             }
 
@@ -300,7 +303,9 @@ enum StreamEnhancer {
                 rules.push("video { filter: " + parts.join(" ") + " !important; }");
             }
             if (config.hideTouchControls) {
-                if (config.legacyUpstream) {
+                if (window.__arcveilModern) {
+                    rules.push("#babylon-canvas, #BabylonCanvasContainer-main { visibility: hidden !important; pointer-events: none !important; }");
+                } else if (config.legacyUpstream) {
                     // Upstream uses the Babylon canvas parent to hide its own
                     // touch overlay. Scope the native override to that surface.
                     rules.push("#BabylonCanvasContainer-main, :has(> #BabylonCanvasContainer-main) { visibility: hidden !important; pointer-events: none !important; }");
@@ -328,6 +333,7 @@ enum StreamEnhancer {
         /// does not survive the page replacing its own head.
         function watch() {
             applyPicture();
+            if (!document.getElementById(STYLE_ID)) return;
             var tries = 0;
             var timer = setInterval(function() {
                 tries++;
@@ -344,6 +350,10 @@ enum StreamEnhancer {
 
         /// Lets the app change the picture without reloading the page.
         window.__gsEnhanceApply = function(next) {
+            if (next && window.__arcveilPicture &&
+                ["enabled","sharpness","saturation","brightness","contrast"].some(function(k) { return next[k] !== config[k]; })) {
+                try { window.__arcveilPicture(next); } catch (_) {}
+            }
             config = next || config;
             window.__gsEnhanceConfig = config;
             applyPicture();

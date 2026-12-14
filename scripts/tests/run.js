@@ -117,6 +117,16 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 
+try {
+    const padTests = path.join(outdir, 'touch-layout');
+    run('swiftc', [path.join(root, 'GameStream', 'Core', 'TouchPadLayout.swift'),
+                   path.join(root, 'scripts', 'tests', 'touch_layout.swift'), '-o', padTests]);
+    console.log(run(padTests, []).trim());
+} catch (e) {
+    failed++;
+    console.error('FAIL touch controls', String(e.stderr || e).slice(0, 700));
+}
+
 // Compile and exercise the same Swift route state machine used by WKWebView.
 try {
     const binary = path.join(outdir, 'legacy-route-checks');

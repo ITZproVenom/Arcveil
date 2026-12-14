@@ -36,7 +36,19 @@ const binary = path.join(outdir, 'bx-components');
 execFileSync('swiftc', [path.join(root, 'GameStream', 'Core', 'WebScripts.swift'),
     path.join(root, 'GameStream', 'Core', 'BetterXCloudPlayer.swift'),
     path.join(root, 'scripts', 'tests', 'bx_components.swift'), '-o', binary]);
-execFileSync(binary, [bundled, outdir]);
+const play = path.join(root, 'GameStream', 'Resources', 'BetterXCloud-Play.txt');
+const playDigest = pinSource.match(/playDigest = "([a-f0-9]{64})"/)[1];
+assert.equal(crypto.createHash('sha256').update(fs.readFileSync(play)).digest('hex'), playDigest);
+execFileSync(binary, [bundled, outdir, play]);
+const playJS = fs.readFileSync(path.join(outdir, 'play.js'), 'utf8');
+assert.ok(playJS.includes('startPlayXbox();') && !playJS.includes('window.BxRecordings ='));
+const modern = new vm.Script(playJS);
+for (const origin of ['https://www.xbox.com', 'https://play.xbox.com.invalid', 'http://play.xbox.com']) {
+    const window = {};
+    window.top = window;
+    modern.runInNewContext({window,location:{origin}});
+    assert.equal(window.__arcveilModern, undefined);
+}
 const legacy = fs.readFileSync(path.join(outdir, 'legacy.js'), 'utf8');
 const player = fs.readFileSync(path.join(outdir, 'player.js'), 'utf8');
 assert.equal(legacy, prefix.replace(/^    /gm, '') + '\n' + script.trimEnd().slice(0,-7) + '\n' + suffix.replace(/^    /gm, ''));

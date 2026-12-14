@@ -577,13 +577,10 @@ final class AppSettings: ObservableObject {
             // be restored when a virtual or physical controller is disconnected.
             "touchController.autoOff": false
         ]
-        // Bits per second. Zero is the script's "unlimited", which is its
-        // maximum of 15 Mbps rather than genuinely uncapped: the server
-        // decides the bitrate and Xbox does not send more than that.
-        //
-        // This is negotiated into the session description when the connection
-        // is set up, so it can only ever apply to the next session.
-        let ceiling = max(0, min(15, effectiveBitrateMbps))
+        // Preserve the selected cap on the new player. The official legacy
+        // build has a smaller slider range.
+        let maxMbps = StreamCoordinator.shared.usesLegacyBetterXCloud ? 15 : 50
+        let ceiling = max(0, min(maxMbps, effectiveBitrateMbps))
         // Upstream expects a JSON number, including 0 to remove an old cap.
         values["stream.video.maxBitrate"] = ceiling * 1_000_000
         // Which region's catalogue the cloud is asked for. The script asks
@@ -628,7 +625,11 @@ final class AppSettings: ObservableObject {
             "stats.showWhenPlaying": false,
             // Its phone-vibration path uses navigator.vibrate, which WebKit
             // does not implement; the native fallback covers that instead.
-            "deviceVibration.mode": "off"
+            "deviceVibration.mode": "off",
+            "video.processing.sharpness": enhancerEnabled ? sharpness : 0,
+            "video.brightness": enhancerEnabled ? brightness : 100,
+            "video.contrast": enhancerEnabled ? contrast : 100,
+            "video.saturation": enhancerEnabled ? saturation : 100
         ]
     }
 
