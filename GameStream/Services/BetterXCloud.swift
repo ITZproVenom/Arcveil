@@ -14,6 +14,16 @@ private func betterXCloudSHA256(_ data: Data) -> String {
 actor BetterXCloud {
     static let shared = BetterXCloud()
 
+    // MIT port of Better xCloud for play.xbox.com. Reproduce from the pinned
+    // asset with scripts/prepare_bx_play.py. Never download executable updates.
+    private static let playDigest = "91c6e335f02fdd0b6c55388c20538c18754ceaedd30f2d22c4dacfb196666056"
+    static let playScript: String? = {
+        guard let url = Bundle.main.url(forResource: "BetterXCloud-Play", withExtension: "txt"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              betterXCloudSHA256(data) == playDigest else { return nil }
+        return String(data: data, encoding: .utf8)
+    }()
+
     /// This is deliberately pinned: the userscript executes inside the signed-in
     /// Xbox origin. Update the version and both digests only after reviewing a
     /// new upstream release; changing the pin requires a GameStream app release.

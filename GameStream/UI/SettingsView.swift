@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    @AppStorage("arcveil.nativePlayerOnly") private var nativePlayerOnly = false
     private enum Category: String, CaseIterable, Identifiable {
         case account, appearance, streaming, controller, session, clips, storage, about
         var id: String { rawValue }
@@ -566,9 +567,12 @@ struct SettingsView: View {
             SettingsDivider()
 
             VStack(alignment: .leading, spacing: 5) {
+                setting("Use native controls only", icon: "slider.horizontal.3",
+                        isOn: $nativePlayerOnly)
+                .disabled(settings.legacyBetterXCloud)
                 setting("Legacy Xbox player (Better xCloud)", icon: "gamecontroller",
                         isOn: $settings.legacyBetterXCloud)
-                Text("Menu → Better xCloud opens the adapted picture, controls and statistics panel during play. Enable the legacy player to try the full 6.x menu. If Xbox redirects again, Arcveil returns to the standard player.")
+                Text("Menu → Better xCloud opens the full settings UI from the community port for play.xbox.com. Some features depend on the game, site or device. Native mode skips this port on the next launch. The legacy player uses the official script when Xbox still serves the older site.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

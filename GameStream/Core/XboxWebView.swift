@@ -354,9 +354,18 @@ struct XboxWebView: UIViewRepresentable {
             source: StreamEnhancer.script(settings.enhancerConfiguration()),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true))
-        // On the standard route Arcveil owns configuration overrides. On
-        // the legacy route Better xCloud intercepts those same requests.
-        // Do not stack two mutators on the same response.
+        // Only one session mutator per document. The native configuration
+        // shim below remains available if the pinned player can't start.
+        let usePlay = !StreamCoordinator.shared.usesLegacyBetterXCloud
+            && !StreamCoordinator.shared.nativePlayerOnly
+        if usePlay, let source = BetterXCloud.playScript {
+            let prefs = WebScripts.betterXCloudPrefsJS(
+                global: settings.betterXCloudGlobalPreferences(),
+                stream: settings.betterXCloudStreamPreferences())
+            controller.addUserScript(WKUserScript(
+                source: WebScripts.playBootstrap(source, preferences: prefs, generation: coordinator.reloadToken),
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if !StreamCoordinator.shared.usesLegacyBetterXCloud {
             controller.addUserScript(WKUserScript(
                 source: "window.__gsWantTouch = "
@@ -400,7 +409,7 @@ struct XboxWebView: UIViewRepresentable {
         }
         // The skin has to land after Better xCloud's own stylesheet, so it
         // goes in at document end like the rest of the page dressing.
-        if StreamCoordinator.shared.usesLegacyBetterXCloud {
+        if usePlay || StreamCoordinator.shared.usesLegacyBetterXCloud {
             controller.addUserScript(WKUserScript(source: WebScripts.arcveilBxBridgeJS,
                 injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
@@ -520,6 +529,14 @@ struct XboxWebView: UIViewRepresentable {
                       let webView = message.webView,
                       webView === Registry.shared.streamView else { return }
                 GamepadBridge.shared.resendSnapshot()
+                return
+            }
+            if type == "bxVisibility" {
+                guard role == .stream, message.frameInfo.isMainFrame,
+                      message.webView === Registry.shared.streamView,
+                      body["bxGeneration"] as? Int == reloadToken,
+                      let visible = body["bxVisible"] as? Bool else { return }
+                StreamCoordinator.shared.syncEnhancementVisibility(visible)
                 return
             }
             if type == "pageSignals", role == .stream, message.frameInfo.isMainFrame,

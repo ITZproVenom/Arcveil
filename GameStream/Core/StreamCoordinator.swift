@@ -198,6 +198,8 @@ final class StreamCoordinator: ObservableObject {
     private init() {}
 
     private(set) var usesLegacyBetterXCloud = false
+    private(set) var nativePlayerOnly = false
+    var usesFullMenu: Bool { usesLegacyBetterXCloud || !nativePlayerOnly }
 
     var launchURL: URL {
         if usesLegacyBetterXCloud, let legacy = game?.legacyLaunchURL { return legacy }
@@ -265,6 +267,7 @@ final class StreamCoordinator: ObservableObject {
         // player had signed in and the failure was something else entirely.
         needsSignIn = false
         log.info("stream", "launching \(game.title) (\(game.id))")
+        nativePlayerOnly = UserDefaults.standard.bool(forKey: "arcveil.nativePlayerOnly")
         usesLegacyBetterXCloud = AppSettings.shared.legacyBetterXCloud
         self.game = game
         resolution = ""
@@ -645,12 +648,12 @@ final class StreamCoordinator: ObservableObject {
     private func resetBetterXCloudStatus() {
         enhancementCommandID &+= 1
         enhancementCommandPending = false
-        betterXCloudStatus = usesLegacyBetterXCloud ? "Waiting for legacy page" : "Player controls"
+        betterXCloudStatus = usesFullMenu ? "Starting" : "Native controls"
         enhancementMenuOpen = false
     }
 
     func reportBetterXCloudStatus(_ status: String) {
-        guard phase.isActive, usesLegacyBetterXCloud else { return }
+        guard phase.isActive else { return }
         let label: String
         switch status {
         case "ready": label = "Ready"
@@ -664,7 +667,7 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func syncEnhancementVisibility(_ visible: Bool) {
-        guard phase == .playing, usesLegacyBetterXCloud, !enhancementCommandPending,
+        guard phase == .playing, !enhancementCommandPending,
               enhancementMenuOpen != visible else { return }
         enhancementMenuOpen = visible
     }
@@ -720,7 +723,7 @@ final class StreamCoordinator: ObservableObject {
                 return await window.__arcveilBx.toggle();
                 """
             let result: String?
-            if legacy {
+            if usesFullMenu {
                 result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
             } else {
                 result = await XboxWebView.Registry.shared.togglePlayerSettings(
@@ -732,7 +735,7 @@ final class StreamCoordinator: ObservableObject {
             enhancementMenuOpen = result == "opened" || result == "still-open"
             if !legacy {
                 if result != "opened", result != "closed" {
-                    show(notice: "Better xCloud controls could not open. Use Enhancements or reconnect.")
+                    show(notice: "Better xCloud could not open. Try reconnecting or use Enhancements.")
                 }
                 return
             }
