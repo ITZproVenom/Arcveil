@@ -26,11 +26,12 @@ struct TouchPadLayout {
     init(size: CGSize, zoom: Double, positions: Positions) {
         self.size = size
         wide = size.width >= size.height && size.width >= 480
-        let limit = min(size.width / (wide ? 650 : 300), size.height / (wide ? 254 : 378))
+        let baseline = wide ? CGSize(width: 650, height: 254) : CGSize(width: 300, height: 378)
+        let limit: CGFloat = min(size.width / baseline.width, size.height / baseline.height)
         scale = max(0.01, min(limit, CGFloat(zoom)))
-        let w = size.width / scale
-        let h = min(size.height / scale, wide ? 346 : 392)
-        let top = size.height - h * scale
+        let w: CGFloat = size.width / scale
+        let h: CGFloat = min(size.height / scale, wide ? 346 : 392)
+        let top: CGFloat = size.height - h * scale
         for group in Group.allCases {
             let center: CGPoint
             switch group {
@@ -44,16 +45,18 @@ struct TouchPadLayout {
             case .rightClick: center = CGPoint(x: w - 58, y: h - 23)
             case .menu: center = CGPoint(x: w / 2, y: h - 23)
             }
-            frames[group] = CGRect(x: (center.x - group.size.width / 2) * scale,
-                                   y: top + (center.y - group.size.height / 2) * scale,
-                                   width: group.size.width * scale, height: group.size.height * scale)
+            let width: CGFloat = group.size.width * scale
+            let height: CGFloat = group.size.height * scale
+            let x: CGFloat = center.x * scale - width / 2
+            let y: CGFloat = top + center.y * scale - height / 2
+            frames[group] = CGRect(x: x, y: y, width: width, height: height)
         }
         // Apply all moves together so swapping two groups also survives a reload.
         var proposed = frames
         for group in Group.allCases {
             guard let saved = positions[group.rawValue], var rect = frames[group] else { continue }
-            rect.origin = CGPoint(x: min(1, max(0, saved.x)) * (size.width - rect.width),
-                                  y: min(1, max(0, saved.y)) * (size.height - rect.height))
+            rect.origin.x = min(1, max(0, saved.x)) * (size.width - rect.width)
+            rect.origin.y = min(1, max(0, saved.y)) * (size.height - rect.height)
             proposed[group] = rect
         }
         if proposed.allSatisfy({ group, frame in
@@ -75,8 +78,9 @@ struct TouchPadLayout {
     static func direction(_ point: CGPoint) -> CGPoint {
         let x = point.x - 62, y = point.y - 62
         guard x * x + y * y > 12 * 12 else { return .zero }
-        return CGPoint(x: abs(x) > 0.4142 * abs(y) ? (x < 0 ? -1 : 1) : 0,
-                       y: abs(y) > 0.4142 * abs(x) ? (y < 0 ? -1 : 1) : 0)
+        let horizontal: CGFloat = abs(x) > 0.4142 * abs(y) ? (x < 0 ? -1 : 1) : 0
+        let vertical: CGFloat = abs(y) > 0.4142 * abs(x) ? (y < 0 ? -1 : 1) : 0
+        return CGPoint(x: horizontal, y: vertical)
     }
 
     static func stick(_ point: CGPoint) -> CGPoint {
