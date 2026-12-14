@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Layout uses only the safe playing area below the menu. Store fractions of
 /// each group's travel, so a saved position also works after a window resize.
