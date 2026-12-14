@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: AppSettings
@@ -26,8 +27,13 @@ struct HomeView: View {
                             .padding(.horizontal, Theme.pageInset)
                     }
 
-                    masthead
-                        .padding(.horizontal, Theme.pageInset)
+                    if reload {
+                        ReloadMenu(game: library.queue.first ?? library.recents.first ?? catalog.featured.first,
+                                   resume: library.queue.isEmpty && !library.recents.isEmpty,
+                                   play: { stream.play($0) })
+                    } else {
+                        masthead.padding(.horizontal, Theme.pageInset)
+                    }
                     if let game = library.queue.first ?? library.recents.first ?? catalog.featured.first {
                         HeroCard(game: game) { stream.play(game) }
                             .overlay(alignment: .topLeading) {
@@ -36,13 +42,16 @@ struct HomeView: View {
                                     .tracking(1.3)
                                     .foregroundStyle(.white)
                                     .padding(10)
-                                    .background(.black.opacity(0.65), in: Capsule())
+                                    .background {
+                                        if reload { InkCut().fill(ReloadInk.blue) }
+                                        else { Capsule().fill(.black.opacity(0.65)) }
+                                    }
                                     .padding(12)
                                     .allowsHitTesting(false)
                             }
                             .padding(.horizontal, Theme.pageInset)
                     }
-                    discoveryShortcuts
+                    if !reload { discoveryShortcuts }
                     if !library.pinned.isEmpty {
                         launchIndex("Quick launch", games: library.pinned)
                     }
@@ -74,7 +83,7 @@ struct HomeView: View {
                         .padding(.horizontal, Theme.pageInset)
                     quickActions
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, reload ? 0 : 8)
                 .padding(.bottom, 36)
                 // Every part of Home shares one centred column. The outer
                 // frame still fills the screen; only the content is limited.
@@ -85,9 +94,14 @@ struct HomeView: View {
             .background { AuroraBackground() }
             .refreshable { await catalog.refresh() }
             .task(id: recommendationKey) { refreshRecommendations() }
-            .navigationTitle("Arcveil")
+            .navigationTitle(reload ? "" : "Arcveil")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if reload {
+                    ToolbarItem(placement: .principal) {
+                        Text("ARCVEIL").font(ReloadInk.type(24)).foregroundStyle(.white)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         surpriseMe()
@@ -258,6 +272,8 @@ struct HomeView: View {
 
 /// The full-width card at the top of Home.
 struct HeroCard: View {
+    @EnvironmentObject private var settings: AppSettings
+    @Environment(\.reloadStyle) private var reload
     let game: Game
     let play: () -> Void
 
@@ -295,8 +311,8 @@ struct HeroCard: View {
                     .tracking(1.4)
                     .foregroundStyle(.white.opacity(0.75))
 
-                Text(game.title)
-                    .font(.system(.largeTitle, design: .default).weight(.heavy))
+                Text(reload ? game.title.uppercased() : game.title)
+                    .font(reload ? ReloadInk.type(38) : .system(.largeTitle, design: .default).weight(.heavy))
                     .foregroundStyle(.white)
                     .lineLimit(2)
 
@@ -312,7 +328,8 @@ struct HeroCard: View {
                             .frame(minHeight: 44)
                         }
                         .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
+                        .tint(reload ? ReloadInk.red : settings.accent.color)
+                        .buttonBorderShape(.roundedRectangle(radius: reload ? 2 : 12))
 
                         NavigationLink(value: game) {
                             Text("Details")
@@ -330,7 +347,7 @@ struct HeroCard: View {
         // The minimum belongs to the whole card, not just its artwork. Large
         // titles and controls can increase it without escaping the surface.
         .frame(maxWidth: .infinity, minHeight: height, alignment: .bottomLeading)
-        .clipShape(Theme.heroShape)
+        .clipShape(RoundedRectangle(cornerRadius: reload ? 3 : Theme.heroRadius))
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width
         } action: { width in

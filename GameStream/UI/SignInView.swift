@@ -139,6 +139,7 @@ struct SignInView: View {
 
 /// Shown instead of the app when there is no usable Xbox session.
 struct WelcomeView: View {
+    @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var auth: XboxAuth
     @ScaledMetric(relativeTo: .largeTitle) private var headingSize: CGFloat = 46
     @State private var showingSignIn = false
@@ -156,8 +157,8 @@ struct WelcomeView: View {
                             .clipShape(Theme.heroShape)
 
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Arcveil")
-                                .font(.system(size: headingSize, weight: .bold, design: .rounded))
+                            Text(reload ? "ARCVEIL" : "Arcveil")
+                                .font(reload ? ReloadInk.type(headingSize) : .system(size: headingSize, weight: .bold, design: .rounded))
                             Text("Your games. Anywhere.")
                                 .font(.title3)
                                 .foregroundStyle(.secondary)
@@ -181,7 +182,8 @@ struct WelcomeView: View {
                             .padding(.vertical, 16)
                         }
                         .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.roundedRectangle(radius: 14))
+                        .buttonBorderShape(.roundedRectangle(radius: reload ? 2 : 14))
+                        .tint(reload ? ReloadInk.red : nil)
 
                         if auth.isChecking {
                             HStack(spacing: 8) {

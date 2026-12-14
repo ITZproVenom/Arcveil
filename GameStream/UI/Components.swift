@@ -60,6 +60,7 @@ struct ResponsiveStatGrid<Content: View>: View {
 
 /// Artwork that loads through the shared cache and never blocks the interface.
 struct GameArtwork: View {
+    @Environment(\.reloadStyle) private var reload
     let url: URL?
     var cornerRadius: CGFloat = Theme.tileRadius
 
@@ -90,7 +91,7 @@ struct GameArtwork: View {
                 }
             }
             .clipped()
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: reload ? min(3, cornerRadius) : cornerRadius, style: .continuous))
         .task(id: url) {
             image = nil
             guard let url else { return }
@@ -130,6 +131,7 @@ private struct CardTextRow: ViewModifier {
 /// nested. A control placed inside another control's label does not reliably
 /// receive taps, which is how a "play" button ends up opening a detail page.
 struct GameTile: View {
+    @Environment(\.reloadStyle) private var reload
     let game: Game
     var showsPlayButton = true
     let play: () -> Void
@@ -181,8 +183,8 @@ struct GameTile: View {
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xxxSmall) {
-                Text(game.title)
-                    .font(.subheadline.weight(.semibold))
+                Text(reload ? game.title.uppercased() : game.title)
+                    .font(reload ? .subheadline.bold().width(.condensed).italic() : .subheadline.weight(.semibold))
                     .modifier(CardTextRow(reservedHeight: titleSlotHeight,
                                           lines: 2,
                                           fillsWidth: false))
@@ -434,6 +436,7 @@ enum Format {
 }
 
 struct ArcadeGameRow: View {
+    @Environment(\.reloadStyle) private var reload
     let game: Game
     var detail: String? = nil
     let play: () -> Void
@@ -446,7 +449,7 @@ struct ArcadeGameRow: View {
                     GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 10)
                         .frame(width: 96, height: 64).clipped()
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(game.title).font(.subheadline.weight(.bold))
+                        Text(reload ? game.title.uppercased() : game.title).font(reload ? ReloadInk.type(20) : .subheadline.weight(.bold))
                             .foregroundStyle(.primary).lineLimit(2)
                         Text(detail ?? game.genre).font(.caption)
                             .foregroundStyle(.secondary).lineLimit(1)
@@ -482,7 +485,7 @@ struct ArcadeGameRow: View {
             .accessibilityLabel("Play \(game.title)")
         }
         .padding(8)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+        .background(reload ? ReloadInk.panel : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: reload ? 2 : 14))
     }
 }
 
@@ -490,12 +493,36 @@ struct ArcadeGameRow: View {
 /// Bundled decorative art. The fixed host size prevents wide images from
 /// affecting scroll layout. No network request, animation or image cache.
 struct ArcveilArt: View {
+    @Environment(\.reloadStyle) private var reload
     let name: String
+    private var symbol: String {
+        switch name {
+        case "ArcveilFavorites": "heart.fill"
+        case "ArcveilHistory": "clock.arrow.circlepath"
+        case "ArcveilQueue": "play.fill"
+        case "ArcveilLists": "list.bullet"
+        default: "square.stack.fill"
+        }
+    }
     var body: some View {
         Rectangle().fill(Theme.smokeTint)
             .overlay {
-                Image(name).resizable().scaledToFill()
-                    .accessibilityHidden(true)
+                if reload {
+                    Tide(bright: true)
+                    LinearGradient(colors: [ReloadInk.deep, .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
+                    if name == "ArcveilPortal" {
+                        UndertowArt().scaleEffect(x: -1, y: 1)
+                    } else {
+                        GeometryReader { space in
+                            Image(systemName: symbol).font(.system(size: space.size.height * 0.96, weight: .black))
+                                .foregroundStyle(ReloadInk.aqua.opacity(0.38))
+                                .rotationEffect(.degrees(-16))
+                                .frame(width: space.size.width, height: space.size.height, alignment: .trailing)
+                        }
+                    }
+                } else {
+                    Image(name).resizable().scaledToFill().accessibilityHidden(true)
+                }
             }
             .clipped()
             .allowsHitTesting(false)

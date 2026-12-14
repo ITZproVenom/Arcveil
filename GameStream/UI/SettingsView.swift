@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    @AppStorage("appearance.reload") private var reload = true
     @AppStorage("arcveil.nativePlayerOnly") private var nativePlayerOnly = false
     private enum Category: String, CaseIterable, Identifiable {
         case account, appearance, streaming, controller, session, clips, storage, about
@@ -132,11 +133,11 @@ struct SettingsView: View {
             HStack(spacing: 9) {
                 Image(systemName: item.icon)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(settings.accent.color)
+                    .foregroundStyle(reload ? ReloadInk.aqua : settings.accent.color)
                     .frame(width: 32, height: 32)
                     .background(settings.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-                Text(item.title)
-                    .font(.subheadline.weight(.semibold))
+                Text(reload ? item.title.uppercased() : item.title)
+                    .font(reload ? ReloadInk.type(19) : .subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -241,154 +242,161 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 setting("Opening animation", icon: "sparkles",
                        isOn: $settings.launchIntro)
-                Text("A short wordmark animation on a cold launch, drawn in the "
-                     + "accent colour. Tap to skip it. With Reduce Motion on it is "
-                     + "a plain fade.")
+                Text("Tap to skip the intro. Reduce Motion replaces it with a fade.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             SettingsDivider()
 
-            // A segmented control shows its own labels, so the title is a
-            // heading above it rather than the picker's own label.
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsRowLabel(title: "Theme", icon: "circle.lefthalf.filled")
-                Picker("Theme", selection: $settings.theme) {
-                    ForEach(AppSettings.Theme.allCases) { theme in
-                        Text(theme.title).tag(theme)
-                    }
-                }
-                .pickerStyle(.segmented)
+            setting("Reload theme", icon: "water.waves", isOn: $reload)
+            if reload {
+                Text("Turn off Reload to restore your classic colors, cards and dock.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                classicAppearance
             }
+        }
+    }
 
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsRowLabel(title: "Card surface", icon: "square.on.square")
-                Picker("Card surface", selection: $settings.cardSurface) {
-                    ForEach(AppSettings.CardSurface.allCases) { surface in
-                        Text(surface.title).tag(surface)
-                    }
+    @ViewBuilder
+    private var classicAppearance: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsRowLabel(title: "Theme", icon: "circle.lefthalf.filled")
+            Picker("Theme", selection: $settings.theme) {
+                ForEach(AppSettings.Theme.allCases) { theme in
+                    Text(theme.title).tag(theme)
                 }
-                .pickerStyle(.segmented)
-                Text("Choose Glass for softly frosted content cards, Tinted for an accent wash, or Solid for opaque surfaces. The floating dock and player menu use dedicated Liquid Glass.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
+            .pickerStyle(.segmented)
+        }
 
-            SettingsDivider()
+        SettingsDivider()
 
-            VStack(alignment: .leading, spacing: 11) {
-                Text("World")
-                    .font(.subheadline.weight(.semibold))
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(AppSettings.Backdrop.allCases) { backdrop in
-                        Button {
-                            withAnimation(.smooth(duration: 0.45)) { settings.backdrop = backdrop }
-                        } label: {
-                            ZStack(alignment: .bottomLeading) {
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .fill(LinearGradient(colors: backdrop.previewColors(accent: settings.accent.color),
-                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(height: 66)
-                                HStack(spacing: 5) {
-                                    Text(backdrop.title)
-                                        .font(.caption.weight(.semibold))
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsRowLabel(title: "Card surface", icon: "square.on.square")
+            Picker("Card surface", selection: $settings.cardSurface) {
+                ForEach(AppSettings.CardSurface.allCases) { surface in
+                    Text(surface.title).tag(surface)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text("Choose Glass for softly frosted content cards, Tinted for an accent wash, or Solid for opaque surfaces. The floating dock and player menu use dedicated Liquid Glass.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        SettingsDivider()
+
+        VStack(alignment: .leading, spacing: 11) {
+            Text("World")
+                .font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(AppSettings.Backdrop.allCases) { backdrop in
+                    Button {
+                        withAnimation(.smooth(duration: 0.45)) { settings.backdrop = backdrop }
+                    } label: {
+                        ZStack(alignment: .bottomLeading) {
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .fill(LinearGradient(colors: backdrop.previewColors(accent: settings.accent.color),
+                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(height: 66)
+                            HStack(spacing: 5) {
+                                Text(backdrop.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                Spacer(minLength: 0)
+                                if settings.backdrop == backdrop {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption.weight(.bold))
                                         .foregroundStyle(.white)
-                                    Spacer(minLength: 0)
-                                    if settings.backdrop == backdrop {
-                                        Image(systemName: "checkmark.circle.fill")
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .strokeBorder(settings.backdrop == backdrop
+                                              ? Color.white.opacity(0.9) : Color.white.opacity(0.12),
+                                              lineWidth: settings.backdrop == backdrop ? 2 : 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(backdrop.title) background")
+                    .accessibilityAddTraits(settings.backdrop == backdrop ? [.isSelected] : [])
+                }
+            }
+        }
+
+        SettingsDivider()
+
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(selection: $settings.backgroundMotion) {
+                ForEach(AppSettings.BackgroundMotion.allCases) { motion in
+                    Text(motion.title).tag(motion)
+                }
+            } label: {
+                SettingsRowLabel(title: "Background motion", icon: "waveform.path")
+            }
+            .pickerStyle(.segmented)
+            Text("Reduce Motion always takes priority over animation.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        SettingsDivider()
+
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(selection: $settings.glowIntensity) {
+                ForEach(AppSettings.GlowIntensity.allCases) { intensity in
+                    Text(intensity.title).tag(intensity)
+                }
+            } label: {
+                SettingsRowLabel(title: "Backdrop glow", icon: "sun.max")
+            }
+            .pickerStyle(.segmented)
+            Text("Adjust how vivid and soft the ambient colors appear.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        SettingsDivider()
+
+        VStack(alignment: .leading, spacing: 11) {
+            SettingsRowLabel(title: "Accent", icon: "paintpalette.fill")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 12) {
+                ForEach(AppSettings.Accent.allCases) { accent in
+                    Button {
+                        withAnimation(.smooth) { settings.accent = accent }
+                    } label: {
+                        VStack(spacing: 5) {
+                            Circle()
+                                .fill(accent.color.gradient)
+                                .frame(width: 30, height: 30)
+                                // The swatch is thirty points across;
+                                // the target around it is not.
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                                .overlay {
+                                    if settings.accent == accent {
+                                        Image(systemName: "checkmark")
                                             .font(.caption.weight(.bold))
                                             .foregroundStyle(.white)
+                                            .shadow(color: .black.opacity(0.35), radius: 2)
                                     }
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                    .strokeBorder(settings.backdrop == backdrop
-                                                  ? Color.white.opacity(0.9) : Color.white.opacity(0.12),
-                                                  lineWidth: settings.backdrop == backdrop ? 2 : 1)
-                            }
+                                .overlay { Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
+                            Text(accent.title)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(backdrop.title) background")
-                        .accessibilityAddTraits(settings.backdrop == backdrop ? [.isSelected] : [])
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                     }
-                }
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Picker(selection: $settings.backgroundMotion) {
-                    ForEach(AppSettings.BackgroundMotion.allCases) { motion in
-                        Text(motion.title).tag(motion)
-                    }
-                } label: {
-                    SettingsRowLabel(title: "Background motion", icon: "waveform.path")
-                }
-                .pickerStyle(.segmented)
-                Text("Reduce Motion always takes priority over animation.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Picker(selection: $settings.glowIntensity) {
-                    ForEach(AppSettings.GlowIntensity.allCases) { intensity in
-                        Text(intensity.title).tag(intensity)
-                    }
-                } label: {
-                    SettingsRowLabel(title: "Backdrop glow", icon: "sun.max")
-                }
-                .pickerStyle(.segmented)
-                Text("Adjust how vivid and soft the ambient colors appear.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 11) {
-                SettingsRowLabel(title: "Accent", icon: "paintpalette.fill")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 12) {
-                    ForEach(AppSettings.Accent.allCases) { accent in
-                        Button {
-                            withAnimation(.smooth) { settings.accent = accent }
-                        } label: {
-                            VStack(spacing: 5) {
-                                Circle()
-                                    .fill(accent.color.gradient)
-                                    .frame(width: 30, height: 30)
-                                    // The swatch is thirty points across;
-                                    // the target around it is not.
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                                    .overlay {
-                                        if settings.accent == accent {
-                                            Image(systemName: "checkmark")
-                                                .font(.caption.weight(.bold))
-                                                .foregroundStyle(.white)
-                                                .shadow(color: .black.opacity(0.35), radius: 2)
-                                        }
-                                    }
-                                    .overlay { Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
-                                Text(accent.title)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(accent.title) accent")
-                        .accessibilityAddTraits(settings.accent == accent ? [.isSelected] : [])
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(accent.title) accent")
+                    .accessibilityAddTraits(settings.accent == accent ? [.isSelected] : [])
                 }
             }
         }
