@@ -57,6 +57,26 @@ struct LegacyXboxRoute {
         return true
     }
 
+    enum FailureAction { case ignore, standard, report }
+
+    /// Only consulted on the legacy site. WebKit may
+    /// report the redirect we cancelled without a WKNavigation. A failed
+    /// reset itself, in contrast, should immediately retry the same title
+    /// on the current site. Never depend on the device's display language.
+    func failure(domain: String, code: Int, hasNavigation: Bool) -> FailureAction {
+        if domain == "WebKitErrorDomain" && code == 102 {
+            if resetAttempted && !hasNavigation { return .ignore }
+            return .standard
+        }
+        if awaitingLegacyHome { return .standard }
+        return .report
+    }
+
+    mutating func settled(_ page: URL) -> Decision {
+        if Self.isLegacyStore(page) { return requestReset() }
+        return decide(page)
+    }
+
     static func isLegacyStore(_ url: URL) -> Bool {
         guard url.scheme == "https", url.host == "www.xbox.com" else { return false }
         let parts = routeComponents(url)

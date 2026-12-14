@@ -737,7 +737,10 @@ struct XboxWebView: UIViewRepresentable {
         @MainActor
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
+            guard role == .stream, webView === Registry.shared.streamView,
+                  webView.navigationDelegate === self,
+                  reloadToken == StreamCoordinator.shared.reloadToken,
+                  StreamCoordinator.shared.usesLegacyBetterXCloud,
                   case .connecting = StreamCoordinator.shared.phase,
                   navigationAction.targetFrame?.isMainFrame == true,
                   let url = navigationAction.request.url else {
@@ -748,14 +751,33 @@ struct XboxWebView: UIViewRepresentable {
             case .allow:
                 decisionHandler(.allow)
             case .reset:
+                // A policy cancellation can call didFail before the next
+                // didStart. Retire the outgoing navigation first.
+                activeNavigation = nil
                 decisionHandler(.cancel)
                 log.info("betterxcloud", "Xbox migrated the legacy launch; trying upstream migration reset once")
-                webView.load(URLRequest(url: LegacyXboxRoute.resetURL))
+                replaceLegacyLoad(in: webView, with: LegacyXboxRoute.resetURL)
             case .unavailable:
+                activeNavigation = nil
                 decisionHandler(.cancel)
                 log.warn("betterxcloud", "legacy site unavailable after migration reset")
                 StreamCoordinator.shared.legacyUnavailable()
             }
+        }
+
+        @MainActor
+        private func replaceLegacyLoad(in view: WKWebView, with url: URL) {
+            guard view === Registry.shared.streamView, view.navigationDelegate === self,
+                  reloadToken == StreamCoordinator.shared.reloadToken,
+                  StreamCoordinator.shared.usesLegacyBetterXCloud,
+                  StreamCoordinator.shared.phase.isConnecting else { return }
+            activeNavigation = nil
+            guard let replacement = view.load(URLRequest(url: url)) else {
+                StreamCoordinator.shared.legacyUnavailable()
+                return
+            }
+            activeNavigation = ObjectIdentifier(replacement)
+            navigationReloadToken = reloadToken
         }
 
         @MainActor
@@ -779,7 +801,7 @@ struct XboxWebView: UIViewRepresentable {
                let page = webView.url, let target = loadedURL, target.host == "www.xbox.com" {
                 if legacyRoute.consumeLegacyHome(page) {
                     log.info("betterxcloud", "legacy home restored; reopening requested game")
-                    webView.load(URLRequest(url: target))
+                    replaceLegacyLoad(in: webView, with: target)
                     return
                 }
                 // Server-side redirects can settle without an action-policy
@@ -787,12 +809,10 @@ struct XboxWebView: UIViewRepresentable {
                 if legacyRoute.consumeLegacyLaunch(page, target: target) {
                     log.info("betterxcloud", "migration returned directly to the requested game")
                 }
-                let isStore = LegacyXboxRoute.isLegacyStore(page)
-                let decision = isStore && !legacyRoute.resetAttempted
-                    ? legacyRoute.requestReset() : legacyRoute.decide(page)
+                let decision = legacyRoute.settled(page)
                 if decision == .reset {
                     log.info("betterxcloud", "legacy launch redirected; attempting migration reset")
-                    webView.load(URLRequest(url: LegacyXboxRoute.resetURL))
+                    replaceLegacyLoad(in: webView, with: LegacyXboxRoute.resetURL)
                     return
                 }
                 if decision == .unavailable {
@@ -901,6 +921,7 @@ struct XboxWebView: UIViewRepresentable {
 
         private nonisolated func report(_ error: Error, from source: WKWebView, navigation: WKNavigation?) {
             let navigationID = navigation.map { ObjectIdentifier($0) }
+            let domain = (error as NSError).domain
             let code = (error as NSError).code
             let detail = error.localizedDescription
             Task { @MainActor in
@@ -912,7 +933,23 @@ struct XboxWebView: UIViewRepresentable {
                     guard self.activeNavigation == navigationID,
                           self.navigationReloadToken == self.reloadToken else { return }
                 }
-                if role == .stream, source !== Registry.shared.streamView { return }
+                if role == .stream {
+                    let stream = StreamCoordinator.shared
+                    guard source === Registry.shared.streamView,
+                          self.reloadToken == stream.reloadToken else { return }
+                    if stream.usesLegacyBetterXCloud {
+                        switch self.legacyRoute.failure(domain: domain, code: code, hasNavigation: navigationID != nil) {
+                        case .ignore:
+                            return
+                        case .standard where stream.phase.isConnecting:
+                            AppLog.shared.warn("betterxcloud", "Legacy navigation interrupted (\(domain) \(code)). Retrying on the current site.")
+                            stream.legacyUnavailable()
+                            return
+                        case .standard, .report:
+                            break
+                        }
+                    }
+                }
                 AppLog.shared.warn("web", "\(role) navigation failed: \(detail)")
                 if role == .stream {
                     StreamCoordinator.shared.loadingChanged(false)
