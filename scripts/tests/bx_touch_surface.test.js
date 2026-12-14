@@ -8,7 +8,7 @@ function page(legacyUpstream) {
     const document = {readyState:'loading',addEventListener(){},getElementById:id=>id==='gamestream-enhance'?style:null,createElement:()=>({}),head:parent};
     const window = {__gsEnhanceConfig:{enabled:false,legacyUpstream,hideTouchControls:false}};
     vm.runInNewContext(script,{window,document});
-    return {get style(){return style},setHide(hideTouchControls){window.__gsEnhanceApply({enabled:false,legacyUpstream,hideTouchControls})}};
+    return {get style(){return style},setPicture(config){window.__gsEnhanceApply(config)},setHide(hideTouchControls){window.__gsEnhanceApply({enabled:false,legacyUpstream,hideTouchControls})}};
 }
 const legacy = page(true);
 legacy.setHide(true);
@@ -21,4 +21,10 @@ standard.setHide(true);
 assert.match(standard.style.textContent, /#TouchControls/);
 standard.setHide(false);
 assert.equal(standard.style,null);
-console.log('5 touch-surface ownership checks passed');
+standard.setPicture({enabled:true,brightness:120,contrast:90,saturation:110});
+assert.match(standard.style.textContent,/brightness\(1.2\)/);
+assert.match(standard.style.textContent,/saturate\(1.1\)/);
+assert.match(standard.style.textContent,/contrast\(0.9\)/);
+standard.setPicture({enabled:true,brightness:100,contrast:100,saturation:100});
+assert.equal(standard.style,null);
+console.log('touch-surface ownership and live picture adjustments passed');

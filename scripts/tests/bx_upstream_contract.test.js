@@ -30,16 +30,49 @@ for (const symbol of [
 }
 const prefix = fs.readFileSync(path.join(outdir, 'betterXCloudBootstrapPrefixJS.js'), 'utf8');
 const suffix = fs.readFileSync(path.join(outdir, 'betterXCloudBootstrapSuffixJS.js'), 'utf8');
-// Parse as a global script, not an IIFE: upstream's patcher expects its
-// global lexical declarations to survive across separate WKUserScripts.
-new vm.Script(prefix + '\n' + script + '\n' + suffix);
+const bundled = path.join(root, 'GameStream', 'Resources', 'BetterXCloud-' + version + '.txt');
+assert.ok(bytes.equals(fs.readFileSync(bundled)), 'bundled copy differs from the official release');
+const binary = path.join(outdir, 'bx-components');
+execFileSync('swiftc', [path.join(root, 'GameStream', 'Core', 'WebScripts.swift'),
+    path.join(root, 'GameStream', 'Core', 'BetterXCloudPlayer.swift'),
+    path.join(root, 'scripts', 'tests', 'bx_components.swift'), '-o', binary]);
+execFileSync(binary, [bundled, outdir]);
+const legacy = fs.readFileSync(path.join(outdir, 'legacy.js'), 'utf8');
+const player = fs.readFileSync(path.join(outdir, 'player.js'), 'utf8');
+assert.equal(legacy, prefix.replace(/^    /gm, '') + '\n' + script.trimEnd().slice(0,-7) + '\n' + suffix.replace(/^    /gm, ''));
+new vm.Script(legacy);
+new vm.Script('(async function(config){' + player + '\n})');
+for (const name of ['class BxNumberStepper', 'class SettingElement', 'setupDialog()', 'bx-settings-tabs']) {
+    assert.ok(player.includes(name), 'missing upstream component: ' + name);
+}
+for (const name of ['patchRtcPeerConnection', 'Patcher.init', 'fetch(', 'localStorage', 'setRemoteDescription']) {
+    assert.ok(!player.includes(name), 'legacy hook in the modern player: ' + name);
+}
+
+const bootstrap = new vm.Script(prefix + '\nfunction main(){window.starts++;} class SettingsDialog {static getInstance(){return 42;}}\n' + suffix);
 const unsupported = {window: {__arcveilBxAllowed: false}};
-assert.throws(() => new vm.Script(prefix + '\nwindow.executed = true;\n' + suffix).runInNewContext(unsupported));
-assert.equal(unsupported.window.executed, undefined);
-assert.equal(unsupported.window.__gsBxBootCompleted, undefined);
-const supported = {window: {__arcveilBxAllowed: true}};
-new vm.Script(prefix + '\nwindow.executed = true;\n' + suffix).runInNewContext(supported);
-assert.equal(supported.window.__gsBxInstalled, true);
-assert.equal(supported.window.__gsBxBootCompleted, true);
-assert.equal(supported.window.executed, true);
-console.log('Better xCloud ' + version + ': verified upstream asset, runtime contract and bootstrap syntax');
+assert.throws(() => bootstrap.runInNewContext(unsupported));
+assert.equal(unsupported.window.__gsBxInstalled, undefined);
+for (const early of [true, false]) {
+    let rootAdded, ready;
+    const environment = {
+        window: {__arcveilBxAllowed: true, starts: 0},
+        document: {documentElement: early ? null : {}, addEventListener: (name, fn) => ready = fn},
+        MutationObserver: class { constructor(fn){ rootAdded = fn; } observe(){} disconnect(){} }
+    };
+    bootstrap.runInNewContext(environment);
+    if (early) {
+        assert.equal(environment.window.starts, 0);
+        environment.document.documentElement = {};
+        rootAdded();
+        ready();
+    }
+    assert.equal(environment.window.starts, 1);
+    assert.equal(environment.window.__gsBxBootCompleted, true);
+    assert.equal(environment.window.__arcveilBxDialog(), 42);
+}
+console.log('Better xCloud ' + version + ': bundle digest, document-start timing, dialog and isolated controls passed');
+
+if (process.env.ARCVEIL_WEBKIT_TEST === '1') {
+    execFileSync(process.execPath, [path.join(root,'scripts','tests','bx_webkit.test.js'), outdir], {stdio:'inherit'});
+}

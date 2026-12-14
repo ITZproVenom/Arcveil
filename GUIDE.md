@@ -104,23 +104,17 @@ Live FPS, bitrate, RTT, jitter, dropped frames, connection tests, session limits
 
 ## Better xCloud compatibility
 
-> [!IMPORTANT]
-> The original Better xCloud menu requires the legacy Xbox site. The new player is not supported by Better xCloud 6.7.13.
+The iOS beta includes the [Better xCloud 6.7.13 release](https://github.com/redphx/better-xcloud/releases/tag/v6.7.13) by redphx. Arcveil checks its SHA-256 digest before use. Opening the panel requires no extra download.
 
-GameStream integrates [Better xCloud](https://github.com/redphx/better-xcloud), an independent open-source userscript. The current integration pins **6.7.13** and verifies its SHA-256 digest before injection.
+### Standard player
 
-GameStream's default player uses the newer `play.xbox.com` site, so the real Better xCloud menu is unavailable there. GameStream's own enhancements are separate and do not replace the Better xCloud menu.
+Start a game and tap **Menu → Better xCloud**. This opens an adapted panel built from Better xCloud’s tab, settings row and control components. You can change picture settings, show the on-screen gamepad, adjust rumble, invert sticks or turn on live statistics without reconnecting. Close it with the × button or tap outside. The panel runs separately from the signed-in site. Arcveil handles the stream and applies the supported changes.
 
-### Try the real Better xCloud menu in the current beta
+### Full legacy menu
 
-1. In GameStream, open **Settings → Streaming**.
-2. Enable **Legacy Xbox player (Better xCloud)**.
-3. Launch a game. If Xbox redirects to its preview site and offers **Exit preview** in the account menu, use that option.
-4. Once the legacy game stream starts, try the streaming enhancements button in the HUD.
+Enable **Settings → Streaming → Legacy Xbox player (Better xCloud)** before launching. For the current session only, choose **Menu → Enhancements → Try full legacy Better xCloud**. This reconnects the game. On the old site, tap **Menu → Better xCloud** to open the full upstream menu.
 
-If the old site is unavailable or redirects repeatedly, disable the legacy option and start the game again on the default player. Reinstall Better xCloud from Settings if the script is missing or fails integrity verification. Consult Diagnostics for startup errors.
-
-This is an experimental recovery route, not a completed port of Better xCloud to the new Xbox site. Live device compatibility is not yet confirmed. See the [upstream compatibility notice](https://github.com/redphx/better-xcloud/releases/tag/v6.7.13).
+The full 6.x script depends on the old site. If Xbox keeps redirecting to the new player after one recovery attempt, Arcveil reconnects using the standard player and its adapted controls. Reinstalling resets the old site's Better xCloud settings on the next compatible launch.
 
 ## Controller and touch input
 
@@ -200,7 +194,7 @@ The Android project uses Kotlin, Jetpack Compose, Material 3 and WebView. See [A
 ## Troubleshooting
 
 - **Beta not showing:** Check [iOS build status](https://github.com/ITZproVenom/Arcveil/actions/workflows/build-ipa.yml). PR artifacts do not update the public beta release.
-- **Better xCloud menu not opening:** See the compatibility section above. Reconnecting alone cannot make an unsupported Xbox site compatible.
+- **Better xCloud menu not opening:** Check the player type in the compatibility section above. If the legacy site is unavailable, use the standard player.
 - **Stream not starting:** Check account eligibility and connection, try another cloud server if available, and enable the option to show Xbox's page while connecting.
 - **Touch controls missing:** Review the touch and controller settings and reconnect. Some input modes depend on the game.
 - **Reporting bugs:** Include platform, app version, build/commit, reproduction steps and relevant Diagnostics output. Remove account details or sensitive information before sharing logs.

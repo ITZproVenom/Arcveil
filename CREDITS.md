@@ -21,6 +21,8 @@ GameStream is an independent client project focused on giving Xbox Cloud Gaming 
 
 ### Third-party code
 
+- [Better xCloud 6.7.13](https://github.com/redphx/better-xcloud/releases/tag/v6.7.13) by redphx. The iOS beta includes the verified userscript and adapts its settings components for the current player. [MIT license and credits](GameStream/Resources/BetterXCloud-LICENSE.txt).
+
 - **Prismal** by Saurav Sajeev — the Android liquid-glass rendering (MIT licence).
   Vendored under `android/app/src/main/java/com/styropyr0/prismal/`, with its
   licence alongside it. It draws the backdrop blur, the refraction and the

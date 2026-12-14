@@ -636,6 +636,7 @@ final class StreamCoordinator: ObservableObject {
     /// button can put it away again. Its dialog is hard to dismiss by touch
     /// in this webview, so leaving the only exit inside it is a trap.
     @Published private(set) var enhancementMenuOpen = false
+    @Published var showsStatistics = false
 
     private var enhancementCommandPending = false
     private var enhancementCommandID = 0
@@ -644,7 +645,7 @@ final class StreamCoordinator: ObservableObject {
     private func resetBetterXCloudStatus() {
         enhancementCommandID &+= 1
         enhancementCommandPending = false
-        betterXCloudStatus = usesLegacyBetterXCloud ? "Waiting for legacy page" : "Not requested"
+        betterXCloudStatus = usesLegacyBetterXCloud ? "Waiting for legacy page" : "Player controls"
         enhancementMenuOpen = false
     }
 
@@ -668,11 +669,9 @@ final class StreamCoordinator: ObservableObject {
         enhancementMenuOpen = visible
     }
 
-    /// Set the HUD's open state only after the page confirms it mounted the
-    /// menu. A stale response from a reconnect must not update the new page.
+    // A legacy route switch from the HUD lasts for this session only.
     func reconnectWithBetterXCloud() {
         guard phase == .playing, game?.legacyLaunchURL != nil else { return }
-        AppSettings.shared.legacyBetterXCloud = true
         usesLegacyBetterXCloud = true
         retry()
     }
@@ -683,8 +682,26 @@ final class StreamCoordinator: ObservableObject {
         retry()
     }
 
+    func legacyUnavailable() {
+        guard usesLegacyBetterXCloud, phase.isConnecting else { return }
+        retryWithoutBetterXCloud()
+        show(notice: "The legacy player is unavailable. Opening the standard player with Better xCloud controls.")
+    }
+
+    func playerSettingsClosed(session: Int) {
+        guard !usesLegacyBetterXCloud, session == enhancementCommandID else { return }
+        enhancementCommandID &+= 1
+        enhancementCommandPending = false
+        enhancementMenuOpen = false
+    }
+
+    func acceptsPlayerSettings(session: Int) -> Bool {
+        phase == .playing && !usesLegacyBetterXCloud && session == enhancementCommandID
+            && (enhancementMenuOpen || enhancementCommandPending)
+    }
+
     func toggleEnhancementMenu() {
-        guard phase == .playing, usesLegacyBetterXCloud, !enhancementCommandPending else { return }
+        guard phase == .playing, !enhancementCommandPending else { return }
         enhancementCommandPending = true
         enhancementCommandID &+= 1
         let commandID = enhancementCommandID
@@ -692,17 +709,33 @@ final class StreamCoordinator: ObservableObject {
         let requestedReload = reloadToken
         let requestedGame = game
         let requestedPage = XboxWebView.Registry.shared.streamView
+        let legacy = usesLegacyBetterXCloud
         Task { @MainActor in
             defer { if enhancementCommandID == commandID { enhancementCommandPending = false } }
+            guard enhancementCommandID == commandID, phase == .playing,
+                  reloadToken == requestedReload, sessionGeneration == requestedGeneration,
+                  XboxWebView.Registry.shared.streamView === requestedPage else { return }
             let script = """
                 if (!window.__arcveilBx) return "unavailable";
                 return await window.__arcveilBx.toggle();
                 """
-            let result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
+            let result: String?
+            if legacy {
+                result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
+            } else {
+                result = await XboxWebView.Registry.shared.togglePlayerSettings(
+                    session: commandID, stats: stats, showingStats: showsStatistics)
+            }
             guard phase == .playing, enhancementCommandID == commandID,
                   sessionGeneration == requestedGeneration, reloadToken == requestedReload,
                   game == requestedGame, XboxWebView.Registry.shared.streamView === requestedPage else { return }
             enhancementMenuOpen = result == "opened" || result == "still-open"
+            if !legacy {
+                if result != "opened", result != "closed" {
+                    show(notice: "Better xCloud controls could not open. Use Enhancements or reconnect.")
+                }
+                return
+            }
             if let result { reportBetterXCloudStatus(result) }
             switch result {
             case "opened", "closed": break

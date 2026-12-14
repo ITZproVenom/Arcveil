@@ -27,7 +27,7 @@ Arcveil is a native Xbox Cloud Gaming client. Your game library, your controls, 
 
 ## ▰ 03 / Better xCloud
 
-The original Better xCloud menu needs Xbox’s **legacy player**. In the beta, look under **Settings → Streaming → Legacy Xbox player (Better xCloud)**. It’s experimental and only works if Xbox still offers that player to your account. If you keep getting redirected, switch back to the default player.
+In the iOS beta, tap **Menu → Better xCloud** while playing. The standard player includes adapted picture, controller and statistics controls. For the full 6.x menu, try **Settings → Streaming → Legacy Xbox player (Better xCloud)**. Availability of the old player depends on Xbox.
 
 ## ▰ 04 / Back alley
 

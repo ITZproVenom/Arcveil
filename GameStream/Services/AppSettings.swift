@@ -261,6 +261,7 @@ final class AppSettings: ObservableObject {
         static let sharpness = "settings.sharpness"
         static let saturation = "settings.saturation"
         static let contrast = "settings.contrast"
+        static let brightness = "settings.brightness"
         static let hideTouchControls = "settings.hideTouchControls"
         static let invertLeftStick = "settings.invertLeftStick"
         static let invertRightStick = "settings.invertRightStick"
@@ -374,6 +375,9 @@ final class AppSettings: ObservableObject {
     }
     @Published var saturation: Int {
         didSet { store(saturation, Key.saturation); applyToLiveStream() }
+    }
+    @Published var brightness: Int {
+        didSet { store(brightness, Key.brightness); applyToLiveStream() }
     }
     @Published var contrast: Int {
         didSet { store(contrast, Key.contrast); applyToLiveStream() }
@@ -504,6 +508,7 @@ final class AppSettings: ObservableObject {
         preferHEVC = defaults.object(forKey: Key.preferHEVC) as? Bool ?? true
         sharpness = defaults.object(forKey: Key.sharpness) as? Int ?? 0
         saturation = defaults.object(forKey: Key.saturation) as? Int ?? 100
+        brightness = defaults.object(forKey: Key.brightness) as? Int ?? 100
         contrast = defaults.object(forKey: Key.contrast) as? Int ?? 100
         // Preserve an explicit prior choice. If nothing was configured, defer
         // to Xbox's per-game judgement so supported touch layouts are usable
@@ -664,6 +669,7 @@ final class AppSettings: ObservableObject {
             sharpness: upstream ? 0 : sharpness,
             saturation: upstream ? 100 : saturation,
             contrast: upstream ? 100 : contrast,
+            brightness: upstream ? 100 : brightness,
             hideTouchControls: hideTouchControls,
             legacyUpstream: upstream
         )

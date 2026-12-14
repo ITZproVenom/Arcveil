@@ -37,6 +37,39 @@ struct XboxWebView: UIViewRepresentable {
     @MainActor
     final class Registry {
         static let shared = Registry()
+        static let settingsWorld = WKContentWorld.world(name: "Arcveil.BetterXCloud")
+
+        // This channel exists only in our isolated settings world. Xbox
+        // scripts and embedded frames cannot use the native preferences API.
+        static func bindSettings(_ coordinator: Coordinator?, to controller: WKUserContentController) {
+            controller.removeScriptMessageHandler(forName: "arcveilSettings", contentWorld: settingsWorld)
+            if let coordinator, !StreamCoordinator.shared.usesLegacyBetterXCloud {
+                controller.add(coordinator, contentWorld: settingsWorld, name: "arcveilSettings")
+            }
+        }
+
+        func togglePlayerSettings(session: Int, stats: StreamStats?, showingStats: Bool) async -> String? {
+            guard let view = streamView, view.url?.scheme == "https", view.url?.host == "play.xbox.com",
+                  let source = BetterXCloud.shared.cachedScript,
+                  let script = BetterXCloudPlayer.makeScript(verified: source) else { return nil }
+            let prefs = AppSettings.shared
+            let config: [String: Any] = [
+                "session": session, "enabled": prefs.enhancerEnabled,
+                "video.processing.sharpness": prefs.sharpness, "video.contrast": prefs.contrast,
+                "video.saturation": prefs.saturation, "video.brightness": prefs.brightness,
+                "touch": GamepadBridge.shared.virtualControlsEnabled,
+                "rumble": prefs.rumbleEnabled, "intensity": Int((prefs.rumbleIntensity * 100).rounded()),
+                "left": prefs.invertLeftStick, "right": prefs.invertRightStick, "stats": showingStats,
+                "metrics": stats.map { "\($0.resolution) · \($0.codec) · \($0.fps) fps · \($0.rttMs) ms" } ?? "Waiting for stream data"
+            ]
+            do {
+                return try await view.callAsyncJavaScript(script, arguments: ["config": config],
+                                                          in: nil, contentWorld: Self.settingsWorld) as? String
+            } catch {
+                AppLog.shared.warn("betterxcloud", "player settings failed: \(error.localizedDescription)")
+                return nil
+            }
+        }
         /// The player webview outlives any single presentation so dismissing a
         /// sheet cannot tear down a live stream and force a reconnect.
         var streamView: WKWebView?
@@ -105,6 +138,7 @@ struct XboxWebView: UIViewRepresentable {
             let controller = view.configuration.userContentController
             controller.removeAllUserScripts()
             controller.removeScriptMessageHandler(forName: "gamestream")
+            Self.bindSettings(nil, to: controller)
             view.loadHTMLString("", baseURL: nil)
             view.removeFromSuperview()
         }
@@ -127,6 +161,7 @@ struct XboxWebView: UIViewRepresentable {
             let controller = existing.configuration.userContentController
             controller.removeScriptMessageHandler(forName: "gamestream")
             controller.add(context.coordinator, name: "gamestream")
+            Registry.bindSettings(context.coordinator, to: controller)
             if existing.url == nil { loadStream(existing, coordinator: context.coordinator) }
             return existing
         }
@@ -211,7 +246,7 @@ struct XboxWebView: UIViewRepresentable {
                   case .connecting = StreamCoordinator.shared.phase else { return }
             if requiresLegacy && BetterXCloud.shared.cachedScript == nil {
                 AppLog.shared.warn("betterxcloud", "verified script unavailable; legacy launch stopped before navigation")
-                StreamCoordinator.shared.streamFailed(message: "Better xCloud could not be downloaded or verified. Retry, or choose Standard player.")
+                StreamCoordinator.shared.legacyUnavailable()
                 return
             }
             coordinator.legacyRoute = LegacyXboxRoute()
@@ -281,6 +316,7 @@ struct XboxWebView: UIViewRepresentable {
             return
         }
         guard role == .stream else { return }
+        Registry.bindSettings(coordinator, to: controller)
 
         // The PWA spoof must land before any page script reads
         // navigator.standalone, so it goes in first, at document start.
@@ -354,10 +390,8 @@ struct XboxWebView: UIViewRepresentable {
                 global: settings.betterXCloudGlobalPreferences(),
                 stream: settings.betterXCloudStreamPreferences()),
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            if let script = BetterXCloud.shared.cachedScript {
-                // Preserve upstream global declarations for the patcher.
-                let guarded = WebScripts.betterXCloudBootstrapPrefixJS + "\n" + script
-                    + "\n" + WebScripts.betterXCloudBootstrapSuffixJS
+            if let script = BetterXCloud.shared.cachedScript,
+               let guarded = WebScripts.legacyBootstrap(script) {
                 controller.addUserScript(WKUserScript(source: guarded,
                     injectionTime: .atDocumentStart, forMainFrameOnly: true))
             } else {
@@ -455,6 +489,14 @@ struct XboxWebView: UIViewRepresentable {
                 guard let source = message.webView, source === Registry.shared.streamView,
                       source.navigationDelegate === self, reloadToken == StreamCoordinator.shared.reloadToken else { return }
             }
+            if message.name == "arcveilSettings" {
+                guard role == .stream, type == "bxPlayer",
+                      message.frameInfo.request.url?.scheme == "https",
+                      message.frameInfo.request.url?.host == "play.xbox.com",
+                      message.webView?.url?.host == "play.xbox.com" else { return }
+                handlePlayerSetting(body)
+                return
+            }
             let streamOnly = ["streamPlaying", "streamError", "stats", "videoState", "command",
                               "enhance", "clipChunk", "clipEnd", "clipFailed", "pageSignals",
                               "touchInput", "rumble", "rumbleCaps", "autoStart", "autoStartMiss"]
@@ -485,12 +527,47 @@ struct XboxWebView: UIViewRepresentable {
                body["bxGeneration"] as? Int == reloadToken {
                 if let status = body["bx"] as? String {
                     StreamCoordinator.shared.reportBetterXCloudStatus(status)
+                    if status == "startup-failed", StreamCoordinator.shared.phase.isConnecting,
+                       webView.url?.host == "www.xbox.com", webView.url?.path.contains("/play/") == true {
+                        log.warn("betterxcloud", "legacy bootstrap failed before playback")
+                        StreamCoordinator.shared.legacyUnavailable()
+                        return
+                    }
                 }
                 if let visible = body["bxVisible"] as? Bool {
                     StreamCoordinator.shared.syncEnhancementVisibility(visible)
                 }
             }
             handle(type: type, body: body)
+        }
+
+        private func handlePlayerSetting(_ body: [String: Any]) {
+            let stream = StreamCoordinator.shared
+            guard let session = body["session"] as? Int, stream.acceptsPlayerSettings(session: session),
+                  let key = body["key"] as? String else { return }
+            let settings = AppSettings.shared
+            let pad = GamepadBridge.shared
+            if let value = body["value"] as? Bool {
+                switch key {
+                case "closed": stream.playerSettingsClosed(session: session)
+                case "enabled": settings.enhancerEnabled = value
+                case "touch": if value != pad.virtualControlsEnabled { pad.toggleVirtualControls() }
+                case "rumble": settings.rumbleEnabled = value
+                case "left": settings.invertLeftStick = value; pad.inputChanged()
+                case "right": settings.invertRightStick = value; pad.inputChanged()
+                case "stats": stream.showsStatistics = value
+                default: break
+                }
+            }
+            guard let value = body["value"] as? Int else { return }
+            switch key {
+            case "video.processing.sharpness" where (0...5).contains(value): settings.sharpness = value
+            case "video.saturation" where (50...150).contains(value): settings.saturation = value
+            case "video.contrast" where (50...150).contains(value): settings.contrast = value
+            case "video.brightness" where (50...150).contains(value): settings.brightness = value
+            case "intensity" where (50...250).contains(value): settings.rumbleIntensity = Float(value) / 100
+            default: break
+            }
         }
 
         private func handle(type: String, body: [String: Any]) {
@@ -660,7 +737,7 @@ struct XboxWebView: UIViewRepresentable {
             case .unavailable:
                 decisionHandler(.cancel)
                 log.warn("betterxcloud", "legacy site unavailable after migration reset")
-                StreamCoordinator.shared.streamFailed(message: "Xbox still redirected to its modern player. Better xCloud is unavailable on that site. Use the standard player or try again.")
+                StreamCoordinator.shared.legacyUnavailable()
             }
         }
 
@@ -702,7 +779,7 @@ struct XboxWebView: UIViewRepresentable {
                     return
                 }
                 if decision == .unavailable {
-                    StreamCoordinator.shared.streamFailed(message: "The modern Xbox player does not support Better xCloud. Use the standard player or try again.")
+                    StreamCoordinator.shared.legacyUnavailable()
                     return
                 }
             }

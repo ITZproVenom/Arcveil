@@ -568,7 +568,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 setting("Legacy Xbox player (Better xCloud)", icon: "gamecontroller",
                         isOn: $settings.legacyBetterXCloud)
-                Text("Better xCloud 6.x does not support play.xbox.com. Enable this to try the original Xbox player on the next game. If Xbox redirects to preview, open its profile menu and choose Exit preview. Turn this off if the old player is unavailable.")
+                Text("Menu → Better xCloud opens the adapted picture, controls and statistics panel during play. Enable the legacy player to try the full 6.x menu. If Xbox redirects again, Arcveil returns to the standard player.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1102,14 +1102,16 @@ struct SettingsView: View {
     /// Says what the reinstall did, rather than only when it last ran.
     private var reinstalledMessage: String {
         if refreshingScript {
-            return "Clearing the old copy and its stored settings, then downloading again…"
+            return "Restoring Better xCloud…"
         }
         if reinstalled == true {
-            return "Reinstalled. The stored settings and patch cache were cleared; "
-                + "the next game you start uses the fresh copy."
+            return "Restored. The next legacy launch will clear its stored settings and patch cache."
         }
         if reinstalled == false {
-            return "The download failed. The previous copy is still in place."
+            return "Could not restore Better xCloud. End any active stream and try again."
+        }
+        if BetterXCloud.shared.bundled {
+            return "Verified copy included with Arcveil. Reinstalling resets legacy site preferences on the next legacy launch."
         }
         return BetterXCloud.shared.lastFetched.map {
             "Installed \($0.formatted(date: .abbreviated, time: .shortened)). "

@@ -6,7 +6,7 @@ function page(opts = {}) {
     let mounted = false;
     let calls = { show: 0, hide: 0, button: 0, back: 0, focus: 0 };
     const dialog = {
-        querySelector: () => ({}),
+        querySelector: s => s === ".bx-settings-dialog" ? dialog : {},
         getAttribute: () => opts.ariaHidden ? 'true' : null,
         style: { setProperty() {} },
         getBoundingClientRect: () => opts.offscreen
@@ -29,7 +29,11 @@ function page(opts = {}) {
                 disabled: !!opts.disabled,
                 click() { calls.button++; mounted = !opts.buttonFails; }
             };
-            if (selector.startsWith('.bx-navigation-dialog')) return mounted ? dialog : null;
+            if (selector.startsWith('.bx-navigation-dialog')) return mounted ? {
+                getAttribute: () => null,
+                getBoundingClientRect: () => ({width:0, height:0}),
+                querySelector: s => s === '.bx-settings-dialog' ? dialog : null
+            } : null;
             return null;
         }}
     };

@@ -73,9 +73,17 @@ actor BetterXCloud {
         """
     }()
 
-    /// Read synchronously when building a webview configuration, which happens
-    /// on the main actor and cannot await.
+    // Cache eviction, offline launches and a failed GitHub download must
+    // never leave the player without its reviewed settings code.
+    private static let bundledScript: String? = {
+        guard let url = Bundle.main.url(forResource: "BetterXCloud-" + pinnedVersion, withExtension: "txt"),
+              let data = try? Data(contentsOf: url), betterXCloudSHA256(data) == pinnedScriptSHA256
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }()
+
     nonisolated var cachedScript: String? {
+        if let bundled = Self.bundledScript { return bundled }
         guard UserDefaults.standard.string(forKey: Self.versionKey) == Self.pinnedVersion,
               let value = (try? String(contentsOf: Self.scriptURL, encoding: .utf8))
                 ?? UserDefaults.standard.string(forKey: Self.scriptKey),
@@ -90,8 +98,10 @@ actor BetterXCloud {
     /// The `@version` from the userscript header, so Settings can name the
     /// build rather than only the day it was downloaded.
     nonisolated var version: String? {
-        UserDefaults.standard.string(forKey: Self.versionKey)
+        cachedScript == nil ? nil : Self.pinnedVersion
     }
+
+    nonisolated var bundled: Bool { Self.bundledScript != nil }
 
     private var refreshTask: Task<Bool, Never>?
     private var generation = 0
@@ -102,6 +112,7 @@ actor BetterXCloud {
 
     /// Fetch the script if it is missing or a day old.
     func refreshIfNeeded() async {
+        guard !bundled else { return }
         let age = Date().timeIntervalSince(lastFetched ?? .distantPast)
         guard cachedScript == nil || age > Self.maxAge else { return }
         await refresh()
@@ -183,6 +194,7 @@ actor BetterXCloud {
             return false
         }
         clear()
+        if bundled { return true }
         let ok = await refresh()
         if !ok { await log(.warn, "reinstall could not download the script") }
         return ok
