@@ -688,7 +688,9 @@ final class StreamCoordinator: ObservableObject {
     func legacyUnavailable() {
         guard usesLegacyBetterXCloud, phase.isConnecting else { return }
         retryWithoutBetterXCloud()
-        show(notice: "The legacy player is unavailable. Opening the standard player with Better xCloud controls.")
+        show(notice: nativePlayerOnly
+            ? "Legacy site unavailable. Opening the standard player."
+            : "Legacy site unavailable. Opening the standard player with Better xCloud.")
     }
 
     func playerSettingsClosed(session: Int) {
@@ -875,6 +877,12 @@ final class StreamCoordinator: ObservableObject {
             try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
             guard !Task.isCancelled, let self, self.sessionGeneration == generation else { return }
             guard case .connecting = self.phase else { return }
+            // A migration page can finish without a redirect or an error.
+            // Honor the queue deadline, then use the same one-shot fallback.
+            if self.usesLegacyBetterXCloud {
+                self.legacyUnavailable()
+                return
+            }
             self.streamFailed(
                 message: "Xbox did not start the stream. This usually means the service is busy, "
                 + "or the game is not available in your region."
