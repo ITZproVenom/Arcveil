@@ -62,8 +62,12 @@ enum WebScripts {
     (function() {
         var out = { signedIn: false, gamertag: "", source: "", expires: "", error: "" };
 
-        function usable(token) {
-            return typeof token === "string" && token.length > 20;
+        function usable(data) {
+            if (!data || typeof data.token !== "string" || data.token.length <= 20) return false;
+            if (data.expiration == null || data.expiration === "") return true;
+            var expiry = typeof data.expiration === "number" ? data.expiration : Date.parse(data.expiration);
+            if (typeof data.expiration === "number" && expiry < 1e12) expiry *= 1000;
+            return Number.isFinite(expiry) && expiry > Date.now();
         }
 
         // The XSTS token itself carries the gamertag in its display claims,
@@ -109,16 +113,10 @@ enum WebScripts {
                     // the storage, and believing it is signed in meant the
                     // app showed the library and then bounced the launch
                     // back to the sign-in page.
-                    var expiresAt = direct && direct.expiration
-                        ? Date.parse(direct.expiration) : 0;
-                    if (direct && usable(direct.token)
-                        && (!expiresAt || expiresAt > Date.now())) {
+                    if (usable(direct)) {
                         out.signedIn = true;
                         out.source = "xboxcom_xbl_user_info";
                         out.expires = direct.expiration || "";
-                        // The value itself, for the native client. It is kept
-                        // in memory only and never written to disk or logged.
-                        out.token = direct.token;
                         if (!out.gamertag) out.gamertag = fromClaims(direct);
                     }
                 }
@@ -126,7 +124,6 @@ enum WebScripts {
 
             // Fallback: the per-user token cache, which survives shape changes.
             if (!out.signedIn) {
-                var now = Date.now();
                 for (var i = 0; i < localStorage.length; i++) {
                     var key = localStorage.key(i);
                     if (!key || key.indexOf("Auth.User.") !== 0) continue;
@@ -135,38 +132,19 @@ enum WebScripts {
                     try { user = JSON.parse(localStorage.getItem(key)); } catch (e) { continue; }
                     if (!user || !user.tokens || !user.tokens.length) continue;
 
-                    if (!out.gamertag) out.gamertag = readGamertag(user);
-
                     for (var j = 0; j < user.tokens.length; j++) {
                         var entry = user.tokens[j];
-                        if (!entry || !entry.relyingParty) continue;
-                        if (entry.relyingParty.indexOf("gssv.xboxlive.com") === -1) continue;
-
-                        var data = entry.tokenData || {};
-                        if (!usable(data.token)) continue;
-
-                        var expires = data.expiration ? Date.parse(data.expiration) : 0;
-                        if (expires && expires <= now) continue;
+                        if (!entry || !/^(?:https?:\/\/)?gssv\.xboxlive\.com\/?$/i.test(entry.relyingParty)) continue;
+                        var data = entry.tokenData;
+                        if (!usable(data)) continue;
 
                         out.signedIn = true;
-                        out.source = key;
+                        out.source = "Auth.User";
                         out.expires = data.expiration || "";
-                        out.token = data.token;
-                        if (!out.gamertag) out.gamertag = fromClaims(data) || fromClaims(entry);
+                        out.gamertag = fromClaims(data) || fromClaims(entry) || readGamertag(user);
                         break;
                     }
                     if (out.signedIn) break;
-                }
-            }
-            // Last resort: the claim is written somewhere in storage even when
-            // the containing shape is one this build has never seen.
-            if (out.signedIn && !out.gamertag) {
-                for (var k = 0; k < localStorage.length; k++) {
-                    var anyKey = localStorage.key(k);
-                    if (!anyKey) continue;
-                    var value = localStorage.getItem(anyKey) || "";
-                    var found = /"(?:gtg|Gtg|gamertag)"\s*:\s*"([^"]{1,32})"/.exec(value);
-                    if (found) { out.gamertag = found[1]; break; }
                 }
             }
         } catch (e) {
@@ -187,23 +165,25 @@ enum WebScripts {
         window.__gsNav = true;
 
         function classify(href) {
-            var value = (href || "").toLowerCase();
-            if (value.indexOf("/auth/msa") !== -1) return "auth";
-            if (value.indexOf("login.live.com") !== -1) return "login";
-            if (value.indexOf("login.microsoftonline.com") !== -1) return "login";
-            // A launch URL is the request to stream; /play/games is only the
-            // store page for a title and must not count as streaming. The
-            // player itself now lives at /stream/<id>/<slug> on play.xbox.com
-            // (reached via /play/launch), so both count as streaming.
-            if (value.indexOf("/play/launch") !== -1) return "launch";
-            if (value.indexOf("/stream/") !== -1) return "launch";
-            if (value.indexOf("/play/games") !== -1) return "store";
-            if (value.indexOf("/play") !== -1) return "play";
+            var url;
+            try { url = new URL(href); } catch (e) { return "other"; }
+            var host = url.hostname, path = url.pathname.toLowerCase();
+            if (host === "login.live.com" || host === "login.microsoftonline.com") return "login";
+            if (host !== "www.xbox.com" && host !== "play.xbox.com") return "other";
+            if (/\/auth\/msa(?:\/|$)/.test(path)) return "auth";
+            if (/\/(?:play\/launch|stream)(?:\/|$)/.test(path)) return "launch";
+            if (/\/(?:play\/games|products)(?:\/|$)/.test(path)) return "store";
+            if (/\/play(?:\/|$)/.test(path)) return "play";
             return "other";
         }
 
+        var reportedGameURL = null;
         function report() {
             try {
+                // Keep the SPA fallback for a missed navigation, but don't
+                // send the same playing URL across the bridge indefinitely.
+                if (window.__gsGamePlaying && reportedGameURL === location.href) return;
+                reportedGameURL = window.__gsGamePlaying ? location.href : null;
                 window.webkit.messageHandlers.gamestream.postMessage({
                     type: "nav",
                     href: location.href || "",
@@ -228,10 +208,7 @@ enum WebScripts {
 
         window.addEventListener("popstate", function() { setTimeout(report, 60); });
         window.addEventListener("hashchange", function() { setTimeout(report, 60); });
-        // Every report walks the page for its buttons and its dialogs, which
-        // costs a layout read. Four seconds is often enough to notice a
-        // dialog that needs answering, and a fraction of the work: the
-        // report used to run twice a second.
+        // Fallback for navigation that bypasses the history wrappers.
         setInterval(report, 4000);
     })();
     """#
@@ -257,19 +234,30 @@ enum WebScripts {
             } catch (e) {}
         }
 
+        // Product pages can autoplay trailers before the WebRTC session exists.
+        function hasGameTrack(video) {
+            var media = video.srcObject;
+            return !!(media && media.getVideoTracks && media.getVideoTracks().some(function(track) {
+                return track.readyState === "live";
+            }));
+        }
+
+        var playingVideo = null;
+        function check(video) {
+            if (announced || video.isConnected === false || video.paused || video.ended ||
+                video.readyState < 2 || !video.videoWidth || !video.videoHeight || !hasGameTrack(video)) return;
+            playingVideo = video;
+            window.__gsGamePlaying = true;
+            announced = true;
+            post("streamPlaying", {width: video.videoWidth, height: video.videoHeight});
+        }
+
         function watch(video) {
             if (!video || video.__gsWatched) return;
             video.__gsWatched = true;
-
-            video.addEventListener("playing", function() {
-                if (announced) return;
-                announced = true;
-                post("streamPlaying", {
-                    width: video.videoWidth || 0,
-                    height: video.videoHeight || 0
-                });
-            });
+            video.addEventListener("playing", function() { check(video); });
             video.addEventListener("error", function() {
+                if (video.isConnected === false || (announced ? playingVideo !== video : !hasGameTrack(video))) return;
                 post("streamError", { message: "The video element reported an error." });
             });
         }
@@ -278,13 +266,7 @@ enum WebScripts {
             var videos = document.querySelectorAll("video");
             for (var i = 0; i < videos.length; i++) {
                 watch(videos[i]);
-                if (!announced && !videos[i].paused && videos[i].readyState >= 3) {
-                    announced = true;
-                    post("streamPlaying", {
-                        width: videos[i].videoWidth || 0,
-                        height: videos[i].videoHeight || 0
-                    });
-                }
+                check(videos[i]);
             }
 
             // A video element existing is not the same as the game arriving:
@@ -336,9 +318,35 @@ enum WebScripts {
         // disappears or changes.
         var lastErrorNode = null;
         var lastErrorText = "";
+        var unhealthySince = 0;
+        var lossReported = false;
+        function checkConnection() {
+            if (!announced || lossReported) return;
+            var pc = window.__gsVideoPeer;
+            var state = pc && (pc.connectionState || pc.iceConnectionState);
+            // Ignore brief network handoffs, background suspension and a
+            // replacement peer that is still negotiating.
+            if (document.hidden || !["failed", "closed", "disconnected"].includes(state)) {
+                unhealthySince = 0;
+                return;
+            }
+            if (!unhealthySince) unhealthySince = Date.now();
+            if (Date.now() - unhealthySince >= 9000) {
+                lossReported = true;
+                post("streamError", {message: "The Xbox video connection was interrupted."});
+            }
+        }
         setInterval(function() {
             try {
-                var node = document.querySelector('[class*="ErrorScreen"], [class*="error-screen"], [data-testid*="error"]');
+                checkConnection();
+                if (document.hidden) return;
+                var nodes = document.querySelectorAll('[class*="ErrorScreen"], [class*="error-screen"], [data-testid*="error"]');
+                var node = Array.from(nodes).find(function(candidate) {
+                    if (candidate.hidden || !candidate.getClientRects().length) return false;
+                    var style = getComputedStyle(candidate);
+                    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0"
+                        && (candidate.innerText || "").trim().length > 4;
+                });
                 if (!node) {
                     lastErrorNode = null;
                     lastErrorText = "";
@@ -416,9 +424,11 @@ enum WebScripts {
             var links = root.querySelectorAll('a[href*="/play/games/"], a[href*="/products/"], a[href*="/games/"]');
             for (var i = 0; i < links.length; i++) {
                 var link = links[i];
+                if (link.closest && link.closest("[data-sentinel], [inert]")) continue;
                 var url;
                 try { url = new URL(link.href, location.href); } catch (e) { continue; }
-                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") || url.protocol !== "https:") continue;
+                if ((url.hostname !== "www.xbox.com" && url.hostname !== "play.xbox.com") ||
+                    url.protocol !== "https:" || url.username || url.password || url.port) continue;
                 var parts = url.pathname.split("/").filter(Boolean);
                 // Some results retain the market prefix, e.g. /en-IN/play/games/…
                 var offset = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}$/i.test(parts[0] || "") ? 1 : 0;
@@ -518,7 +528,7 @@ enum WebScripts {
             var offering = payload.offeringSettings || {};
             var regions = offering.regions || [];
             if (!regions.length) return null;
-            var key = regions.length + ":" + (regions[0].name || "");
+            var key = JSON.stringify(regions.map(function(r) { return r && [r.name, r.baseUri, r.isDefault]; }));
             if (!SEEN[key]) {
                 SEEN[key] = true;
                 post({ type: "cloudServers", regions: regions });
@@ -543,9 +553,10 @@ enum WebScripts {
                 // that was chosen - so that is what it is reported against.
                 var total = Number(payload.estimatedTotalWaitTimeInSeconds);
                 var allocation = Number(payload.estimatedAllocationTimeInSeconds);
-                if (!total && !allocation) return null;
+                if (payload.estimatedTotalWaitTimeInSeconds == null) total = allocation;
+                if (!Number.isFinite(total) || total < 0) return null;
                 post({ type: "cloudWait",
-                       seconds: Math.round(total || allocation),
+                       seconds: Math.round(total),
                        region: CHOSEN || "" });
                 return null;
             } catch (e) {
@@ -559,16 +570,17 @@ enum WebScripts {
             try { payload = JSON.parse(text); } catch (e) { return null; }
             var wait = payload.provisioningEstimatedWaitTimeInSeconds;
             if (wait === undefined || wait === null) return null;
-            post({ type: "cloudWait", seconds: Number(wait) || 0, region: payload.region || "" });
+            if (!Number.isFinite(Number(wait)) || Number(wait) < 0) return null;
+            post({ type: "cloudWait", seconds: Math.round(Number(wait)), region: payload.region || "" });
             return null;
         }
 
-        function isSignIn(url) { return url.indexOf("/login/user") !== -1; }
+        function requestPath(url) {
+            return String(url).split(/[?#]/, 1)[0].replace(/^https?:\/\/[^/]+/i, "");
+        }
+        function isSignIn(url) { return /\/login\/user(?:\/|$)/i.test(requestPath(url)); }
         function isSession(url) {
-            return url.indexOf("/sessions") !== -1
-                || url.indexOf("/provisioning") !== -1
-                || url.indexOf("/play") !== -1
-                || url.indexOf("/allocation") !== -1;
+            return /\/(?:sessions?|provisioning|allocation|queue|waittime|play)(?:\/|$)/i.test(requestPath(url));
         }
 
         /// Reads a response, reports what it holds, and hands back a new one
@@ -602,7 +614,7 @@ enum WebScripts {
         if (typeof nativeFetch === "function") {
             window.fetch = function(input, init) {
                 try {
-                    var url = (typeof input === "string") ? input : ((input && input.url) || "");
+                    var url = (typeof input === "string") ? input : ((input && (input.url || input.href)) || "");
                     // The request is passed on exactly as the page made it.
                     // Nothing is added to it and nothing is taken from it:
                     // the app does not say what it is to the service, and a
@@ -631,10 +643,12 @@ enum WebScripts {
                 xhr.addEventListener("load", function() {
                     try {
                         var url = xhr.__gsUrl || "";
+                        if (!isSignIn(url) && !isSession(url)) return;
                         var type = xhr.responseType || "text";
-                        if (type !== "" && type !== "text") return;
-                        if (isSignIn(url)) handleSignIn(xhr.responseText);
-                        else if (isSession(url)) handleSession(xhr.responseText);
+                        if (type !== "json" && type !== "text") return;
+                        var text = type === "json" ? JSON.stringify(xhr.response) : xhr.responseText;
+                        if (isSignIn(url)) handleSignIn(text);
+                        else { handleQueue(text); handleSession(text); }
                     } catch (e) {}
                 });
             } catch (e) {}
@@ -651,8 +665,6 @@ enum WebScripts {
         var lastSignature = "";
         var deadline = Date.now() + 20000;
         var scanPending = false;
-        var lastItemsSignature = "";
-        var stableSince = 0;
         var observer = null;
         var timer = null;
         var finished = false;
@@ -699,20 +711,16 @@ enum WebScripts {
                 observer = new MutationObserver(scheduleScan);
                 observer.observe(root, { childList: true, subtree: true, characterData: true });
             }
-            var items = window.__arcveilReadCloudCards(root);
+            // Results can live outside a still-mounted Game Pass root.
+            var items = window.__arcveilReadCloudCards(document.body || root);
             if (items.length) {
-                var signature = JSON.stringify(items);
-                if (signature !== lastItemsSignature) {
-                    lastItemsSignature = signature;
-                    stableSince = Date.now();
-                }
                 // Native search filters out unrelated cards. Keep observing
                 // so a stable recommendation grid cannot end the search
                 // before the actual query results are rendered.
                 if (Date.now() >= deadline) {
                     stop();
                     send("complete", items, "");
-                } else if (Date.now() - stableSince >= 750) {
+                } else {
                     send("results", items, "");
                 }
                 return;
@@ -924,7 +932,7 @@ enum WebScripts {
             .replacingOccurrences(of: "\n", with: "\\n")
     }
 
-    /// Reports the real WebRTC numbers to the app once a second.
+    /// Sample live HUD metrics each second and history less often during play.
     ///
     /// The figures come from the peer connection itself rather than from
     /// scraping somebody else's overlay, so the native HUD keeps working
@@ -934,18 +942,31 @@ enum WebScripts {
         if (window.__gsStats) return;
         window.__gsStats = true;
 
-        var connections = [];
-        var Native = window.RTCPeerConnection;
-        if (!Native) return;
+        // The document-start RTC hook knows which peer received video.
+        // A second constructor wrapper here missed peers opened before DOM ready.
+        var previous = null;
+        var sampling = null;
+        var timer = null, interval = 0, hud = false;
 
-        window.RTCPeerConnection = function() {
-            var pc = new Native(arguments[0], arguments[1]);
-            connections.push(pc);
-            return pc;
+        function schedule(ms) {
+            if (ms === interval) return;
+            if (timer !== null) clearInterval(timer);
+            interval = ms;
+            timer = ms ? setInterval(sample, ms) : null;
+        }
+        function updateSchedule() {
+            schedule(document.hidden ? 0 : (hud || !previous ? 1000 : 5000));
+        }
+        window.__gsStatsHUD = function(visible) {
+            hud = !!visible;
+            updateSchedule();
+            if (hud) sample();
         };
-        window.RTCPeerConnection.prototype = Native.prototype;
-
-        var previous = {};
+        document.addEventListener("visibilitychange", function() {
+            previous = null;
+            updateSchedule();
+            if (!document.hidden) sample();
+        });
 
         function report(payload) {
             try {
@@ -954,45 +975,44 @@ enum WebScripts {
         }
 
         async function sample() {
-            // Drop closed peer connections so repeated page reconnects do not
-            // leave objects in this polling list forever.
-            connections = connections.filter(function(pc) {
-                return pc && pc.connectionState !== "closed";
-            });
-            for (var i = 0; i < connections.length; i++) {
-                var pc = connections[i];
-
-                var report_ = null;
-                try { report_ = await pc.getStats(); } catch (e) { continue; }
-
-                var video = null, pair = null, codecName = "";
+            var pc = window.__gsVideoPeer;
+            if (document.hidden || !pc || pc.connectionState === "closed" || sampling === pc) return;
+            sampling = pc;
+            try {
+                var entries = await pc.getStats();
+                if (document.hidden || pc !== window.__gsVideoPeer || pc.connectionState === "closed") return;
+                var video = null, pair = null, selectedPair = null;
                 var codecs = {};
-                report_.forEach(function(entry) {
-                    if (entry.type === "inbound-rtp" && entry.kind === "video") video = entry;
-                    if (entry.type === "candidate-pair" && entry.nominated) pair = entry;
-                    if (entry.type === "codec") {
-                        codecs[entry.id] = (entry.mimeType || "").replace("video/", "");
-                    }
+                entries.forEach(function(entry) {
+                    if (entry.type === "inbound-rtp" && (entry.kind || entry.mediaType) === "video"
+                        && (!video || (entry.bytesReceived || 0) > (video.bytesReceived || 0))) video = entry;
+                    if (entry.type === "transport" && entry.selectedCandidatePairId) selectedPair = entry.selectedCandidatePairId;
+                    if (entry.type === "candidate-pair" && (entry.nominated || entry.selected)) pair = entry;
+                    if (entry.type === "codec") codecs[entry.id] = (entry.mimeType || "").replace(/^video\//i, "");
                 });
-                if (!video) continue;
-                codecName = codecs[video.codecId] || "";
-
-                var last = previous[video.id] || null;
-                var bitrate = 0;
-                if (last && video.timestamp > last.timestamp) {
-                    var seconds = (video.timestamp - last.timestamp) / 1000;
-                    bitrate = Math.max(0, Math.round(
-                        ((video.bytesReceived - last.bytesReceived) * 8) / seconds / 1000
-                    ));
+                if (!video) return;
+                if (selectedPair) pair = entries.get(selectedPair) || pair;
+                var codecName = codecs[video.codecId] || "";
+                var last = previous;
+                var bitrate = 0, fps = video.framesPerSecond, seconds = 0;
+                if (last && last.pc === pc && last.id === video.id && video.timestamp > last.timestamp) {
+                    seconds = (video.timestamp - last.timestamp) / 1000;
+                    if (video.bytesReceived >= last.bytesReceived) {
+                        bitrate = Math.round((video.bytesReceived - last.bytesReceived) * 8 / seconds / 1000);
+                    }
+                    if (fps == null && video.framesDecoded >= last.framesDecoded) {
+                        fps = (video.framesDecoded - last.framesDecoded) / seconds;
+                    }
                 }
-                previous[video.id] = {
-                    timestamp: video.timestamp,
-                    bytesReceived: video.bytesReceived || 0
-                };
+                previous = {pc: pc, id: video.id, timestamp: video.timestamp,
+                    bytesReceived: video.bytesReceived, framesDecoded: video.framesDecoded};
 
                 report({
                     type: "stats",
-                    fps: Math.round(video.framesPerSecond || 0),
+                    sampleSeconds: seconds,
+                    powerEfficientDecoder: typeof video.powerEfficientDecoder === "boolean"
+                        ? video.powerEfficientDecoder : null,
+                    fps: Math.round(fps || 0),
                     bitrateKbps: bitrate,
                     rttMs: pair && pair.currentRoundTripTime
                         ? Math.round(pair.currentRoundTripTime * 1000) : 0,
@@ -1006,11 +1026,17 @@ enum WebScripts {
                     height: video.frameHeight || 0,
                     codec: codecName
                 });
-                return;
+                // First get a one-second baseline on each new track.
+                if (seconds > 0) updateSchedule();
+                else schedule(1000);
+            } catch (e) {
+                // A closing peer may reject getStats while a replacement starts.
+            } finally {
+                if (sampling === pc) sampling = null;
             }
         }
 
-        setInterval(sample, 1000);
+        updateSchedule();
     })();
     """#
 
@@ -1265,9 +1291,9 @@ enum WebScripts {
         // A dialog dismissed by tapping outside never routes through our
         // close command, so the sweep also runs on a slow timer. It is a
         // cheap query and only acts when there is nothing open.
-        setInterval(function() {
+        if (window.__gsBxInstalled) setInterval(function() {
             try {
-                if (document.querySelector(".bx-dialog-overlay")) sweepOverlays();
+                if (!document.hidden && document.querySelector(".bx-dialog-overlay")) sweepOverlays();
             } catch (e) {}
         }, 1000);
 
@@ -1622,7 +1648,6 @@ enum WebScripts {
         window.__gsClipReady = true;
 
         var recorder = null;
-        var sequence = 0;
 
         function post(payload) {
             try { window.webkit.messageHandlers.gamestream.postMessage(payload); } catch (e) {}
@@ -1639,7 +1664,8 @@ enum WebScripts {
             for (var i = 0; i < videos.length; i++) {
                 try {
                     var stream = videos[i].srcObject;
-                    if (stream && stream.getVideoTracks && stream.getVideoTracks().length) {
+                    if (!videos[i].paused && stream && stream.getVideoTracks &&
+                        stream.getVideoTracks().some(function(t) { return t.readyState === "live"; })) {
                         return stream;
                     }
                 } catch (e) {}
@@ -1648,7 +1674,7 @@ enum WebScripts {
             // one.
             try {
                 var media = window.__gsMediaStream;
-                if (media && media.getVideoTracks && media.getVideoTracks().length) {
+                if (media && media.getVideoTracks && media.getVideoTracks().some(function(t) { return t.readyState === "live"; })) {
                     return media;
                 }
             } catch (e) {}
@@ -1675,7 +1701,7 @@ enum WebScripts {
             return !!(window.MediaRecorder && container() && source());
         };
 
-        window.__gsClipStart = function(bitrate) {
+        window.__gsClipStart = function(bitrate, clipID) {
             if (recorder) return false;
             var media = source();
             var type = container();
@@ -1689,8 +1715,9 @@ enum WebScripts {
                 recorder = null;
                 return false;
             }
-            sequence = 0;
-            recorder.ondataavailable = function(event) {
+            var current = recorder;
+            var sequence = 0;
+            current.ondataavailable = function(event) {
                 if (!event.data || !event.data.size) return;
                 // Numbered here rather than on the way out: turning a blob
                 // into text is asynchronous and finishes out of order.
@@ -1699,33 +1726,39 @@ enum WebScripts {
                 reader.onloadend = function() {
                     var text = String(reader.result || "");
                     var comma = text.indexOf(",");
-                    post({ type: "clipChunk", index: index,
-                           data: comma >= 0 ? text.slice(comma + 1) : "" });
+                    if (reader.error || comma < 0 || comma === text.length - 1) {
+                        post({ type: "clipFailed", clipID: clipID, message: "Could not read the recorded video." });
+                        return;
+                    }
+                    post({ type: "clipChunk", clipID: clipID, index: index, data: text.slice(comma + 1) });
                 };
-                reader.readAsDataURL(event.data);
+                try { reader.readAsDataURL(event.data); }
+                catch (e) { post({ type: "clipFailed", clipID: clipID, message: "Could not read the recording." }); }
             };
-            recorder.onstop = function() {
-                recorder = null;
-                post({ type: "clipEnd", count: sequence });
+            current.onstop = function() {
+                if (recorder === current) recorder = null;
+                post({ type: "clipEnd", clipID: clipID, count: sequence });
             };
-            recorder.onerror = function() {
-                recorder = null;
-                post({ type: "clipFailed", message: "the page stopped recording" });
+            current.onerror = function() {
+                if (recorder === current) recorder = null;
+                post({ type: "clipFailed", clipID: clipID, message: "the page stopped recording" });
             };
             // A timeslice keeps the clip flowing out of the page rather than
             // piling up in its memory until the end, which is the difference
             // between a long clip and the app being reclaimed mid-recording.
-            recorder.start(1000);
+            try { current.start(1000); }
+            catch (e) { recorder = null; return false; }
             return true;
         };
 
         window.__gsClipStop = function() {
             if (!recorder) return false;
+            var current = recorder;
             try {
-                recorder.stop();
+                current.stop();
             } catch (e) {
-                recorder = null;
-                post({ type: "clipFailed", message: "could not stop the page recording" });
+                current.onerror();
+                return false;
             }
             return true;
         };
@@ -1794,10 +1827,23 @@ enum WebScripts {
             return false;
         }
 
-        function isGate(text) {
+        function actionable(button) {
+            if (button.disabled || button.hidden || button.getAttribute("aria-disabled") === "true") return false;
+            if (button.closest('[inert], [aria-hidden="true"]')) return false;
+            var rect = button.getBoundingClientRect();
+            var style = getComputedStyle(button);
+            return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden"
+                && style.display !== "none" && style.pointerEvents !== "none";
+        }
+
+        function isGate(text, node) {
             if (!text) return false;
             text = text.toLowerCase();
-            if (GATE.indexOf(text) !== -1) return true;
+            if (GATE.indexOf(text) !== -1) {
+                if (text.indexOf("controller") !== -1 || text === "connect later") return true;
+                var dialog = node.closest('[role="dialog"], [class*="Dialog"], [class*="dialog"]');
+                return !!(dialog && /controller|gamepad|fullscreen/i.test(dialog.innerText || ""));
+            }
             // "Connect later" can arrive with a longer sentence around it.
             return text.indexOf("connect later") !== -1
                 || text.indexOf("without a controller") !== -1
@@ -1817,7 +1863,7 @@ enum WebScripts {
                 for (var j = 0; j < buttons.length; j++) {
                     var label = (buttons[j].innerText || buttons[j].textContent ||
                                  buttons[j].getAttribute("aria-label") || "").trim().toLowerCase();
-                    if (label !== "continue anyway") continue;
+                    if (label !== "continue anyway" || !actionable(buttons[j])) continue;
                     buttons[j].click();
                     try {
                         window.webkit.messageHandlers.gamestream.postMessage({
@@ -1832,25 +1878,18 @@ enum WebScripts {
 
         var timer = setInterval(function() {
             try {
-                var href = (location.href || "").toLowerCase();
-                var onProductPage = href.indexOf("/products/") !== -1
-                    || href.indexOf("/play/games") !== -1;
-                if (href.indexOf("/play/launch") === -1
-                    && href.indexOf("/stream/") === -1
-                    && !onProductPage) return;
-
+                if (location.hostname !== "www.xbox.com" && location.hostname !== "play.xbox.com") return;
+                var href = (location.pathname || "").toLowerCase();
+                var onProductPage = (location.hostname === "play.xbox.com" && /\/games\//.test(href)) || /\/(?:products|play\/games)\//.test(href);
+                if (!/\/(?:play\/launch|stream)\//.test(href) && !onProductPage) return;
                 if (href !== lastHref) { lastHref = href; attempts = 0; }
                 attempts++;
                 if (attempts > maxAttempts) { clearInterval(timer); return; }
 
-                var videos = document.querySelectorAll("video");
-                for (var i = 0; i < videos.length; i++) {
-                    if (!videos[i].paused && videos[i].readyState >= 3) {
-                        clearInterval(timer);
-                        return;
-                    }
+                if (window.__gsGamePlaying) {
+                    clearInterval(timer);
+                    return;
                 }
-
                 var nodes = document.querySelectorAll('button, [role="button"]');
 
                 // A dialog that is only asking a question is dealt with
@@ -1862,10 +1901,10 @@ enum WebScripts {
                 if (Date.now() - gatePressedAt >= gateCooldown) {
                     for (var g = 0; g < nodes.length; g++) {
                         var gateNode = nodes[g];
-                        if (gateNode.disabled) continue;
+                        if (!actionable(gateNode)) continue;
                         var gateText = (gateNode.innerText || gateNode.textContent ||
                                         gateNode.getAttribute("aria-label") || "").trim().toLowerCase();
-                        if (!isGate(gateText)) continue;
+                        if (!isGate(gateText, gateNode)) continue;
                         gateNode.click();
                         gatePressedAt = Date.now();
                         try {
@@ -1882,11 +1921,12 @@ enum WebScripts {
 
                 for (var j = 0; j < nodes.length; j++) {
                     var node = nodes[j];
-                    if (node.disabled) continue;
+                    if (!actionable(node)) continue;
                     var text = (node.innerText || node.textContent ||
                                 node.getAttribute("aria-label") || "").trim().toLowerCase();
                     if (!text) continue;
-                    if (!matches(text, onProductPage)) continue;
+                    if (!matches(text, onProductPage) &&
+                        !matches((node.getAttribute("aria-label") || "").trim().toLowerCase(), onProductPage)) continue;
                     node.click();
                     clickedAt = Date.now();
                     playPressedAt = Date.now();
@@ -2013,11 +2053,12 @@ enum WebScripts {
             };
         }
 
+        // Xbox polls even when a stick is resting. Reuse the immutable
+        // input snapshot until the next native update, with a fresh slot
+        // array for Better xCloud to populate. Timestamp means last change.
+        var currentPad = null;
         function pads() {
-            // The real API returns a fixed-length array with nulls where
-            // there is no pad, and the site's own code indexes into it.
-            // Slot 0 is left empty for Better xCloud's own virtual pad.
-            return [null, state.connected ? makePad() : null];
+            return [null, currentPad];
         }
 
         try {
@@ -2036,20 +2077,19 @@ enum WebScripts {
                 if (next && next.axes) state.axes = next.axes;
                 if (next && next.buttons) state.buttons = next.buttons;
                 if (next && next.values) state.values = next.values;
-                if (state.connected && !was) {
-                    var event = null;
+                currentPad = state.connected ? makePad() : null;
+                if (was !== state.connected) {
+                    var type = state.connected ? "gamepadconnected" : "gamepaddisconnected";
+                    var pad = currentPad || makePad();
+                    var event;
                     try {
-                        if (typeof GamepadEvent === "function") {
-                            event = new GamepadEvent("gamepadconnected", { gamepad: makePad() });
-                        } else {
-                            event = new Event("gamepadconnected");
-                            event.gamepad = makePad();
-                        }
-                    } catch (e) { event = null; }
-                    if (event) window.dispatchEvent(event);
-                }
-                if (!state.connected && was) {
-                    try { window.dispatchEvent(new Event("gamepaddisconnected")); } catch (e) {}
+                        event = new GamepadEvent(type, { gamepad: pad });
+                    } catch (e) {
+                        // WebKit expects a native Gamepad in GamepadEventInit.
+                        event = new Event(type);
+                        Object.defineProperty(event, "gamepad", { value: pad });
+                    }
+                    window.dispatchEvent(event);
                 }
             } catch (e) {}
             return true;
@@ -2107,8 +2147,13 @@ enum WebScripts {
         function report() {
             try {
                 var href = location.href || "";
-                var labels = buttons();
-                var dialog = dialogs();
+                // Button labels and dialog text are launch diagnostics.
+                // Reading innerText and bounding boxes forces layout during
+                // play. Error and connection monitoring run independently.
+                var playing = !!window.__gsGamePlaying;
+                if (document.hidden || (playing && !window.__arcveilBx)) return;
+                var labels = playing ? [] : buttons();
+                var dialog = playing ? [] : dialogs();
                 var standalone = false;
                 try { standalone = navigator.standalone === true; } catch (e) {}
                 var displayMode = false;
@@ -2198,6 +2243,7 @@ enum WebScripts {
                 if (!input) return "";
                 if (typeof input === "string") return input;
                 if (typeof input.url === "string") return input.url;
+                if (typeof input.href === "string") return input.href;
             } catch (e) {}
             return "";
         }

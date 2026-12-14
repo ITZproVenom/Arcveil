@@ -19,7 +19,7 @@ struct StatsView: View {
                     ArcveilPageHeader(eyebrow: "PLAYER INTELLIGENCE", title: "Your sessions",
                                       subtitle: "Playtime, performance and trends over time.")
                         .padding(.horizontal, Theme.pageInset)
-                    if library.activity.isEmpty {
+                    if library.sessionCount == 0 {
                         EmptyNotice(systemImage: "chart.bar",
                                     title: "Nothing to chart yet",
                                     message: "Play a game for more than fifteen seconds and it "
@@ -60,7 +60,7 @@ struct StatsView: View {
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !library.activity.isEmpty {
+                if library.sessionCount > 0 {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             showingActivity = true
@@ -82,7 +82,7 @@ struct StatsView: View {
                      caption: "Total playtime", systemImage: "hourglass")
             StatChip(value: Format.duration(library.playtimeThisWeek),
                      caption: "Last 7 days", systemImage: "calendar")
-            StatChip(value: "\(library.activity.count)",
+            StatChip(value: "\(library.sessionCount)",
                      caption: "Sessions", systemImage: "play.rectangle.fill")
             StatChip(value: "\(library.streakDays)",
                      caption: "Day streak", systemImage: "flame.fill")

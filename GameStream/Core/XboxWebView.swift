@@ -97,15 +97,15 @@ struct XboxWebView: UIViewRepresentable {
         func release() {
             guard let view = streamView else { return }
             streamView = nil
-            view.stopLoading()
             view.navigationDelegate = nil
+            view.stopLoading()
             view.uiDelegate = nil
             // Navigating away tears down the page's WebRTC session; simply
             // dropping the reference does not, and the audio can outlive it.
-            view.loadHTMLString("", baseURL: nil)
             let controller = view.configuration.userContentController
             controller.removeAllUserScripts()
             controller.removeScriptMessageHandler(forName: "gamestream")
+            view.loadHTMLString("", baseURL: nil)
             view.removeFromSuperview()
         }
     }
@@ -120,17 +120,8 @@ struct XboxWebView: UIViewRepresentable {
             existing.navigationDelegate = context.coordinator
             existing.uiDelegate = context.coordinator
             context.coordinator.attach(to: existing)
-            // The page is kept between games, so it still has the last
-            // choice and the last client in it. They are handed over again
-            // now, or a server picked for the second game would be ignored.
-            existing.evaluateJavaScript(
-                "window.__gsSetCloudChoice && window.__gsSetCloudChoice(\""
-                    + (CloudServers.shared.chosen) + "\");",
-                completionHandler: nil)
-            // Adopt the current request state, otherwise the first update
-            // after re-presenting looks like a change and reloads the page
-            // that is already playing.
-            context.coordinator.loadedURL = existing.url ?? url
+            // Compare updates to the requested URL, not a localized redirect.
+            context.coordinator.loadedURL = url
             context.coordinator.reloadToken = reloadToken
             // Reattach messages to the current coordinator without interrupting a live page.
             let controller = existing.configuration.userContentController
@@ -154,11 +145,14 @@ struct XboxWebView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = role != .stream
-        webView.isOpaque = role != .stream
+        // The game fills an opaque black surface. Let WebKit composite
+        // video without blending an unnecessary transparent page layer.
+        webView.isOpaque = true
         webView.backgroundColor = role == .stream ? .black : nil
         webView.scrollView.backgroundColor = role == .stream ? .black : nil
 
         if role == .stream {
+            webView.underPageBackgroundColor = .black
             webView.scrollView.bounces = false
             webView.scrollView.contentInsetAdjustmentBehavior = .never
             Registry.shared.streamView = webView
@@ -235,13 +229,12 @@ struct XboxWebView: UIViewRepresentable {
             coordinator.closePopups()
             webView.stopLoading()
             webView.navigationDelegate = nil
-            if coordinator.role == .searchResults {
-                coordinator.onSearchResults = nil
-                webView.uiDelegate = nil
-                let controller = webView.configuration.userContentController
-                controller.removeAllUserScripts()
-                controller.removeScriptMessageHandler(forName: "gamestream")
-            }
+            coordinator.onSearchResults = nil
+            coordinator.onCloudCatalogue = nil
+            webView.uiDelegate = nil
+            let controller = webView.configuration.userContentController
+            controller.removeAllUserScripts()
+            controller.removeScriptMessageHandler(forName: "gamestream")
         }
     }
 
@@ -266,13 +259,12 @@ struct XboxWebView: UIViewRepresentable {
             controller.addUserScript(WKUserScript(source: WebScripts.cloudServersJS,
                                                   injectionTime: .atDocumentStart,
                                                   forMainFrameOnly: true))
-            // The server the player picked and the client the app says it
-            // is are handed to the page as it loads.
-            controller.addUserScript(WKUserScript(
-                source: "window.__gsSetCloudChoice && window.__gsSetCloudChoice(\""
-                    + (CloudServers.shared.chosen) + "\");",
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true))
+            if role == .stream, let data = try? JSONEncoder().encode(CloudServers.shared.chosen),
+               let choice = String(data: data, encoding: .utf8) {
+                controller.addUserScript(WKUserScript(
+                    source: "window.__gsSetCloudChoice && window.__gsSetCloudChoice(\(choice));",
+                    injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
         }
 
         if role == .searchResults {
@@ -332,7 +324,7 @@ struct XboxWebView: UIViewRepresentable {
         if !StreamCoordinator.shared.usesLegacyBetterXCloud {
             controller.addUserScript(WKUserScript(
                 source: "window.__gsWantTouch = "
-                    + (settings.touchControls != .hidden ? "true" : "false") + ";",
+                    + (settings.touchControls == .everyGame ? "true" : "false") + ";",
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: true))
             controller.addUserScript(WKUserScript(source: WebScripts.touchInputJS,
@@ -460,12 +452,16 @@ struct XboxWebView: UIViewRepresentable {
                   let type = body["type"] as? String,
                   message.frameInfo.isMainFrame else { return }
             if role == .stream {
-                guard let source = message.webView, source === Registry.shared.streamView else { return }
+                guard let source = message.webView, source === Registry.shared.streamView,
+                      source.navigationDelegate === self, reloadToken == StreamCoordinator.shared.reloadToken else { return }
             }
             let streamOnly = ["streamPlaying", "streamError", "stats", "videoState", "command",
                               "enhance", "clipChunk", "clipEnd", "clipFailed", "pageSignals",
                               "touchInput", "rumble", "rumbleCaps", "autoStart", "autoStartMiss"]
             if streamOnly.contains(type), role != .stream { return }
+            if type == "clipChunk" || type == "clipEnd" || type == "clipFailed" {
+                guard body["clipID"] as? Int == StreamRecorder.shared.activeClipID else { return }
+            }
             if type == "bxPurgeComplete" {
                 guard role == .stream, message.frameInfo.isMainFrame,
                       message.webView === Registry.shared.streamView,
@@ -600,7 +596,7 @@ struct XboxWebView: UIViewRepresentable {
                 log.info("stream", "page signals: standalone=\(standalone) "
                         + "displayMode=\(displayMode) serviceWorker=\(serviceWorker) "
                         + "touch=\(touchPoints) platform=\(platform)")
-                log.info("stream", "page url: \(href)")
+                log.info("stream", "page path: \(URL(string: href)?.path ?? "")")
                 if !userAgent.isEmpty { log.debug("stream", "page sees user agent: \(userAgent)") }
                 if !better.isEmpty { log.info("stream", "better xcloud: \(better)") }
                 if !buttons.isEmpty { log.info("stream", "buttons: \(buttons)") }
@@ -684,7 +680,6 @@ struct XboxWebView: UIViewRepresentable {
             guard let navigation, webView === self.webView, webView.navigationDelegate === self,
                   activeNavigation == ObjectIdentifier(navigation), navigationReloadToken == reloadToken else { return }
             if role == .stream, webView !== Registry.shared.streamView { return }
-            let href = webView.url?.absoluteString ?? ""
             if role == .stream, StreamCoordinator.shared.usesLegacyBetterXCloud,
                case .connecting = StreamCoordinator.shared.phase,
                let page = webView.url, let target = loadedURL, target.host == "www.xbox.com" {
@@ -712,7 +707,7 @@ struct XboxWebView: UIViewRepresentable {
                 }
             }
             if role == .stream { StreamCoordinator.shared.loadingChanged(false) }
-            if href.lowercased().contains("/auth/msa") {
+            if webView.url?.path.lowercased().contains("/auth/msa") == true {
                 XboxAuth.shared.noteAuthRedirect()
             }
         }

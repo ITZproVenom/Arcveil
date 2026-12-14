@@ -1,4 +1,21 @@
 import SwiftUI
+import CoreMedia
+import VideoToolbox
+
+// Support for a codec is a device capability. Only WebKit can report
+// whether the actual decoder chosen for this session is power efficient.
+private enum HardwareVideo {
+    static let h264 = VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)
+    static let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+
+    static func capability(for codec: String) -> String {
+        switch codec {
+        case "H264", "AVC": return h264 ? "Supported" : "Unavailable"
+        case "H265", "HEVC": return hevc ? "Supported" : "Unavailable"
+        default: return "Unknown"
+        }
+    }
+}
 
 /// The player: the Xbox launch page plus an overlay that reports the truth.
 struct StreamView: View {
@@ -11,6 +28,7 @@ struct StreamView: View {
     @StateObject private var guardian = SessionGuard.shared
     @State private var hideTask: Task<Void, Never>?
     @State private var showingStats = false
+    @State private var revealPage = false
     @StateObject private var recorder = StreamRecorder.shared
 
     @Environment(\.verticalSizeClass) private var heightClass
@@ -25,14 +43,15 @@ struct StreamView: View {
         //
         // It is also shown when the app is not allowed to press Play for
         // the player: then the page's own Play button is the way to start.
-        let showSite = (settings.showSiteWhileConnecting || !settings.autoStart || stream.usesLegacyBetterXCloud)
-            && stream.phase != .playing
+        let showSite = (revealPage || settings.showSiteWhileConnecting || !settings.autoStart || stream.usesLegacyBetterXCloud)
+            && stream.phase.isConnecting
 
         ZStack {
             Color.black.ignoresSafeArea()
 
             XboxWebView(role: .stream, url: stream.launchURL,
                         reloadToken: stream.reloadToken)
+                .id(stream.reloadToken)
                 .ignoresSafeArea()
                 .opacity(stream.phase == .playing || showSite ? 1 : 0.001)
                 // Invisible is not the same as inert. While connecting, the
@@ -65,9 +84,13 @@ struct StreamView: View {
                     .padding(.vertical, 8)
                     .background(Color.black.opacity(0.65), in: Capsule())
                     .padding(.top, 10)
+                    .allowsHitTesting(false)
                     Spacer(minLength: 0)
                 }
-                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottomTrailing) {
+                    cancelLaunch.padding(12)
+                }
             }
 
             if stream.phase == .playing {
@@ -76,7 +99,7 @@ struct StreamView: View {
                 // the button that turned them on looked like it did nothing.
                 // They are their own layer now and stay until turned off.
                 VStack(spacing: 10) {
-                    if showingStats {
+                    if showingStats && !(recorder.isRecording && recorder.route == .screen) {
                         // The statistics strip sat on top of Better
                         // xCloud's menu, which opens at the top of the
                         // screen. While that menu is open the strip is in
@@ -195,6 +218,10 @@ struct StreamView: View {
         .onChange(of: overlayShowing, initial: true) { _, showing in
             recorder.setOverlayVisible(showing)
         }
+        .onChange(of: needsLiveStats, initial: true) { _, visible in
+            guard stream.phase == .playing else { return }
+            XboxWebView.Registry.shared.run("window.__gsStatsHUD && window.__gsStatsHUD(\(visible));")
+        }
         .onChange(of: stream.phase) { _, phase in
             scrollingHUD = false
             if phase != .playing {
@@ -203,7 +230,7 @@ struct StreamView: View {
                 showingEnhancements = false
                 gamepad.clearTouchInput()
             }
-            if phase == .idle { gamepad.hideVirtualControls() }
+            if !phase.isConnecting { revealPage = false }
             if phase == .playing {
                 showingStats = AppSettings.shared.showStreamStats
             }
@@ -213,7 +240,7 @@ struct StreamView: View {
         }
         .onDisappear {
             hideTask?.cancel()
-            gamepad.hideVirtualControls()
+            gamepad.clearTouchInput()
         }
     }
 
@@ -255,15 +282,9 @@ struct StreamView: View {
                         LaunchSteps(stage: stream.connectStage,
                                     title: stream.game?.title ?? "the game")
 
-                        HStack(spacing: 14) {
-                            sessionClock
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.6))
-                            Button("Cancel") { stream.exit() }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.capsule)
-                                .tint(.white)
-                        }
+                        sessionClock
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.6))
                     }
                     .padding(max(16, 34 * scale))
                     .frame(maxWidth: 520)
@@ -272,6 +293,23 @@ struct StreamView: View {
                 .scrollIndicators(.visible)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 14) {
+                Button("Show Xbox page") { revealPage = true }
+                    .buttonStyle(.glass)
+                    .tint(.white)
+                cancelLaunch
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var cancelLaunch: some View {
+        Button("Cancel") { stream.exit() }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .tint(.white)
+            .accessibilityLabel("Cancel launch")
     }
 
     /// Update just the label, both during launch and while playing.
@@ -348,10 +386,16 @@ struct StreamView: View {
 
     // MARK: - HUD
 
-    /// True whenever the app is drawing anything over the game.
+    private var needsLiveStats: Bool {
+        guard stream.phase == .playing, !stream.enhancementMenuOpen else { return false }
+        return showingControls || showingEnhancements
+            || (showingStats && !(recorder.isRecording && recorder.route == .screen))
+    }
+
+    /// Only overlays that should pause screen recording.
     private var overlayShowing: Bool {
         stream.phase != .playing || showingControls
-            || showingEnhancements || stream.enhancementMenuOpen || showingStats || stream.notice != nil
+            || showingEnhancements || stream.enhancementMenuOpen
     }
 
     private var hud: some View {
@@ -393,8 +437,8 @@ struct StreamView: View {
                     command("Reconnect", "arrow.clockwise") { stream.retry() }
                     command(gamepad.virtualControlsEnabled ? "Hide touch" : "Touch", "gamecontroller.fill",
                             active: gamepad.virtualControlsEnabled) {
-                        if gamepad.virtualControlsEnabled { gamepad.hideVirtualControls() }
-                        else { gamepad.showVirtualControls() }
+                        gamepad.toggleVirtualControls()
+                        closeMenu()
                     }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
                     command(stream.usesLegacyBetterXCloud ? "Better xCloud" : "Enable Better xCloud", "slider.horizontal.2.square") {
@@ -465,6 +509,12 @@ struct StreamView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let stats = stream.stats {
+                        LabeledContent("Video codec", value: stats.codec.isEmpty ? "Not reported" : stats.codec)
+                        LabeledContent("Hardware support", value: HardwareVideo.capability(for: stats.codec))
+                        LabeledContent("WebKit decoder", value: stats.decoderEfficiency)
+                        Divider()
+                    }
                     if stream.usesLegacyBetterXCloud {
                         LabeledContent("Better xCloud", value: stream.betterXCloudStatus)
                         Text("The upstream legacy player manages picture, codec and bitrate options. Open its real settings menu to change them.")

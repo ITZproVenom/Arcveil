@@ -68,8 +68,10 @@ final class CloudServers: ObservableObject {
     /// Takes the server list from the service's answer.
     func absorb(_ regions: [[String: Any]]) {
         var parsed: [CloudServer] = []
+        var seen = Set<String>()
         for region in regions {
-            guard let name = region["name"] as? String, !name.isEmpty else { continue }
+            guard let name = region["name"] as? String, !name.isEmpty,
+                  seen.insert(name.lowercased()).inserted else { continue }
             let base = (region["baseUri"] as? String).flatMap { NetworkCheck.validRegionURL($0) }
             let title = (region["displayName"] as? String) ?? name
             parsed.append(CloudServer(name: name, title: title,
@@ -120,7 +122,8 @@ final class CloudServers: ObservableObject {
                         // answered, so an unreachable server could be
                         // counted as a quick one.
                         do {
-                            _ = try await URLSession.shared.data(for: request)
+                            let (_, response) = try await URLSession.shared.data(for: request)
+                            guard let http = response as? HTTPURLResponse, http.statusCode < 500 else { return (name, nil) }
                             let elapsed = Int(max(0, ProcessInfo.processInfo.systemUptime - start) * 1000)
                             return (name, elapsed)
                         } catch {
@@ -193,7 +196,7 @@ final class CloudServers: ObservableObject {
     /// no good however short its queue - and the queue breaks the ties.
     var ranked: [CloudServer] {
         let maxPing = max(pings.values.max() ?? 1, 1)
-        let maxQueue = max(queues.values.max() ?? 1, 1)
+        let maxQueue = max(servers.compactMap { freshQueue(for: $0.name) }.max() ?? 1, 1)
         return servers.sorted {
             let leftMeasured = pings[$0.name] != nil
             let rightMeasured = pings[$1.name] != nil

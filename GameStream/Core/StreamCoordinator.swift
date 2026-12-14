@@ -14,11 +14,25 @@ struct StreamStats: Equatable, Sendable {
     var width = 0
     var height = 0
     var codec = ""
+    var sampleSeconds: Double = 0
+    var powerEfficientDecoder: Bool?
+
+    var decoderEfficiency: String {
+        guard let powerEfficientDecoder else { return "Not reported" }
+        return powerEfficientDecoder ? "Power efficient" : "Not power efficient"
+    }
 
     init() {}
 
     init(payload: [String: Any]) {
-        func number(_ key: String) -> Int { payload[key] as? Int ?? 0 }
+        func number(_ key: String) -> Int {
+            guard let value = payload[key] as? Int, (0...Int(Int32.max)).contains(value) else { return 0 }
+            return value
+        }
+        if let interval = payload["sampleSeconds"] as? Double, (0...15).contains(interval) {
+            sampleSeconds = interval
+        }
+        powerEfficientDecoder = payload["powerEfficientDecoder"] as? Bool
         fps = number("fps")
         bitrateKbps = number("bitrateKbps")
         rttMs = number("rttMs")
@@ -61,6 +75,10 @@ final class StreamCoordinator: ObservableObject {
         case failed(String)
 
         var isActive: Bool { self != .idle }
+        var isConnecting: Bool {
+            if case .connecting = self { return true }
+            return false
+        }
     }
 
     /// Whether the player has to sign in before the game can be tried
@@ -106,10 +124,10 @@ final class StreamCoordinator: ObservableObject {
     // Invalidate callbacks from a previous launch, reconnect or exit.
     private var sessionGeneration = 0
     /// Running totals, so a session can report how it actually played.
-    private var sampleCount = 0
-    private var fpsTotal = 0
-    private var rttTotal = 0
-    private var bitrateTotal = 0
+    private var sampledSeconds = 0.0
+    private var fpsTotal = 0.0
+    private var rttTotal = 0.0
+    private var bitrateTotal = 0.0
     private var poorSince: Date?
     private var reducedQuality = false
     /// The last reading of the connection's lost-packet count, so the change
@@ -171,9 +189,6 @@ final class StreamCoordinator: ObservableObject {
         }
         return true
     }
-    /// The game that came off the queue to be played next, kept until the
-    /// launch either starts or fails.
-    private var queuedNext: Game?
     private var watchdog: Task<Void, Never>?
     /// The last page written to the log, so a page that reports itself every
     /// two seconds does not fill the log with the same line.
@@ -195,22 +210,6 @@ final class StreamCoordinator: ObservableObject {
     /// to be shown the servers before a launch.
     @Published var serverPickerGame: Game?
 
-    /// Puts a game back when the server picker is dismissed.
-    ///
-    /// The queue's next game is taken off the queue before it is played, so
-    /// a picker that is cancelled would lose it: the game would be neither
-    /// playing nor queued.
-    func serverPickerCancelled() {
-        guard let game = serverPickerGame else { return }
-        serverPickerGame = nil
-        if queuedNext?.id == game.id, let next = queuedNext {
-            queuedNext = nil
-            LibraryStore.shared.putBackOnQueue(next)
-            log.info("stream", "the server picker was cancelled; "
-                     + "\(next.title) went back on the queue")
-        }
-    }
-
     func play(_ game: Game) {
         // When the player wants to pick a server, the choice is made before
         // anything starts: the session is created against the server that
@@ -229,7 +228,12 @@ final class StreamCoordinator: ObservableObject {
     /// Starts a game, on the server the player chose.
     func launch(_ game: Game, on server: CloudServer?) {
         if deferForClip({ [weak self] in self?.launch(game, on: server) }) { return }
-        if self.game != nil { recordFinishedSession() }
+        if self.game != nil {
+            recordFinishedSession()
+            SessionGuard.shared.end()
+            ControllerRumble.shared.stop()
+            XboxWebView.Registry.shared.release()
+        }
         startedAt = nil
         playingSince = nil
         accumulatedPlaytime = 0
@@ -238,31 +242,20 @@ final class StreamCoordinator: ObservableObject {
         lastLoggedPage = ""
         noticeTask?.cancel()
         notice = nil
-        if let pending = queuedNext, pending.id != game.id {
-            restorePendingQueueGame()
-        }
         watchdog?.cancel()
         watchdog = nil
         leaveCheck?.cancel()
         leaveCheck = nil
         reconnectTask?.cancel()
         reconnectTask = nil
-        if let server {
-            CloudServers.shared.chosen = server.name
-            AppLog.shared.info("servers", "playing on \(server.shortName)")
-            // The player page is kept alive between games, so the choice has
-            // to be handed to the page that is already there - not only to
-            // the next one that is made.
-            XboxWebView.Registry.shared.run(
-                "window.__gsSetCloudChoice && window.__gsSetCloudChoice(\""
-                    + server.name + "\");")
-        }
+        // Automatic selection must clear a previous explicit choice.
+        CloudServers.shared.chosen = server?.name ?? ""
+        if let server { log.info("servers", "playing on \(server.shortName)") }
         guard XboxAuth.shared.state.isSignedIn else {
             log.warn("stream", "refused to launch \(game.title): not signed in")
             needsSignIn = true
             phase = .failed("Sign in to your Microsoft account before starting a game.")
             self.game = game
-            restorePendingQueueGame()
             return
         }
 
@@ -279,12 +272,12 @@ final class StreamCoordinator: ObservableObject {
         reloadToken &+= 1
         phase = .connecting("Starting \(game.title)")
         connectStage = .launching
-        LibraryStore.shared.noteLaunch(game)
         UIApplication.shared.isIdleTimerDisabled = true
         // A new session deserves a clean attempt at every rumble route, even
         // one that refused to start earlier.
         ControllerRumble.shared.retryAllRoutes(reason: "stream start")
         resetSessionMetrics()
+        GamepadBridge.shared.beginSession()
         SessionGuard.shared.begin()
         startWatchdog()
 
@@ -322,9 +315,10 @@ final class StreamCoordinator: ObservableObject {
         leaveCheck = nil
         sessionGeneration &+= 1
         lastLoggedPage = ""
-        reducedQuality = false
-        poorSince = nil
-        resetBetterXCloudStatus()
+        XboxWebView.Registry.shared.release()
+        ControllerRumble.shared.stop()
+        resetConnectionState()
+        GamepadBridge.shared.syncTouchControls()
         phase = .connecting("Reconnecting to \(game.title)")
         UIApplication.shared.isIdleTimerDisabled = true
         connectStage = .launching
@@ -339,7 +333,6 @@ final class StreamCoordinator: ObservableObject {
         sessionGeneration &+= 1
         lastLoggedPage = ""
         noticeTask?.cancel()
-        restorePendingQueueGame()
         watchdog?.cancel()
         watchdog = nil
         leaveCheck?.cancel()
@@ -351,6 +344,7 @@ final class StreamCoordinator: ObservableObject {
         // Recording finalization has completed before we release the page.
         // The player webview is kept alive across presentations, so this is
         // the point where the page has to actually be shut down.
+        GamepadBridge.shared.endSession()
         XboxWebView.Registry.shared.release()
         UIApplication.shared.isIdleTimerDisabled = AppSettings.shared.keepAwake
 
@@ -424,13 +418,13 @@ final class StreamCoordinator: ObservableObject {
     /// The lost packets are counted by the connection for the whole session,
     /// so the total says nothing about how the connection is doing *now*:
     /// a session that lost forty packets in its first minute was told its
-    //// connection was bad for the rest of its life, however well it ran
-    /// afterwards. What matters is how many were lost in the last second,
-    /// so the change between two readings is what is looked at.
+    /// connection was bad for the rest of its life. Compare rates across
+    /// the different intervals used with the HUD open and closed.
     private func considerReducingQuality(for value: StreamStats) {
         guard AppSettings.shared.adaptiveQuality, !reducedQuality else { return }
         let lostNow: Int
-        if let previous = lastPacketsLost, value.packetsLost >= previous {
+        if value.sampleSeconds == 0 { poorSince = nil }
+        if value.sampleSeconds > 0, let previous = lastPacketsLost, value.packetsLost >= previous {
             lostNow = value.packetsLost - previous
         } else {
             // The count went backwards - the connection was replaced - so
@@ -439,7 +433,7 @@ final class StreamCoordinator: ObservableObject {
         }
         lastPacketsLost = value.packetsLost
         // A deliberately selected 30 FPS stream is not a network fault.
-        let bad = value.rttMs > 140 || lostNow > 8
+        let bad = value.rttMs > 140 || Double(lostNow) > 8 * max(1, value.sampleSeconds)
         guard bad else {
             poorSince = nil
             return
@@ -484,68 +478,33 @@ final class StreamCoordinator: ObservableObject {
         }
     }
 
-    /// Starts the next queued game without returning to the library first.
-    ///
-    /// This deliberately never passes through `.idle`. The player is a full
-    /// screen cover driven by whether a session is active, so ending one and
-    /// starting the next in the same turn asked SwiftUI to dismiss and
-    /// re-present it at once: the dismissal won, and taking the next game in
-    /// the queue dropped the player back to the library with a session
-    /// starting behind it. The session is written to Activity, the counters
-    /// are reset and the same page is pointed at the new game instead.
+    /// Peek until Xbox confirms playback. Failure, cancellation and app
+    /// termination leave the persisted queue untouched, even across retries.
     func playNextInQueue() {
         if deferForClip({ [weak self] in self?.playNextInQueue() }) { return }
-        // The game is taken off the queue but remembered, so a launch that
-        // never starts can put it back. Taking it off for good meant a
-        // failed launch quietly lost the game from the queue.
-        restorePendingQueueGame()
-        guard let next = LibraryStore.shared.takeNextFromQueue() else {
-            exit()
-            return
-        }
-        guard XboxAuth.shared.state.isSignedIn else {
-            exit()
-            queuedNext = next
-            launch(next, on: nil)
-            return
-        }
-        queuedNext = next
-
+        guard let next = LibraryStore.shared.queue.first else { return }
         log.info("stream", "moving on to \(next.title) (\(next.id))")
-        // The session that is ending is recorded and tidied up here; the
-        // new one is started by launch(), so there is only one place that
-        // starts a game. Two places meant every change to the start of a
-        // game had to be made twice, and once was not.
-        // launch() records and resets the previous session.
-        leaveCheck?.cancel()
-        leaveCheck = nil
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        ControllerRumble.shared.stop()
-        stats = nil
-        notice = nil
-        enhancementMenuOpen = false
-        offeredCodecs = ""
-        codecOutcome = ""
-        touchInputOutcome = ""
         launch(next, on: nil)
     }
 
-    private func restorePendingQueueGame() {
-        guard let next = queuedNext else { return }
-        queuedNext = nil
-        LibraryStore.shared.putBackOnQueue(next)
-    }
-
-    private func resetSessionMetrics() {
+    private func resetConnectionState() {
         resetBetterXCloudStatus()
-        sampleCount = 0
-        fpsTotal = 0
-        rttTotal = 0
-        bitrateTotal = 0
+        stats = nil
+        resolution = ""
+        offeredCodecs = ""
+        codecOutcome = ""
+        touchInputOutcome = ""
         poorSince = nil
         reducedQuality = false
         lastPacketsLost = nil
+    }
+
+    private func resetSessionMetrics() {
+        resetConnectionState()
+        sampledSeconds = 0
+        fpsTotal = 0
+        rttTotal = 0
+        bitrateTotal = 0
         reconnectAttempts = 0
     }
 
@@ -556,13 +515,15 @@ final class StreamCoordinator: ObservableObject {
         let seconds = elapsedTime(at: Date())
         // Anything shorter than this is a mis-tap, not a play session.
         guard seconds >= 15 else { return }
-        let samples = max(sampleCount, 1)
+        func average(_ total: Double) -> Int {
+            sampledSeconds > 0 ? Int((total / sampledSeconds).rounded()) : 0
+        }
         LibraryStore.shared.record(
             PlayRecord(gameID: game.id, title: game.title,
                        startedAt: startedAt, seconds: seconds,
-                       averageFPS: sampleCount > 0 ? fpsTotal / samples : 0,
-                       averageLatencyMs: sampleCount > 0 ? rttTotal / samples : 0,
-                       averageBitrateKbps: sampleCount > 0 ? bitrateTotal / samples : 0)
+                       averageFPS: average(fpsTotal),
+                       averageLatencyMs: average(rttTotal),
+                       averageBitrateKbps: average(bitrateTotal))
         )
         log.info("stream", "session ended after \(Int(seconds))s")
     }
@@ -570,8 +531,8 @@ final class StreamCoordinator: ObservableObject {
     // MARK: - Reports from the page
 
     func loadingChanged(_ loading: Bool) {
-        guard case .connecting = phase, loading else { return }
-        log.debug("stream", "page navigation started")
+        guard case .connecting = phase, reconnectTask == nil else { return }
+        if loading, connectStage == .launching { connectStage = .connecting }
     }
 
     func pageChanged(kind: String, href: String, role: XboxWebView.Role) {
@@ -586,7 +547,7 @@ final class StreamCoordinator: ObservableObject {
         let page = "\(kind)|\(href)"
         if page == lastLoggedPage { return }
         lastLoggedPage = page
-        log.debug("stream", "page is now \(kind) (\(href))")
+        log.debug("stream", "page is now \(kind) (\(URL(string: href)?.path ?? ""))")
 
         // Being bounced back to the store or sign-in page means the launch did
         // not take. Saying so beats leaving a spinner on screen.
@@ -596,14 +557,9 @@ final class StreamCoordinator: ObservableObject {
             reconnectTask = nil
             watchdog?.cancel()
             watchdog = nil
-            restorePendingQueueGame()
             phase = .failed("Xbox asked for a sign-in. Your session may have expired.")
-            // The session is not merely stale - the service has just turned
-            // it away - so it is ended rather than checked again. A check
-            // finds the same token in the storage and reports a session
-            // that the service has already refused, and the next launch
-            // fails the same way.
-            Task { await XboxAuth.shared.signOut() }
+            // Let the player choose Sign in. Clearing all website data here
+            // destroys the session even for a temporary login redirect.
         }
         // A launch URL that settles on the store page (/play/games, /products)
         // or the /play home never starts a stream by itself; the auto-start
@@ -635,7 +591,8 @@ final class StreamCoordinator: ObservableObject {
                     self.leaveCheck = nil
                     // An evaluation error is not evidence of navigation.
                     guard self.phase == .playing, !href.isEmpty else { return }
-                    guard !href.contains("/play/launch"), !href.contains("/stream/") else {
+                    let path = URL(string: href)?.path.lowercased() ?? ""
+                    guard !path.contains("/play/launch"), !path.contains("/stream/") else {
                         self.log.debug("stream", "the page came back to the game")
                         return
                     }
@@ -658,12 +615,14 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func statsUpdated(_ value: StreamStats) {
-        stats = value
+        if stats != value { stats = value }
         if phase == .playing {
-            sampleCount += 1
-            fpsTotal += value.fps
-            rttTotal += value.rttMs
-            bitrateTotal += value.bitrateKbps
+            // The first report establishes a baseline. Later snapshots
+            // represent real time, irrespective of the HUD sampling rate.
+            sampledSeconds += value.sampleSeconds
+            fpsTotal += Double(value.fps) * value.sampleSeconds
+            rttTotal += Double(value.rttMs) * value.sampleSeconds
+            bitrateTotal += Double(value.bitrateKbps) * value.sampleSeconds
             considerReducingQuality(for: value)
         }
         // The page knows the true frame size; use it rather than whatever the
@@ -794,6 +753,7 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func enhancementReported(codecs: String, notes: String) {
+        if case .connecting = phase, reconnectTask == nil { connectStage = .startingSession }
         if !codecs.isEmpty { offeredCodecs = codecs }
         if !notes.isEmpty { codecOutcome = notes }
         log.info("stream", "codecs: \(codecs)" + (notes.isEmpty ? "" : " - \(notes)"))
@@ -812,15 +772,16 @@ final class StreamCoordinator: ObservableObject {
         // Ignore late messages from a webview whose session has already ended.
         // Without this guard, a delayed page callback could resurrect an exited
         // stream and present a blank player over the library.
-        guard !clipTransitionPending, case .connecting = phase, reconnectTask == nil else { return }
+        guard !clipTransitionPending, case .connecting = phase, reconnectTask == nil,
+              width > 0, height > 0 else { return }
         watchdog?.cancel()
         watchdog = nil
-        // Once this game starts, it is no longer pending in the queue.
-        queuedNext = nil
-        if width > 0, height > 0 {
-            resolution = "\(width)×\(height)"
+        resolution = "\(width)×\(height)"
+        if startedAt == nil, let game {
+            startedAt = Date()
+            LibraryStore.shared.noteLaunch(game)
+            if LibraryStore.shared.isQueued(game) { LibraryStore.shared.removeFromQueue(game) }
         }
-        if startedAt == nil { startedAt = Date() }
         playingSince = Date()
         reconnectAttempts = 0
         phase = .playing
@@ -847,10 +808,6 @@ final class StreamCoordinator: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = AppSettings.shared.keepAwake
         phase = .failed(detail.isEmpty ? "The stream could not be started." : detail)
         log.warn("stream", "failed: \(detail)")
-        // A game that came off the queue and never started goes back on it.
-        // Losing it meant a failed launch quietly removed it from the
-        // player's queue.
-        restorePendingQueueGame()
     }
 
     /// A stream that never produces a picture should say so rather than
@@ -865,8 +822,9 @@ final class StreamCoordinator: ObservableObject {
     /// A service-reported queue is not a stalled launch. Extend the deadline
     /// only for a positive wait from the current stream, with a hard bound.
     func reportQueueWait(seconds: Int) {
-        guard case .connecting = phase, reconnectTask == nil, seconds > 0,
-              let deadline = launchDeadline, let maximum = maximumLaunchDeadline else { return }
+        guard case .connecting = phase, reconnectTask == nil, seconds >= 0 else { return }
+        connectStage = .startingSession
+        guard seconds > 0, let deadline = launchDeadline, let maximum = maximumLaunchDeadline else { return }
         let proposed = min(maximum, Date().addingTimeInterval(Double(min(seconds, 1800)) + 75))
         guard proposed > deadline else { return }
         launchDeadline = proposed
@@ -881,10 +839,6 @@ final class StreamCoordinator: ObservableObject {
             try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
             guard !Task.isCancelled, let self, self.sessionGeneration == generation else { return }
             guard case .connecting = self.phase else { return }
-            // The failure goes through the same path as any other, so a
-            // game taken off the queue to be played next is put back: the
-            // watchdog used to fail the session by itself, and the game
-            // quietly left the queue.
             self.streamFailed(
                 message: "Xbox did not start the stream. This usually means the service is busy, "
                 + "or the game is not available in your region."

@@ -40,7 +40,7 @@ struct GameStreamApp: App {
     /// asked again. The market the app reads its own list from is the
     /// phone's, but the live list - the one with the titles outside the
     /// subscription - is the service's answer, and that follows the market.
-    @State private var catalogueReloadToken = 0
+    @StateObject private var pending = PendingIntent.shared
 
     init() {
         // Before anything else, so the first thing that can fail is already
@@ -48,121 +48,88 @@ struct GameStreamApp: App {
         CrashReporter.install()
     }
 
-    /// One entry point for every way the app can be asked to do something
-    /// from outside: a URL, a Spotlight result, or a Shortcut.
+    /// Keep a cold-start Shortcut until sign-in and the catalog are ready.
     @MainActor
-    private func perform(_ action: DeepLink.Action) {
+    private func resolveIntent(_ action: DeepLink.Action) async {
+        let navigator = RootView.Navigator.shared
         switch action {
-        case .play(let identifier):
-            guard let game = DeepLink.game(for: identifier, in: catalog) else {
-                // A shortcut can arrive before the catalogue exists, which is
-                // most of the time on a first launch. Asking again after it
-                // loads is the difference between working and warning.
-                AppLog.shared.warn("deeplink", "no game matches \(identifier) yet; "
-                                   + "waiting for the catalogue")
-                Task {
-                    if catalog.games.isEmpty { await catalog.refresh() }
-                    guard let found = DeepLink.game(for: identifier, in: catalog) else {
-                        // The catalogue lags behind what the cloud can play,
-                        // so a title that is not in it can still be started
-                        // by its product id.
-                        let direct = DirectLaunch.game(forID: identifier)
-                        AppLog.shared.info("deeplink", "playing \(direct.title) by its product id")
-                        stream.play(direct)
-                        return
-                    }
-                    AppLog.shared.info("deeplink", "playing \(found.title)")
-                    stream.play(found)
-                }
+        case .play(let text), .open(let text):
+            let identifier = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var game = DeepLink.game(for: identifier, in: catalog)
+            if game == nil, !identifier.isEmpty, catalog.updatedAt == nil || catalog.isLoading {
+                await catalog.refresh()
+                game = DeepLink.game(for: identifier, in: catalog)
+            }
+            guard !Task.isCancelled, pending.request == action, auth.state.isSignedIn else { return }
+            pending.request = nil
+            guard !stream.phase.isActive, stream.serverPickerGame == nil else { return }
+            guard let game else {
+                navigator.search(identifier)
                 return
             }
-            AppLog.shared.info("deeplink", "playing \(game.title)")
-            stream.play(game)
-        case .open(let identifier):
-            guard let game = DeepLink.game(for: identifier, in: catalog) else {
-                // Opening from Spotlight on a cold start used to do nothing
-                // at all: the catalog was empty, there was no match, and the
-                // tap was dropped without a word.
-                AppLog.shared.warn("deeplink", "no game matches \(identifier) yet; "
-                                   + "waiting for the catalogue")
-                Task {
-                    if catalog.games.isEmpty { await catalog.refresh() }
-                    guard let found = DeepLink.game(for: identifier, in: catalog) else {
-                        AppLog.shared.warn("deeplink", "no game matches \(identifier)")
-                        return
-                    }
-                    RootView.Navigator.shared.show(found)
-                }
-                return
-            }
-            RootView.Navigator.shared.show(game)
+            if case .play = action { stream.play(game) }
+            else { navigator.show(game) }
         case .search(let text):
-            RootView.Navigator.shared.search(text)
+            pending.request = nil
+            navigator.search(text)
         case .library:
-            RootView.Navigator.shared.showLibrary()
+            pending.request = nil
+            navigator.showLibrary()
+        }
+    }
+
+    @ViewBuilder
+    private var siteCatalog: some View {
+        if auth.state.isSignedIn, !stream.phase.isActive {
+            let region = settings.catalogRegion
+            XboxWebView(role: .cloudCatalogue, url: URL(string: "https://play.xbox.com/")!,
+                        onCloudCatalogue: { games in
+                            guard region == settings.catalogRegion, auth.state.isSignedIn else { return }
+                            CloudCatalogue.shared.absorb(games)
+                        })
+                .id(region)
+                .opacity(0.001)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                // Xbox's own cloud list, read in the background. The
-                // subscription feed the app uses leaves out anything
-                // outside the subscription, so a title that launched
-                // yesterday is missing from the catalogue and cannot be
-                // started from the app at all. The page is hidden and takes
-                // no touches; all that is wanted is what it lists.
-                .background {
-                    XboxWebView(
-                        role: .cloudCatalogue,
-                        url: URL(string: "https://play.xbox.com/")!,
-                        reloadToken: catalogueReloadToken,
-                        onCloudCatalogue: { games in
-                            CloudCatalogue.shared.absorb(games)
-                        }
-                    )
-                    .opacity(0.001)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
+                .background { siteCatalog }
                 .environmentObject(auth)
                 .environmentObject(settings)
                 .environmentObject(catalog)
                 .environmentObject(library)
                 .environmentObject(stream)
                 .environmentObject(rumble)
-                .environmentObject(PendingIntent.shared)
+                .environmentObject(pending)
                 .task { await startUp() }
                 .onOpenURL { url in
-                    if let action = DeepLink.action(for: url) { perform(action) }
+                    if let action = DeepLink.action(for: url) { pending.request = action }
                 }
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    if let action = DeepLink.action(for: activity) { perform(action) }
+                    if let action = DeepLink.action(for: activity) { pending.request = action }
                 }
-                .onChange(of: PendingIntent.shared.request) { _, request in
-                    guard let request else { return }
-                    PendingIntent.shared.request = nil
-                    perform(request)
+                .task(id: auth.state.isSignedIn ? pending.request : nil) {
+                    guard auth.state.isSignedIn, let request = pending.request, !Task.isCancelled else { return }
+                    await resolveIntent(request)
                 }
                 .onChange(of: scenePhase) { _, phase in
                     handle(phase)
                 }
-                // Signing in is the first moment there is anything to fetch.
-                // Without this the catalogue was only ever loaded at launch,
-                // so the first run after a sign-in showed an empty Home and
-                // pull-to-refresh was the only way out of it.
                 .onChange(of: settings.catalogRegion) { _, _ in
-                    // The catalogue the app shows is the phone's own
-                    // market, but the live list is the service's answer,
-                    // and the answer follows the market that was asked
-                    // for. Without this the change did nothing until the
-                    // app was opened again.
-                    catalogueReloadToken &+= 1
-                    Task { await catalog.refresh() }
-                }
-                .onChange(of: auth.state) { _, state in
-                    guard state.isSignedIn else { return }
+                    catalog.selectMarket()
                     Task { await loadCatalogueIfNeeded(maximumAge: 0) }
+                }
+                .onChange(of: auth.state.isSignedIn) { _, signedIn in
+                    if signedIn {
+                        Task { await loadCatalogueIfNeeded(maximumAge: 0) }
+                    } else {
+                        stream.serverPickerGame = nil
+                        if stream.phase.isActive { stream.exit() }
+                    }
                 }
                 .onChange(of: settings.keepAwake) { _, keepAwake in
                     // Streaming always keeps the screen on; outside a session
@@ -202,13 +169,13 @@ struct GameStreamApp: App {
         rumble.start()
         Connectivity.shared.start()
         ControllerShortcuts.shared.start()
-        GamepadBridge.shared.start()
+        GamepadBridge.shared.controllerChanged()
 
         async let session = auth.refresh(reason: "launch")
         async let script: Void = BetterXCloud.shared.refreshIfNeeded()
         _ = await (session, script)
 
-        if auth.state.isSignedIn {
+        if auth.state.isSignedIn, catalog.updatedAt == nil {
             await loadCatalogueIfNeeded(maximumAge: 0)
         }
     }
@@ -237,6 +204,7 @@ struct GameStreamApp: App {
             // Coming back from the background is exactly when a token is most
             // likely to have expired.
             Task {
+                guard !stream.phase.isActive else { return }
                 await auth.refresh(reason: "foreground")
                 // Game Pass adds and removes titles constantly, and the
                 // catalogue was only ever fetched at launch: an app left

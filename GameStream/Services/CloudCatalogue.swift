@@ -23,6 +23,12 @@ final class CloudCatalogue: ObservableObject {
 
     private init() {}
 
+    func reset() {
+        titles.removeAll()
+        lastSeen.removeAll()
+        fetchedAt = nil
+    }
+
     /// The scraped site list is incremental, not authoritative. Expire
     /// individual observations instead of deleting unseen cards immediately.
     func currentTitles(now: Date = Date()) -> [String: Game] {

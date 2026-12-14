@@ -41,8 +41,6 @@ final class XboxAuth: NSObject, ObservableObject {
     @Published private(set) var isChecking = false
     /// Where the token was found, shown in Diagnostics so a failed sign-in can
     /// be explained instead of guessed at.
-    /// Never persisted and never printed.
-    private(set) var xstsToken: String?
     @Published private(set) var tokenSource: String = ""
     @Published private(set) var tokenExpires: String = ""
     @Published private(set) var lastCheck: Date?
@@ -172,9 +170,9 @@ final class XboxAuth: NSObject, ObservableObject {
         }
 
         guard generation == authGeneration, !Task.isCancelled else { return state }
-        guard let probeView else {
-            lastError = "Could not create the authentication probe."
-            log.error("auth", "probe webview unavailable")
+        guard probeLoaded, let probeView else {
+            lastError = "Could not load the Xbox sign-in page. Check your connection."
+            lastCheck = Date()
             applyUndetermined()
             return state
         }
@@ -196,13 +194,12 @@ final class XboxAuth: NSObject, ObservableObject {
         let needsFullPageProbe = probeIndex == 0 && (
             probeError != nil
                 || initialPayload == nil
-                || storageUnavailable(in: result)
                 || initialPayload?["signedIn"] as? Bool != true
         )
         if needsFullPageProbe, advanceProbeCandidate() {
             await ensureProbeLoaded()
             guard generation == authGeneration, !Task.isCancelled else { return state }
-            guard probeLoaded else {
+            guard probeLoaded, self.probeView === probeView else {
                 lastError = "Could not load the full Xbox sign-in page."
                 lastCheck = Date()
                 applyUndetermined()
@@ -219,6 +216,7 @@ final class XboxAuth: NSObject, ObservableObject {
                 return state
             }
         } else if let probeError {
+            probeLoaded = false
             lastError = probeError
             log.error("auth", "probe failed: \(probeError)")
             lastCheck = Date()
@@ -227,74 +225,39 @@ final class XboxAuth: NSObject, ObservableObject {
         }
 
         guard generation == authGeneration, !Task.isCancelled else { return state }
-        guard let payload = authPayload(from: result) else {
-            lastError = "The Xbox page returned an unreadable response."
-            log.error("auth", "probe returned no usable payload")
-            lastCheck = Date()
-            applyUndetermined()
-            return state
+        guard var payload = authPayload(from: result) else {
+            return inconclusiveCheck()
         }
 
-        guard generation == authGeneration else { return state }
-        var signedIn = payload["signedIn"] as? Bool ?? false
-        var gamertag = (payload["gamertag"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        var token = payload["token"] as? String
-        var source = payload["source"] as? String ?? ""
-        var expires = payload["expires"] as? String ?? ""
-
-        // The site's own script mints the cloud token a moment after the
-        // page loads, and on a slow connection that can take several
-        // seconds. Looking again a couple of times over six seconds was not
-        // always enough, and a session that was there all along was being
-        // called gone.
-        //
-        // How long to keep looking depends on where the check came from: at
-        // launch the app has nothing else to show, so it is worth waiting;
-        // when the app comes back to the front, the player is looking at
-        // something else and the answer is needed now.
-        if !signedIn {
+        // Only a successful read of Xbox storage can establish signed-out
+        // state. A failed retry must not reuse a prior empty response.
+        if payload["signedIn"] as? Bool == false {
             let tries = reason == "launch" ? 5 : 2
             let wait = reason == "launch" ? 3.0 : 1.5
-            for attempt in 0..<tries {
+            for _ in 0..<tries {
                 try? await Task.sleep(for: .seconds(wait))
-                guard generation == authGeneration else { return state }
-                // The probe view was unwrapped earlier in this function, so
-                // it is the one in hand here.
-                guard let again = try? await probeView.evaluateJavaScript(WebScripts.authProbeJS),
-                      let next = authPayload(from: again) else { break }
-                if next["signedIn"] as? Bool == true {
-                    signedIn = true
-                    gamertag = (next["gamertag"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-                    token = next["token"] as? String
-                    source = next["source"] as? String ?? ""
-                    expires = next["expires"] as? String ?? ""
-                    // How many looks it took is worth saying: the first
-                    // look is often too early, and "second look" said so
-                    // even when it had taken five.
-                    log.info("auth", "the session was there on look "
-                             + "\(attempt + 1)")
-                    break
-                }
-                if attempt == tries - 1 {
-                    log.info("auth", "no session after looking for "
-                             + "\(Int(wait * Double(tries))) seconds")
-                }
+                guard generation == authGeneration, !Task.isCancelled else { return state }
+                let again = try? await probeView.evaluateJavaScript(WebScripts.authProbeJS)
+                guard generation == authGeneration, !Task.isCancelled else { return state }
+                guard let next = authPayload(from: again) else { return inconclusiveCheck() }
+                payload = next
+                if next["signedIn"] as? Bool == true { break }
             }
         }
-
-        guard generation == authGeneration, !Task.isCancelled else { return state }
-        // Memory only. This is a bearer token for the account; it is not
-        // written to UserDefaults, not logged, and not included in exports.
-        xstsToken = token
-        tokenSource = source
-        tokenExpires = expires
-        if let scriptError = payload["error"] as? String, !scriptError.isEmpty {
-            lastError = scriptError
-            log.warn("auth", "probe script error: \(scriptError)")
-        } else {
-            lastError = nil
+        guard probeLoaded, probeView === self.probeView,
+              probeView.url?.scheme == "https", probeView.url?.host == "play.xbox.com",
+              let signedIn = payload["signedIn"] as? Bool,
+              (payload["error"] as? String)?.isEmpty == true else {
+            return inconclusiveCheck()
         }
-
+        if !signedIn, state.isSignedIn, StreamCoordinator.shared.phase.isActive {
+            // A foreground check must never dismiss the live player.
+            return state
+        }
+        let gamertag = (payload["gamertag"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        tokenSource = payload["source"] as? String ?? ""
+        tokenExpires = payload["expires"] as? String ?? ""
+        lastError = nil
         lastCheck = Date()
         apply(signedIn ? .signedIn(gamertag: gamertag) : .signedOut)
         log.info("auth", signedIn
@@ -358,7 +321,6 @@ final class XboxAuth: NSObject, ObservableObject {
         finishProbeLoad(success: false, detail: "sign-out")
         probeLoaded = false
         probeIndex = 0
-        xstsToken = nil
         tokenSource = ""
         tokenExpires = ""
 
@@ -416,15 +378,13 @@ final class XboxAuth: NSObject, ObservableObject {
 
     /// True when the probe answered "I could not read storage" instead of
     /// "there is no token", which are very different things.
-    private func storageUnavailable(in result: Any?) -> Bool {
-        guard let json = result as? String,
-              let data = json.data(using: .utf8),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              payload["signedIn"] as? Bool != true,
-              let error = payload["error"] as? String, !error.isEmpty else { return false }
-        let detail = error.lowercased()
-        return detail.contains("security") || detail.contains("storage")
-            || detail.contains("denied") || detail.contains("access")
+    private func inconclusiveCheck() -> State {
+        lastError = "Xbox session data was unavailable. Try again."
+        lastCheck = Date()
+        probeLoaded = false
+        probeIndex = 0
+        applyUndetermined()
+        return state
     }
 
     private func advanceProbeCandidate() -> Bool {

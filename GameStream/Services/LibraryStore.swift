@@ -199,26 +199,6 @@ final class LibraryStore: ObservableObject {
         rebuildIndexes()
     }
 
-    @discardableResult
-    func takeNextFromQueue() -> Game? {
-        guard !queue.isEmpty else { return nil }
-        let next = queue.removeFirst()
-        save(queue, Key.queue)
-        rebuildIndexes()
-        return next
-    }
-
-    /// Puts a game back at the front of the queue.
-    ///
-    /// A game taken off the queue to be played next and then never started
-    /// belongs there still: a failed launch should not quietly lose it.
-    func putBackOnQueue(_ game: Game) {
-        guard !queue.contains(where: { $0.matches(id: game.id) }) else { return }
-        queue.insert(game, at: 0)
-        save(queue, Key.queue)
-        rebuildIndexes()
-    }
-
     // MARK: - Lists
 
     @discardableResult
@@ -270,6 +250,7 @@ final class LibraryStore: ObservableObject {
     func games(in list: GameList, catalog: Catalog) -> [Game] {
         list.gameIDs.compactMap { id in
             catalog.game(id: id)
+                ?? pinned.first { $0.matches(id: id) }
                 ?? favorites.first { $0.matches(id: id) }
                 ?? recents.first { $0.matches(id: id) }
                 ?? queue.first { $0.matches(id: id) }
@@ -317,6 +298,10 @@ final class LibraryStore: ObservableObject {
         totalsAreStale = true
     }
 
+    var sessionCount: Int {
+        activity.count + archivedTotals.values.reduce(0) { $0 + $1.sessions }
+    }
+
     var totalPlaytime: TimeInterval {
         playtimeIndex.values.reduce(0, +)
     }
@@ -331,9 +316,8 @@ final class LibraryStore: ObservableObject {
     /// session length is used: a queue of games would otherwise be reported
     /// as taking no time at all.
     var averageSessionLength: TimeInterval {
-        guard !activity.isEmpty else { return 30 * 60 }
-        let total = activity.reduce(0) { $0 + $1.seconds }
-        return total / Double(activity.count)
+        let count = sessionCount
+        return count > 0 ? totalPlaytime / Double(count) : 30 * 60
     }
 
     /// The totals the Insights screen shows, kept until the activity
@@ -376,9 +360,8 @@ final class LibraryStore: ObservableObject {
     /// How long one game is likely to take, from this player's own sessions
     /// with it, and otherwise from how long they usually play.
     func estimatedSessionLength(for game: Game) -> TimeInterval {
-        let sessions = sessionsByGame[game.id.lowercased()] ?? []
-        guard !sessions.isEmpty else { return averageSessionLength }
-        return sessions.reduce(0, +) / Double(sessions.count)
+        let count = sessionsByGameCount(forGameID: game.id)
+        return count > 0 ? playtime(forGameID: game.id) / Double(count) : averageSessionLength
     }
 
     /// How long the queued games are likely to take in total.

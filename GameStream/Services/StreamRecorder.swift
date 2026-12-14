@@ -43,7 +43,9 @@ private final class SampleSink: @unchecked Sendable {
         if value {
             suppressedFrom = time
         } else if suppressedFrom.isValid, time.isValid, time > suppressedFrom {
-            timeOffset = CMTimeAdd(timeOffset, CMTimeSubtract(time, suppressedFrom))
+            if sessionStarted {
+                timeOffset = CMTimeAdd(timeOffset, CMTimeSubtract(time, suppressedFrom))
+            }
             suppressedFrom = .invalid
         }
     }
@@ -396,6 +398,9 @@ final class StreamRecorder: NSObject, ObservableObject {
 
             let sink = SampleSink(writer: writer, video: video, app: audio, mic: mic)
             self.sink = sink
+            if overlayVisible {
+                sink.setSuppressed(true, at: CMClockGetTime(CMClockGetHostTimeClock()))
+            }
 
             recorder.isMicrophoneEnabled = wantsMicrophone
 
@@ -419,7 +424,7 @@ final class StreamRecorder: NSObject, ObservableObject {
                         // clip so far is worth keeping, and the state has to
                         // stop claiming to be recording.
                         Task { @MainActor in
-                            guard let self, self.isRecording else { return }
+                            guard let self, self.isRecording, self.sink === sink else { return }
                             let detail = error.localizedDescription
                             AppLog.shared.warn("recorder", "capture ended: \(detail)")
                             _ = await self.stop()
@@ -558,6 +563,7 @@ final class StreamRecorder: NSObject, ObservableObject {
     private var pageFinish: CheckedContinuation<Void, Never>?
     /// So a late timeout from one clip cannot cut short the next.
     private var pageGeneration = 0
+    private(set) var activeClipID = 0
 
     private func startFromPage() async -> Bool {
         let registry = XboxWebView.Registry.shared
@@ -586,8 +592,9 @@ final class StreamRecorder: NSObject, ObservableObject {
         pageExpectedChunks = nil
 
         let bitrate = max(1, AppSettings.shared.recordingBitrateMbps) * 1_000_000
+        activeClipID &+= 1
         let started = await registry.evaluateAsync(
-            "return window.__gsClipStart(\(bitrate));"
+            "return window.__gsClipStart(\(bitrate), \(activeClipID));"
         ) as? Bool
         guard started == true else {
             try? handle.close()
@@ -607,7 +614,7 @@ final class StreamRecorder: NSObject, ObservableObject {
     func pageChunk(index: Int, base64: String) {
         guard route == .page, let handle = pageHandle, pageWriteFailure == nil,
               index >= pageNext, pageHeld[index] == nil else { return }
-        guard index - pageNext <= 64, let data = Data(base64Encoded: base64) else {
+        guard index - pageNext <= 64, !base64.isEmpty, let data = Data(base64Encoded: base64) else {
             pageFailed("An invalid or excessively delayed recording chunk arrived.")
             return
         }

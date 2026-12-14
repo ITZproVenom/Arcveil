@@ -194,12 +194,16 @@ struct SearchTitleKey: Sendable {
     }
 
     static func rankedKeys(_ keys: [SearchTitleKey], for query: SearchQuery, limit: Int) -> [Game] {
-        var seen = Set<String>()
-        let matches = keys.compactMap { key -> (Game, Int)? in
-            guard let score = key.score(query), seen.insert(key.game.id.uppercased()).inserted else { return nil }
-            return (key.game, score)
+        var matches: [String: (Game, Int)] = [:]
+        for key in keys {
+            guard let score = key.score(query) else { continue }
+            let id = key.game.id.uppercased()
+            // A localized live title may outrank cached metadata. On equal
+            // scores keep the richer catalog copy supplied first.
+            if let previous = matches[id], previous.1 >= score { continue }
+            matches[id] = (key.game, score)
         }
-        return matches.sorted {
+        return matches.values.sorted {
             if $0.1 != $1.1 { return $0.1 > $1.1 }
             let order = $0.0.title.localizedCaseInsensitiveCompare($1.0.title)
             if order != .orderedSame { return order == .orderedAscending }
