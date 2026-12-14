@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LibraryView: View {
+    @Environment(\.reloadStyle) private var reload
     enum Shelf: String, CaseIterable, Identifiable {
         case allGames, favorites, recents, queue, lists
 
@@ -197,8 +198,8 @@ struct LibraryView: View {
                 }
                 .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 8)
-                Text(item.title)
-                    .font(featured ? .title2.weight(.heavy) : .headline.weight(.bold))
+                Text(reload ? item.title.uppercased() : item.title)
+                    .font(reload ? ReloadInk.type(featured ? 34 : 26) : (featured ? .title2.weight(.heavy) : .headline.weight(.bold)))
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(collectionCount(item))
@@ -208,8 +209,8 @@ struct LibraryView: View {
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: featured ? 152 : 128, alignment: .leading)
             .background { ArcveilArt(name: collectionArt(item)) }
-            .clipShape(Theme.cardShape)
-            .contentShape(Theme.cardShape)
+            .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : Theme.cardRadius))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.title)

@@ -94,6 +94,7 @@ enum Theme {
 /// A mesh gradient in the accent colour, slowly drifting. It gives the glass
 /// something worth refracting — glass over a flat grey reads as grey.
 struct AuroraBackground: View {
+    @Environment(\.reloadStyle) private var reload
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.gameStreamSessionActive) private var gameStreamSessionActive
@@ -105,7 +106,9 @@ struct AuroraBackground: View {
         ZStack {
             Theme.canvas(scheme)
 
-            if !gameStreamSessionActive {
+            if reload && !gameStreamSessionActive {
+                Tide()
+            } else if !gameStreamSessionActive {
                 MeshGradient(
                     width: 3,
                     height: 3,
@@ -130,7 +133,7 @@ struct AuroraBackground: View {
     }
 
     private func startDrift() {
-        guard !gameStreamSessionActive, !reduceMotion,
+        guard !reload, !gameStreamSessionActive, !reduceMotion,
               settings.backgroundMotion.duration > 0 else {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -159,12 +162,26 @@ struct AuroraBackground: View {
 
 /// Applies the user's card treatment consistently to reusable content surfaces.
 struct CardSurfaceModifier<S: Shape>: ViewModifier {
+    @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.colorScheme) private var scheme
     let shape: S
 
     @ViewBuilder
     func body(content: Content) -> some View {
+        if reload {
+            content
+                .background(ReloadInk.panel, in: InkCut(inset: 7))
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(ReloadInk.aqua).frame(width: 3).padding(.vertical, 7)
+                        .allowsHitTesting(false)
+                }
+        } else {
+            classic(content)
+        }
+    }
+
+    @ViewBuilder private func classic(_ content: Content) -> some View {
         switch settings.cardSurface {
         case .glass:
             content.background(.thinMaterial, in: shape)
@@ -261,6 +278,7 @@ struct StatChip: View {
 
 /// A selectable capsule, used for genres and library filters.
 struct FilterChip: View {
+    @Environment(\.reloadStyle) private var reload
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -269,11 +287,11 @@ struct FilterChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
+            Text(reload ? title.uppercased() : title)
+                .font(reload ? ReloadInk.type(19) : .subheadline.weight(.semibold))
                 .padding(.horizontal, Theme.space12)
                 .padding(.vertical, Theme.space8)
-                .foregroundStyle(isSelected ? settings.accent.color : Color.primary)
+                .foregroundStyle(reload ? (isSelected ? Color.black : ReloadInk.aqua) : (isSelected ? settings.accent.color : Color.primary))
                 // The chip was thirty-eight points tall, which is under
                 // Apple's minimum: a filter is tapped one-handed, so the
                 // target is given the height a finger can find.
@@ -281,14 +299,22 @@ struct FilterChip: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(isSelected ? settings.accent.color.opacity(0.16) : Color.primary.opacity(0.045), in: Capsule())
-        .overlay(Capsule().stroke(isSelected ? settings.accent.color.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: 1).allowsHitTesting(false))
+        .background {
+            if reload {
+                InkCut().fill(isSelected ? Color.white : ReloadInk.panel)
+                    .shadow(color: isSelected ? ReloadInk.red : .clear, radius: 0, x: 3, y: 2)
+            } else {
+                Capsule().fill(isSelected ? settings.accent.color.opacity(0.16) : Color.primary.opacity(0.045))
+                    .overlay(Capsule().stroke(isSelected ? settings.accent.color.opacity(0.7) : Color.primary.opacity(0.08)))
+            }
+        }
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 
 /// The title above every section, with an optional trailing action.
 struct SectionHeader: View {
+    @Environment(\.reloadStyle) private var reload
     let title: String
     var subtitle: String?
     var actionTitle: String?
@@ -297,8 +323,14 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: Theme.space4) {
-                Text(title)
-                    .font(.title2.weight(.bold))
+                if reload {
+                    HStack(spacing: 6) {
+                        InkCut(inset: 4).fill(ReloadInk.red).frame(width: 10, height: 22)
+                        ReloadHeading(text: title, size: 27)
+                    }
+                } else {
+                    Text(title).font(.title2.weight(.bold))
+                }
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption)
@@ -318,20 +350,31 @@ struct SectionHeader: View {
 
 /// Editorial page heading shared by the main destinations.
 struct ArcveilPageHeader: View {
+    @Environment(\.reloadStyle) private var reload
     let eyebrow: String
     let title: String
     let subtitle: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(eyebrow.uppercased())
-                .font(.caption2.weight(.heavy).monospaced())
-                .tracking(2)
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.system(.largeTitle, design: .default).weight(.heavy))
-                .accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
+            if reload {
+                Text(eyebrow.uppercased()).font(.caption2.bold().italic()).tracking(1.4)
+                    .foregroundStyle(.black).padding(.horizontal, 14).padding(.vertical, 4)
+                    .background(ReloadInk.aqua, in: InkCut())
+                    .accessibilityHidden(true)
+                ReloadHeading(text: title, size: 44)
+                    .padding(.horizontal, 12)
+                    .background(ReloadInk.blue, in: InkCut())
+                    .overlay(alignment: .leading) {
+                        InkCut().fill(ReloadInk.red).frame(width: 10).offset(x: -3)
+                    }
+                    .rotationEffect(.degrees(-2), anchor: .leading)
+                    .padding(.top, 5)
+            } else {
+                Text(eyebrow.uppercased()).font(.caption2.weight(.heavy).monospaced())
+                    .tracking(2).foregroundStyle(.tint).accessibilityHidden(true)
+                Text(title).font(.system(.largeTitle, design: .default).weight(.heavy))
+                    .accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
+            }
             Text(subtitle)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GameDetailView: View {
+    @Environment(\.reloadStyle) private var reload
     let game: Game
 
     @EnvironmentObject private var library: LibraryStore
@@ -94,7 +95,9 @@ struct GameDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("CLOUD PLAY").font(.caption2.weight(.heavy).monospaced())
                         .tracking(2).foregroundStyle(.tint)
-                    Text(game.title).font(.title.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
+                    Text(reload ? game.title.uppercased() : game.title)
+                        .font(reload ? ReloadInk.type(32) : .title.weight(.heavy))
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(game.genre).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -114,13 +117,14 @@ struct GameDetailView: View {
                 Button {
                     stream.play(game)
                 } label: {
-                    Label("Play now", systemImage: "play.fill")
-                        .font(.headline)
+                    Label(reload ? "PLAY NOW" : "Play now", systemImage: "play.fill")
+                        .font(reload ? ReloadInk.type(23) : .headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.roundedRectangle(radius: 12))
+                .buttonBorderShape(.roundedRectangle(radius: reload ? 2 : 12))
+                .tint(reload ? ReloadInk.red : nil)
 
                 GlassIconButton(systemImage: library.isFavorite(game) ? "heart.fill" : "heart",
                                 label: library.isFavorite(game) ? "Remove favorite" : "Add favorite") {

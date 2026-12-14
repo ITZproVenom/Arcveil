@@ -13,6 +13,7 @@ import SwiftUI
 /// With Reduce Motion on it is a plain fade, because a sweeping wordmark is
 /// exactly what that setting exists to avoid.
 struct IntroView: View {
+    @Environment(\.reloadStyle) private var reload
     let accent: Color
     let onFinished: () -> Void
 
@@ -29,9 +30,12 @@ struct IntroView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            ArcveilArt(name: "ArcveilPortal")
-                .opacity(0.65)
-                .ignoresSafeArea()
+            if reload {
+                Tide(bright: true).ignoresSafeArea()
+                UndertowArt().frame(maxHeight: 500).ignoresSafeArea()
+            } else {
+                ArcveilArt(name: "ArcveilPortal").opacity(0.65).ignoresSafeArea()
+            }
 
             // A faint pool of accent light behind the letters, so the sweep
             // has something to come out of rather than appearing on nothing.
@@ -45,6 +49,14 @@ struct IntroView: View {
             .allowsHitTesting(false)
 
             wordmark
+                .background {
+                    if reload {
+                        InkCut(inset: 21).fill(ReloadInk.deep)
+                            .shadow(color: ReloadInk.red, radius: 0, x: 5, y: 4)
+                            .opacity(wordmarkIn ? 1 : 0)
+                    }
+                }
+                .rotationEffect(.degrees(reload ? -10 : 0))
                 .scaleEffect(scale)
         }
         .contentShape(Rectangle())
@@ -57,8 +69,8 @@ struct IntroView: View {
 
     private var wordmark: some View {
         Text(title)
-            .font(.system(size: 42, weight: .heavy, design: .default))
-            .kerning(6)
+            .font(reload ? ReloadInk.type(58) : .system(size: 42, weight: .heavy, design: .default))
+            .kerning(reload ? 0 : 6)
             .foregroundStyle(.white.opacity(wordmarkIn ? 0.92 : 0))
             .overlay {
                 // The sweep is a bright band travelling across the letters,
@@ -78,8 +90,8 @@ struct IntroView: View {
             }
             .mask {
                 Text(title)
-                    .font(.system(size: 42, weight: .heavy, design: .default))
-                    .kerning(6)
+                    .font(reload ? ReloadInk.type(58) : .system(size: 42, weight: .heavy, design: .default))
+                    .kerning(reload ? 0 : 6)
             }
             .shadow(color: accent.opacity(0.55 * glow), radius: 22)
             .padding(.horizontal, 24)

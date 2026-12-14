@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct RootView: View {
+    @AppStorage("appearance.reload") private var reload = true
     @EnvironmentObject private var auth: XboxAuth
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var stream: StreamCoordinator
@@ -59,15 +60,15 @@ struct RootView: View {
                     shell
                 }
             }
-            .tint(settings.accent.color)
-            .preferredColorScheme(settings.theme.colorScheme)
+            .tint(reload ? ReloadInk.aqua : settings.accent.color)
+            .preferredColorScheme(reload ? ColorScheme.dark : settings.theme.colorScheme)
             .animation(.smooth(duration: 0.28), value: auth.state)
 
             // Over the top of everything, including the session check, so the
             // first thing on screen is the app rather than a spinner. It is
             // only ever shown once per cold launch.
             if showingIntro {
-                IntroView(accent: settings.accent.color) {
+                IntroView(accent: reload ? ReloadInk.aqua : settings.accent.color) {
                     withAnimation(.easeInOut(duration: 0.45)) { showingIntro = false }
                     IntroGate.shared.markPlayed()
                 }
@@ -75,6 +76,7 @@ struct RootView: View {
                 .zIndex(10)
             }
         }
+        .environment(\.reloadStyle, reload)
         .onAppear {
             showingIntro = settings.launchIntro && !IntroGate.shared.hasPlayed
         }
@@ -129,22 +131,27 @@ struct RootView: View {
         TabView(selection: $navigator.tab) {
             Tab("Play", systemImage: "gamecontroller.fill", value: .home) {
                 HomeView(showingBrowser: $showingBrowser)
+                    .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
 
             Tab("Library", systemImage: "square.stack.fill", value: .library) {
                 LibraryView()
+                    .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
 
             Tab("Discover", systemImage: "magnifyingglass", value: .search) {
                 SearchView()
+                    .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
 
             Tab("Insights", systemImage: "chart.bar.fill", value: .stats) {
                 StatsView()
+                    .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
                 SettingsView(showingBrowser: $showingBrowser, onBetaDebug: openBetaDebug)
+                    .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
         }
         .environment(\.gameStreamSessionActive, stream.phase.isActive)
@@ -152,10 +159,22 @@ struct RootView: View {
 
     @ViewBuilder
     private var nativeTabShell: some View {
-        // Let iOS own the actual floating Liquid Glass navigation, including
-        // refraction, selection animations and safe-area handling. Keep the
-        // redesigned page surfaces and the user's accent/theme unchanged.
-        if #available(iOS 26.1, *) {
+        if reload {
+            tabs.safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    if hasResumeAccessory {
+                        ResumeAccessory().frame(minHeight: 46).background(ReloadInk.panel)
+                    }
+                    ReloadDock(selected: navigator.tab) { tab in
+                        let repeated = navigator.tab == tab
+                        navigator.tab = tab
+                        if tab == .settings { registerSettingsTabTap() }
+                        if repeated && tab == .search { navigator.searchFocusRequest &+= 1 }
+                    }
+                }
+                .background(ReloadInk.deep.ignoresSafeArea(edges: .bottom))
+            }
+        } else if #available(iOS 26.1, *) {
             tabs.tabViewBottomAccessory(isEnabled: hasResumeAccessory) {
                 ResumeAccessory()
             }
@@ -206,7 +225,7 @@ struct RootView: View {
         nativeTabShell
         .background {
             NativeTabTapObserver(selectedTab: { navigator.tab }) { tab, wasSelected in
-                guard navigator.tab == tab, !showingPlayer, !showingBrowser,
+                guard !reload, navigator.tab == tab, !showingPlayer, !showingBrowser,
                       !showingBetaDebug, navigator.presented == nil else { return }
                 if tab == .settings { registerSettingsTabTap() }
                 if tab == .search && wasSelected { navigator.searchFocusRequest &+= 1 }
@@ -223,7 +242,7 @@ struct RootView: View {
             get: { showingPlayer },
             set: { presented in if !presented { stream.exit() } }
         )) {
-            StreamView()
+            StreamView().tint(settings.accent.color)
         }
         // The servers a game can be streamed from, when the player asked to
         // be shown them before a launch. It is here and not in the player:
