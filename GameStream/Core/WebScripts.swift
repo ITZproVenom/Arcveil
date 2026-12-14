@@ -2372,8 +2372,16 @@ enum WebScripts {
     })();
     """#
 
-    // Keep the upstream script in its original global scope. The exact
-    // wrapper is also verified against the pinned release asset in CI.
+    // Keep upstream declarations at document start. Delay only main() if
+    // WebKit has not created the root that the stylesheet and UI require.
+    static func legacyBootstrap(_ source: String) -> String? {
+        let original = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let entry = "main();"
+        guard original.hasSuffix(entry) else { return nil }
+        return betterXCloudBootstrapPrefixJS + "\n" + original.dropLast(entry.count)
+            + "\n" + betterXCloudBootstrapSuffixJS
+    }
+
     static let betterXCloudBootstrapPrefixJS = #"""
     "use strict";
     if (!window.__arcveilBxAllowed) throw new Error("Better xCloud: skipped unsupported page");
@@ -2381,7 +2389,32 @@ enum WebScripts {
     """#
 
     static let betterXCloudBootstrapSuffixJS = #"""
-    ;window.__gsBxBootCompleted = true;
+    ;(function() {
+        function start() {
+            if (!document.documentElement || window.__gsBxBootStarted) return;
+            window.__gsBxBootStarted = true;
+            try {
+                main();
+                // WebKit does not guarantee a later WKUserScript can resolve
+                // a lexical class created in this evaluation. Keep its binding.
+                window.__arcveilBxDialog = function() { return SettingsDialog.getInstance(); };
+                window.__gsBxBootCompleted = true;
+            } catch (error) {
+                window.__gsBxBootFailed = true;
+            }
+        }
+        if (document.documentElement) { start(); return; }
+        var observer = new MutationObserver(function() {
+            if (!document.documentElement) return;
+            observer.disconnect();
+            start();
+        });
+        observer.observe(document, {childList: true});
+        document.addEventListener("DOMContentLoaded", function() {
+            observer.disconnect();
+            start();
+        }, {once: true});
+    })();
     """#
 
     static let arcveilBxBridgeJS = #"""
@@ -2389,7 +2422,11 @@ enum WebScripts {
         if (window.__arcveilBx) return;
         function dialogNode() {
             var node = document.querySelector(".bx-navigation-dialog:not(.bx-gone)");
-            return node && node.querySelector(".bx-settings-tabs") ? node : null;
+            // In 6.7.13 the navigation wrapper measures 0 × 0. Its fixed
+            // settings panel owns the visible, interactive rectangle.
+            if (!node || node.getAttribute("aria-hidden") === "true") return null;
+            var panel = node.querySelector(".bx-settings-dialog");
+            return panel && panel.querySelector(".bx-settings-tabs") ? panel : null;
         }
         function visible() {
             var node = dialogNode();
@@ -2403,6 +2440,7 @@ enum WebScripts {
         }
         function instance() {
             try {
+                if (window.__arcveilBxDialog) return window.__arcveilBxDialog();
                 if (typeof SettingsDialog !== "undefined" && SettingsDialog.getInstance)
                     return SettingsDialog.getInstance();
             } catch (_) {}
@@ -2414,15 +2452,16 @@ enum WebScripts {
         }
         function status() {
             if (location.hostname !== "www.xbox.com" ||
-                !/^\/(?:[a-z]{2}-[a-z]{2}\/)?play(?:\/|$)/i.test(location.pathname))
+                !/^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?play(?:\/|$)/i.test(location.pathname))
                 return "unsupported-site";
             if (!window.__gsBxInstalled) return "missing-script";
-            if (document.querySelector(".bx-reload-overlay")) return "startup-failed";
+            if (window.__gsBxBootFailed || document.querySelector(".bx-reload-overlay")) return "startup-failed";
             // The injection marker alone is not proof the upstream main()
             // completed. Do not call a partially initialized dialog class.
             if (!window.__gsBxBootCompleted)
                 return document.readyState === "loading" ? "initializing" : "startup-failed";
-            if ((typeof SettingsDialog !== "undefined" && typeof SettingsDialog.getInstance === "function") || opener()) return "ready";
+            if (typeof window.__arcveilBxDialog === "function" ||
+                (typeof SettingsDialog !== "undefined" && typeof SettingsDialog.getInstance === "function") || opener()) return "ready";
             return "initializing";
         }
         function delay() { return new Promise(function(resolve) { setTimeout(resolve, 100); }); }
@@ -2431,11 +2470,8 @@ enum WebScripts {
                 if (wanted) {
                     var node = dialogNode();
                     if (node) {
-                        node.style.setProperty("position", "fixed", "important");
-                        node.style.setProperty("inset", "0 auto auto 0", "important");
                         node.style.setProperty("max-height", "100dvh", "important");
                         node.style.setProperty("max-width", "100vw", "important");
-                        node.style.setProperty("overflow-y", "auto", "important");
                     }
                 }
                 if (visible() === wanted) return true;

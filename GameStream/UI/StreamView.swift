@@ -27,7 +27,6 @@ struct StreamView: View {
     @State private var showingEnhancements = false
     @StateObject private var guardian = SessionGuard.shared
     @State private var hideTask: Task<Void, Never>?
-    @State private var showingStats = false
     @State private var revealPage = false
     @StateObject private var recorder = StreamRecorder.shared
 
@@ -99,7 +98,7 @@ struct StreamView: View {
                 // the button that turned them on looked like it did nothing.
                 // They are their own layer now and stay until turned off.
                 VStack(spacing: 10) {
-                    if showingStats && !(recorder.isRecording && recorder.route == .screen) {
+                    if stream.showsStatistics && !(recorder.isRecording && recorder.route == .screen) {
                         // The statistics strip sat on top of Better
                         // xCloud's menu, which opens at the top of the
                         // screen. While that menu is open the strip is in
@@ -232,7 +231,7 @@ struct StreamView: View {
             }
             if !phase.isConnecting { revealPage = false }
             if phase == .playing {
-                showingStats = AppSettings.shared.showStreamStats
+                stream.showsStatistics = AppSettings.shared.showStreamStats
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -389,7 +388,7 @@ struct StreamView: View {
     private var needsLiveStats: Bool {
         guard stream.phase == .playing, !stream.enhancementMenuOpen else { return false }
         return showingControls || showingEnhancements
-            || (showingStats && !(recorder.isRecording && recorder.route == .screen))
+            || (stream.showsStatistics && !(recorder.isRecording && recorder.route == .screen))
     }
 
     /// Only overlays that should pause screen recording.
@@ -441,10 +440,9 @@ struct StreamView: View {
                         closeMenu()
                     }
                     command("Xbox guide", "logo.xbox") { closeMenu(); stream.pressGuide() }
-                    command(stream.usesLegacyBetterXCloud ? "Better xCloud" : "Enable Better xCloud", "slider.horizontal.2.square") {
+                    command("Better xCloud", "slider.horizontal.2.square") {
                         closeMenu()
-                        if stream.usesLegacyBetterXCloud { stream.toggleEnhancementMenu() }
-                        else { showingEnhancements = true }
+                        stream.toggleEnhancementMenu()
                     }
                     command("Enhancements", "slider.horizontal.3") {
                         closeMenu()
@@ -459,8 +457,8 @@ struct StreamView: View {
                         closeMenu()
                         Task { let outcome = await StreamCapture.capture(); stream.show(notice: outcome.message) }
                     }
-                    command(showingStats ? "Hide stats" : "Statistics", "chart.bar.xaxis", active: showingStats) {
-                        withAnimation(.smooth(duration: 0.25)) { showingStats.toggle() }
+                    command(stream.showsStatistics ? "Hide stats" : "Statistics", "chart.bar.xaxis", active: stream.showsStatistics) {
+                        withAnimation(.smooth(duration: 0.25)) { stream.showsStatistics.toggle() }
                     }
                     if !library.queue.isEmpty {
                         command("Next game", "forward.end.fill") { stream.playNextInQueue() }
@@ -525,10 +523,12 @@ struct StreamView: View {
                         enhancementSlider("Sharpness", value: $settings.sharpness, range: 0...5)
                         enhancementSlider("Saturation", value: $settings.saturation, range: 50...150)
                         enhancementSlider("Contrast", value: $settings.contrast, range: 50...150)
+                        enhancementSlider("Brightness", value: $settings.brightness, range: 50...150)
                         Button("Reset picture") {
                             settings.sharpness = 0
                             settings.saturation = 100
                             settings.contrast = 100
+                            settings.brightness = 100
                         }
                         .buttonStyle(.bordered)
                     }
@@ -545,14 +545,17 @@ struct StreamView: View {
                     }
                     Divider()
                     if !stream.usesLegacyBetterXCloud {
-                        Text("Better xCloud is not running on the standard player.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Button("Reconnect with Better xCloud") {
+                        Button("Open Better xCloud controls") {
+                            showingEnhancements = false
+                            stream.toggleEnhancementMenu()
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Try full legacy Better xCloud") {
                             showingEnhancements = false
                             stream.reconnectWithBetterXCloud()
                         }
                         .buttonStyle(.bordered)
-                        Text("Reconnects to the legacy Xbox page and attempts migration recovery if redirected. The upstream script does not yet support the modern page.")
+                        Text("The standard player includes picture, controller and statistics controls. Trying the full 6.x menu reconnects this game and requires the legacy Xbox site.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if stream.usesLegacyBetterXCloud {

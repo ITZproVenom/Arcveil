@@ -29,6 +29,7 @@ enum StreamEnhancer {
         var sharpness: Int            // 0-5
         var saturation: Int           // percent
         var contrast: Int             // percent
+        var brightness: Int           // percent
         var hideTouchControls: Bool
         var legacyUpstream: Bool = false
     }
@@ -286,6 +287,9 @@ enum StreamEnhancer {
             }
             if (config.enabled && config.contrast && config.contrast !== 100) {
                 parts.push("contrast(" + (config.contrast / 100) + ")");
+            }
+            if (config.enabled && config.brightness && config.brightness !== 100) {
+                parts.push("brightness(" + (config.brightness / 100) + ")");
             }
             if (installSharpen(config.enabled ? (config.sharpness || 0) : 0)) {
                 parts.push("url(#gamestream-sharpen-filter)");
