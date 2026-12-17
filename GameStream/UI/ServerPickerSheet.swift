@@ -11,6 +11,7 @@ struct ServerPickerSheet: View {
     let game: Game
     let onPlay: (CloudServer?) -> Void
 
+    @Environment(\.interfaceMotion) private var motion
     @EnvironmentObject private var servers: CloudServers
     @Environment(\.dismiss) private var dismiss
 
@@ -34,14 +35,15 @@ struct ServerPickerSheet: View {
                         }
                         .padding(.vertical, 6)
                     }
-                    ForEach(servers.ranked) { server in
+                    ForEach(Array(servers.ranked.enumerated()), id: \.element.id) { index, server in
                         Button {
                             onPlay(server)
                             dismiss()
                         } label: {
                             row(server)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ReloadPress())
+                        .reloadEntry(.row, index: index)
                     }
                 } header: {
                     Text("Where to play \(game.title)")
@@ -92,6 +94,8 @@ struct ServerPickerSheet: View {
             }
             Spacer(minLength: 8)
             Text(servers.pingText(for: server))
+                .contentTransition(.numericText())
+                .animation(motion.feedback, value: servers.pingText(for: server))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }

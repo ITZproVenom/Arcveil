@@ -80,7 +80,7 @@ struct ReloadHeading: View {
 struct CommandStyle: ButtonStyle {
     let primary: Bool
     let index: Int
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.interfaceMotion) private var motion
     func makeBody(configuration: Configuration) -> some View {
         let selected = configuration.isPressed || primary
         let rest = index.isMultiple(of: 2) ? ReloadInk.aqua : Color(red: 0.29, green: 0.86, blue: 1)
@@ -101,8 +101,9 @@ struct CommandStyle: ButtonStyle {
             }
             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .contentShape(Rectangle())
-            .offset(x: configuration.isPressed && !reduced ? 6 : 0)
-            .animation(reduced ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
+            .offset(x: configuration.isPressed && motion == .full ? 9 : 0)
+            .scaleEffect(configuration.isPressed && motion != .off ? 0.96 : 1, anchor: .leading)
+            .animation(motion.feedback, value: configuration.isPressed)
     }
 }
 
@@ -114,6 +115,8 @@ struct ReloadDock: View {
     static let expandedHeight = expandedButton + 2 * expandedInset
     static let compactHeight = compactButton + 2 * compactInset
 
+    @Namespace private var highlight
+    @Environment(\.interfaceMotion) private var motion
     let selected: RootView.MainTab
     let compact: Bool
     let resume: Bool
@@ -127,6 +130,7 @@ struct ReloadDock: View {
             item(.settings, "System", "gearshape.fill")
             if compact && resume { ResumeAccessory(compact: true) }
         }
+        .animation(motion.feedback, value: selected)
         .padding(.horizontal, compact ? 10 : 6)
         .padding(.vertical, compact ? Self.compactInset : Self.expandedInset)
         .frame(maxWidth: compact ? (resume ? 308 : 264) : .infinity)
@@ -145,6 +149,8 @@ struct ReloadDock: View {
         Button { choose(tab) } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 16, weight: .bold))
+                    .scaleEffect(motion == .full && selected == tab ? 1.12 : 1)
+                    .reloadBounce(selected == tab)
                 if !compact {
                     Text(title.uppercased()).font(.system(size: 12, weight: .black).width(.condensed).italic())
                         .lineLimit(1).minimumScaleFactor(0.64)
@@ -156,12 +162,13 @@ struct ReloadDock: View {
                 if selected == tab {
                     InkCut(inset: compact ? 6 : 8).fill(.white)
                         .padding(.vertical, compact ? 5 : 0)
+                        .matchedGeometryEffect(id: "selection", in: highlight)
                         .shadow(color: ReloadInk.red, radius: 0, x: 3, y: 2)
                 }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ReloadPress())
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected == tab ? .isSelected : [])
     }

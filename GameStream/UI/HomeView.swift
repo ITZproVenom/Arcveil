@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(\.interfaceMotion) private var motion
     @Binding var showingBrowser: Bool
     @Environment(\.gameStreamSessionActive) private var playing
     @EnvironmentObject private var catalog: Catalog
@@ -41,13 +42,13 @@ struct HomeView: View {
                         HomeShelf(title: "My games", caption: "Pinned, queued, recent and favorite",
                                   games: feed.saved, style: .personal, browse: nil)
                     }
-                    mixControls
+                    mixControls.reloadEntry(.row, index: 2)
                     ForEach(feed.shelves) { shelf in
                         HomeShelf(title: shelf.title, caption: shelf.caption, games: shelf.games,
                                   style: shelf.id == "recent" || shelf.id == "coop" ? .wide : .poster,
                                   browse: destination(for: shelf))
                     }
-                    activity
+                    activity.reloadEntry(.row)
                 }
                 .padding(.bottom, 22)
                 .frame(maxWidth: 1100).frame(maxWidth: .infinity)
@@ -105,6 +106,8 @@ struct HomeView: View {
                 RootView.Navigator.shared.browse(BrowseOptions())
             } label: {
                 Label("All games · \(catalog.games.count)", systemImage: "square.grid.2x2.fill")
+                    .contentTransition(.numericText())
+                    .animation(motion.feedback, value: catalog.games.count)
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
             Button {
@@ -112,12 +115,13 @@ struct HomeView: View {
                 shuffle &+= 1
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
+                    .reloadBounce(shuffle)
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
             .disabled(generating || catalog.index.count < 2)
             .accessibilityHint("Change your recommendations without starting a game")
         }
-        .buttonStyle(.plain).font(.subheadline.bold())
+        .buttonStyle(ReloadPress()).font(.subheadline.bold())
         .foregroundStyle(.primary)
         .background(Color.primary.opacity(0.08))
         .overlay { Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1).frame(height: 24).allowsHitTesting(false) }
@@ -148,7 +152,7 @@ struct HomeView: View {
                 Image(systemName: "chevron.right")
             }
             .padding(.horizontal, Theme.pageInset).frame(minHeight: 58)
-        }.buttonStyle(.plain)
+        }.buttonStyle(ReloadPress())
     }
 }
 
@@ -210,6 +214,7 @@ private struct LaunchPanel: View {
                 .foregroundStyle(.black).background {
                     InkCut(inset: 7).fill(.white).shadow(color: .black, radius: 0, x: 3, y: 3)
                 }
+                .reloadEntry(.stamp, index: 1)
             Spacer(minLength: 4)
             if reload {
                 ViewThatFits(in: .horizontal) {
@@ -230,8 +235,9 @@ private struct LaunchPanel: View {
                 .accessibilityLabel("Open xbox.com")
             }
             .foregroundStyle(.white).background(.black.opacity(0.85), in: InkCut(inset: 7))
+            .reloadEntry(.row, index: 2)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ReloadPress())
         .padding(.horizontal, 14).padding(.vertical, 4)
     }
 
@@ -248,6 +254,7 @@ private struct LaunchPanel: View {
                             .lineLimit(1).minimumScaleFactor(0.55).frame(height: row)
                     }
                     .buttonStyle(CommandStyle(primary: i == 0, index: i))
+                    .reloadEntry(.command, index: i)
                     .accessibilityLabel(i == 0 ? commands[i] + " " + (game?.title ?? "") : commands[i])
                 }
             }
@@ -308,14 +315,18 @@ private struct HomeShelf: View {
                         Label("All", systemImage: "arrow.up.right")
                             .font(.subheadline.bold()).frame(minWidth: 60, minHeight: 44)
                     }
+                    .buttonStyle(ReloadPress())
                     .accessibilityLabel("Browse all \(title)")
                 }
             }
             .padding(.horizontal, Theme.pageInset)
+            .reloadEntry(.heading)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(games) { game in
                         card(game)
+                            .reloadEntry(.tile)
+                            .reloadShelfMotion()
                     }
                 }
                 .scrollTargetLayout()
@@ -363,6 +374,6 @@ private struct HomeShelf: View {
                 .lineLimit(size.isAccessibilitySize ? nil : 1)
         }
         .frame(width: width, alignment: .leading)
-        .buttonStyle(.plain)
+        .buttonStyle(ReloadPress())
     }
 }

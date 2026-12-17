@@ -213,7 +213,8 @@ struct LibraryView: View {
             .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : Theme.cardRadius))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ReloadPress())
+        .reloadEntry(.tile, index: Shelf.allCases.firstIndex(of: item) ?? 0)
         .accessibilityLabel(item.title)
         .accessibilityValue(collectionCount(item))
     }
@@ -241,6 +242,7 @@ struct LibraryView: View {
     private var collectionTools: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                .reloadBounce(collectionQuery.isEmpty)
             TextField("Filter this collection", text: $collectionQuery)
                 .autocorrectionDisabled()
             if !collectionQuery.isEmpty {
@@ -253,6 +255,7 @@ struct LibraryView: View {
             if shelf != .queue {
                 Button { artworkGrid.toggle() } label: {
                     Image(systemName: artworkGrid ? "list.bullet" : "square.grid.2x2")
+                        .reloadBounce(artworkGrid)
                         .frame(width: 44, height: 44)
                         .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 }

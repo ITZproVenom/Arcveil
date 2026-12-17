@@ -19,6 +19,7 @@ private enum HardwareVideo {
 
 /// The player: the Xbox launch page plus an overlay that reports the truth.
 struct StreamView: View {
+    @Environment(\.reloadStyle) private var reload
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var stream: StreamCoordinator
     @EnvironmentObject private var library: LibraryStore
@@ -75,14 +76,19 @@ struct StreamView: View {
             // touches.
             if showSite, case .connecting = stream.phase {
                 VStack {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.mini)
-                        Text(stageMessage)
-                            .font(.caption.weight(.semibold))
+                    Group {
+                        if reload {
+                            ReloadLaunchBanner(stage: stream.connectStage.index, message: stageMessage)
+                        } else {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.mini)
+                                Text(stageMessage).font(.caption.weight(.semibold))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.black.opacity(0.65), in: Capsule())
+                        }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.65), in: Capsule())
                     .padding(.top, 10)
                     .allowsHitTesting(false)
                     Spacer(minLength: 0)
@@ -253,11 +259,35 @@ struct StreamView: View {
 
     // MARK: - States
 
-    /// The launch sequence: an animated, cinematic loading screen that shows
-    /// what is actually happening — the game's art drifting behind a moving
-    /// mesh, an orbiting energy ring around the poster, and real progress
-    /// steps fed by the stream coordinator.
+    /// Keep both layouts inside the connecting branch. The WebView and
+    /// its input stay independent of all transitions in the launch UI.
     private func connecting(_ detail: String) -> some View {
+        Group {
+            if reload {
+                ReloadLaunchPanel(game: stream.game, detail: detail,
+                                  stage: stream.connectStage.index, message: stageMessage)
+            } else {
+                classicLaunch(detail)
+            }
+        }
+        .transition(.identity)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 7) {
+                if reload {
+                    sessionClock.font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                }
+                HStack(spacing: 14) {
+                    Button("Show Xbox page") { revealPage = true }
+                        .buttonStyle(.glass)
+                        .tint(.white)
+                    cancelLaunch
+                }
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func classicLaunch(_ detail: String) -> some View {
         ZStack {
             LaunchBackdrop(game: stream.game)
 
@@ -300,15 +330,6 @@ struct StreamView: View {
                 .scrollIndicators(.visible)
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 14) {
-                Button("Show Xbox page") { revealPage = true }
-                    .buttonStyle(.glass)
-                    .tint(.white)
-                cancelLaunch
-            }
-            .padding(.bottom, 8)
-        }
     }
 
     private var cancelLaunch: some View {
@@ -344,6 +365,7 @@ struct StreamView: View {
                         .font(.system(size: 38))
                         .foregroundStyle(.orange)
                         .accessibilityHidden(true)
+                        .reloadEntry(.stamp)
                     Text("The stream stopped")
                         .font(.title3.weight(.bold))
                         .foregroundStyle(.white)

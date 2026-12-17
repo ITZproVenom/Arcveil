@@ -139,6 +139,7 @@ struct SignInView: View {
 
 /// Shown instead of the app when there is no usable Xbox session.
 struct WelcomeView: View {
+    @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var auth: XboxAuth
     @ScaledMetric(relativeTo: .largeTitle) private var headingSize: CGFloat = 46
@@ -184,6 +185,7 @@ struct WelcomeView: View {
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.roundedRectangle(radius: reload ? 2 : 14))
                         .tint(reload ? ReloadInk.red : nil)
+                        .reloadEntry(.row, index: 3)
 
                         if auth.isChecking {
                             HStack(spacing: 8) {
@@ -199,13 +201,13 @@ struct WelcomeView: View {
                     .padding(.horizontal, 28)
                     .padding(.vertical, 28)
                     .opacity(appear ? 1 : 0)
-                    .offset(y: appear ? 0 : 16)
+                    .offset(y: appear || reload ? 0 : 16)
                 }
                 .scrollIndicators(.hidden)
             }
         }
         .task {
-            withAnimation(.smooth(duration: 0.5)) { appear = true }
+            withAnimation(reload ? motion.feedback : .smooth(duration: 0.5)) { appear = true }
         }
         .sheet(isPresented: $showingSignIn) {
             SignInView().environmentObject(auth)

@@ -236,6 +236,7 @@ struct GlassIconButton: View {
 
     private var icon: some View {
         Image(systemName: systemImage)
+            .reloadBounce(systemImage)
             .font(.system(size: 15, weight: .semibold))
             // The glyph is small, but the target is not: these are pressed
             // one-handed, so the whole button is given Apple's minimum.
@@ -246,6 +247,7 @@ struct GlassIconButton: View {
 
 /// A small piece of labelled data: playtime, session count, resolution.
 struct StatChip: View {
+    @Environment(\.interfaceMotion) private var motion
     let value: String
     let caption: String
     var systemImage: String?
@@ -262,6 +264,7 @@ struct StatChip: View {
                 .font(.title3.weight(.bold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
+                .animation(motion.feedback, value: value)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(caption)
@@ -328,6 +331,7 @@ struct SectionHeader: View {
                         InkCut(inset: 4).fill(ReloadInk.red).frame(width: 10, height: 22)
                         ReloadHeading(text: title, size: 27)
                     }
+                    .reloadEntry(.heading)
                 } else {
                     Text(title).font(.title2.weight(.bold))
                 }
@@ -361,6 +365,7 @@ struct ArcveilPageHeader: View {
                     .foregroundStyle(.black).padding(.horizontal, 14).padding(.vertical, 4)
                     .background(ReloadInk.aqua, in: InkCut())
                     .accessibilityHidden(true)
+                    .reloadEntry(.heading)
                 ReloadHeading(text: title, size: 44)
                     .padding(.horizontal, 12)
                     .background(ReloadInk.blue, in: InkCut())
@@ -369,6 +374,7 @@ struct ArcveilPageHeader: View {
                     }
                     .rotationEffect(.degrees(-2), anchor: .leading)
                     .padding(.top, 5)
+                    .reloadEntry(.heading, index: 1)
             } else {
                 Text(eyebrow.uppercased()).font(.caption2.weight(.heavy).monospaced())
                     .tracking(2).foregroundStyle(.tint).accessibilityHidden(true)

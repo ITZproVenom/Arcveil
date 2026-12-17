@@ -14,10 +14,12 @@ struct IndexHeading: View {
             VStack(alignment: .leading, spacing: 2) {
                 if reload {
                     ReloadHeading(text: title, size: min(size, 66))
+                        .reloadEntry(.heading)
                 } else {
                     Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 }
                 Text(subtitle).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    .reloadEntry(.row, index: 2)
             }
             Spacer(minLength: 0)
             if reload {
@@ -26,6 +28,7 @@ struct IndexHeading: View {
                     .padding(.horizontal, 14)
                     .background(InkCut().fill(.white).shadow(color: ReloadInk.red, radius: 0, x: 4, y: 4))
                     .rotationEffect(.degrees(-6))
+                    .reloadEntry(.stamp, index: 2)
                     .accessibilityHidden(true)
             }
         }
@@ -34,6 +37,7 @@ struct IndexHeading: View {
 }
 
 struct IndexField: View {
+    @Environment(\.interfaceMotion) private var motion
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
@@ -43,6 +47,9 @@ struct IndexField: View {
     var body: some View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").font(.headline)
+                .rotationEffect(.degrees(focus.wrappedValue && motion == .full ? -14 : 0))
+                .foregroundStyle(reload && focus.wrappedValue ? ReloadInk.blue : Color.primary)
+                .animation(motion.feedback, value: focus.wrappedValue)
                 .padding(.leading, 13).padding(.trailing, 9).accessibilityHidden(true)
             TextField(prompt, text: $text,
                       prompt: Text(prompt).foregroundColor(reload ? Color(white: 0.32) : .secondary))
@@ -77,7 +84,7 @@ struct IndexField: View {
                 .accessibilityLabel("Search Xbox")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ReloadPress())
         .foregroundStyle(reload ? Color.black : .primary)
         .environment(\.colorScheme, reload ? .light : scheme)
         .padding(3)
@@ -87,8 +94,16 @@ struct IndexField: View {
             if reload {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(focus.wrappedValue ? ReloadInk.aqua : ReloadInk.blue)
-                    .offset(x: 3, y: 3)
+                    .offset(x: 3, y: focus.wrappedValue && motion == .full ? 5 : 3)
+                    .animation(motion.feedback, value: focus.wrappedValue)
                 RoundedRectangle(cornerRadius: 2).fill(.white)
+                    .overlay(alignment: .bottomLeading) {
+                        if motion == .full {
+                            Rectangle().fill(ReloadInk.blue).frame(height: 2)
+                                .scaleEffect(x: focus.wrappedValue ? 1 : 0, anchor: .leading)
+                                .animation(.easeOut(duration: 0.23), value: focus.wrappedValue)
+                        }
+                    }
             } else {
                 RoundedRectangle(cornerRadius: 16).fill(Color(uiColor: .secondarySystemBackground))
             }
@@ -153,9 +168,10 @@ struct DiscoveryRow: View {
             }
             .accessibilityLabel("Play \(game.title)")
         }
-        .buttonStyle(.plain).padding(7)
+        .buttonStyle(ReloadPress()).padding(7)
         .background(reload ? ReloadInk.panel : Color.primary.opacity(0.06),
                     in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
+        .reloadEntry(.row)
     }
 }
 

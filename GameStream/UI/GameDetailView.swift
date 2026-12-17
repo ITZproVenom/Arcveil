@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GameDetailView: View {
+    @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
     let game: Game
 
@@ -20,7 +21,7 @@ struct GameDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 hero
-                actions
+                actions.reloadEntry(.row, index: 2)
 
                 if !game.tagline.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -109,6 +110,7 @@ struct GameDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(game.genre).font(.subheadline).foregroundStyle(.secondary)
                 }
+                .reloadEntry(.heading, index: 1)
                 Spacer(minLength: 0)
             }
         }
@@ -137,13 +139,13 @@ struct GameDetailView: View {
 
                 GlassIconButton(systemImage: library.isFavorite(game) ? "heart.fill" : "heart",
                                 label: library.isFavorite(game) ? "Remove favorite" : "Add favorite") {
-                    withAnimation(.smooth) { library.toggleFavorite(game) }
+                    withAnimation(reload ? motion.feedback : .smooth) { library.toggleFavorite(game) }
                 }
 
                 GlassIconButton(systemImage: library.isQueued(game)
                                 ? "text.badge.minus" : "text.badge.plus",
                                 label: library.isQueued(game) ? "Remove from Up next" : "Add to Up next") {
-                    withAnimation(.smooth) { library.toggleQueue(game) }
+                    withAnimation(reload ? motion.feedback : .smooth) { library.toggleQueue(game) }
                 }
             }
         }
@@ -203,7 +205,8 @@ struct ListPickerView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ReloadPress())
+                        .reloadEntry(.row)
                     }
                 } header: {
                     Text(library.lists.isEmpty ? "" : "Your lists")
@@ -264,6 +267,7 @@ struct ActivityView: View {
                         Section {
                             ForEach(group.records) { record in
                                 row(record)
+                                    .reloadEntry(.row)
                                     .swipeActions(edge: .trailing) {
                                         Button("Delete", role: .destructive) {
                                             withAnimation { library.deleteActivity(record) }
@@ -272,6 +276,7 @@ struct ActivityView: View {
                             }
                         } header: {
                             Text(heading(for: group.day))
+                                .reloadEntry(.heading)
                         } footer: {
                             Text(total(of: group.records))
                         }

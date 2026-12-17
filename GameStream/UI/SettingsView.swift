@@ -40,7 +40,7 @@ private enum SystemPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .account: "sign out login session profile microsoft xbox browser gamertag"
-        case .appearance: "reload intro persona opening animation classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
+        case .appearance: "reload intro persona opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
         case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
         case .player: "bx player native controls legacy standard reinstall menus style restore"
         case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
@@ -116,8 +116,9 @@ struct SettingsView: View {
                             .shadow(color: ReloadInk.blue, radius: 0, x: 3, y: 3)
                     }
                     .accessibilityAddTraits(.isHeader)
+                    .reloadEntry(.heading)
             } else { Text(title).font(.headline) }
-            ForEach(pages) { page in
+            ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 NavigationLink(value: page) {
                     HStack(spacing: 12) {
                         Image(systemName: page.icon).frame(width: 26).foregroundStyle(.tint)
@@ -136,7 +137,8 @@ struct SettingsView: View {
                         if reload { InkCut(inset: 5).fill(ReloadInk.aqua).frame(width: 7).frame(height: 30).accessibilityHidden(true) }
                     }
                     .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(ReloadPress())
+                    .reloadEntry(.row, index: index + 1)
             }
         }.padding(.top, 4)
     }
@@ -281,6 +283,7 @@ private struct OptionGroup<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .modifier(CardSurfaceModifier(shape: Theme.cardShape))
+        .reloadEntry(.row, index: 1)
     }
 }
 
@@ -382,6 +385,7 @@ private struct AccountPreferences: View {
 }
 
 private struct AppearancePreferences: View {
+    @AppStorage("appearance.interfaceMotion") private var animationLevel = InterfaceMotion.full
     @AppStorage("appearance.reloadMotion") private var motion = AppSettings.BackgroundMotion.gentle
     @AppStorage("appearance.reload") private var reload = true
     @EnvironmentObject private var settings: AppSettings
@@ -391,8 +395,9 @@ private struct AppearancePreferences: View {
             Toggle("Reload theme", isOn: $reload)
             Toggle("Opening animation", isOn: $settings.launchIntro)
             if reload {
+                Choice("Interface motion", $animationLevel, title: \.title)
                 Choice("Background motion", $motion, title: \.title)
-                Hint("Motion pauses during play, in Low Power Mode and with Reduce Motion.")
+                Hint("Full adds animated menus, transitions and launch effects. Subtle keeps short fades and tap feedback. Motion pauses during play, in Low Power Mode and with Reduce Motion.")
                 Link("Persona 3 Reload artwork · © ATLUS / SEGA", destination: ReloadPortrait.source)
                     .font(.footnote)
                 Hint("The portrait loads from p3re.jp and is cached on this device. Switch off Reload for the classic theme.")

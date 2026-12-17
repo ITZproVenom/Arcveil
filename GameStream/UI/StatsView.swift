@@ -81,12 +81,16 @@ struct StatsView: View {
         ResponsiveStatGrid {
             StatChip(value: Format.duration(library.totalPlaytime),
                      caption: "Total playtime", systemImage: "hourglass")
+                .reloadEntry(.tile, index: 0)
             StatChip(value: Format.duration(library.playtimeThisWeek),
                      caption: "Last 7 days", systemImage: "calendar")
+                .reloadEntry(.tile, index: 1)
             StatChip(value: "\(library.sessionCount)",
                      caption: "Sessions", systemImage: "play.rectangle.fill")
+                .reloadEntry(.tile, index: 2)
             StatChip(value: "\(library.streakDays)",
                      caption: "Day streak", systemImage: "flame.fill")
+                .reloadEntry(.tile, index: 3)
         }
         .padding(.horizontal, Theme.pageInset)
     }
@@ -122,6 +126,7 @@ struct StatsView: View {
                         }
                         .chartYAxis { AxisMarks(position: .leading) }
                         .frame(height: 88)
+                        .reloadDraw()
 
                         Text("Latency · ms")
                             .font(.caption.weight(.semibold))
@@ -136,6 +141,7 @@ struct StatsView: View {
                         }
                         .chartYAxis { AxisMarks(position: .leading) }
                         .frame(height: 88)
+                        .reloadDraw()
                     }
 
                     ResponsiveStatGrid {
@@ -184,6 +190,7 @@ struct StatsView: View {
                 AxisMarks(position: .leading)
             }
                 .frame(height: 170)
+                .reloadDraw(vertical: true)
             }
         }
         .padding(.horizontal, Theme.pageInset)
@@ -205,6 +212,7 @@ struct StatsView: View {
                         if let game = resolve(total) {
                             NavigationLink(value: game) {
                                 row(total, game: game)
+                                    .reloadEntry(.row, index: index)
                             }
                             .buttonStyle(.plain)
                         } else {
