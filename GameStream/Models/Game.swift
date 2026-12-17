@@ -40,6 +40,14 @@ struct Game: Identifiable, Hashable, Codable, Sendable {
         self.heroURL = heroURL
     }
 
+    /// A saved launch can predate the display catalog reply. Borrow art
+    /// only for the same product, keeping the saved launch identity intact.
+    func coverURL(using current: Game?, wide: Bool = false) -> URL? {
+        let live = current.flatMap { matches(id: $0.id) ? $0 : nil }
+        if wide { return live?.heroURL ?? heroURL ?? live?.posterURL ?? posterURL }
+        return live?.posterURL ?? posterURL ?? live?.heroURL ?? heroURL
+    }
+
     /// The page that starts the stream. Xbox redirects to the right locale.
     ///
     /// The stream player lives on play.xbox.com now: www.xbox.com/play/launch

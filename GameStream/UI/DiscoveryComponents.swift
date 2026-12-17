@@ -44,7 +44,10 @@ struct IndexField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").font(.headline)
                 .padding(.leading, 13).padding(.trailing, 9).accessibilityHidden(true)
-            TextField(prompt, text: $text)
+            TextField(prompt, text: $text,
+                      prompt: Text(prompt).foregroundColor(reload ? Color(white: 0.32) : .secondary))
+                .textFieldStyle(.plain)
+                .foregroundStyle(reload ? ReloadInk.deep : Color.primary)
                 .focused(focus)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -61,7 +64,7 @@ struct IndexField: View {
                 }
                 .accessibilityLabel("Clear search")
             }
-            if let submit {
+            if let submit, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
                     focus.wrappedValue = false
                     submit()
@@ -72,17 +75,24 @@ struct IndexField: View {
                         .background(reload ? ReloadInk.red : Color.accentColor, in: InkCut(inset: reload ? 9 : 0))
                 }
                 .accessibilityLabel("Search Xbox")
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .buttonStyle(.plain)
         .foregroundStyle(reload ? Color.black : .primary)
         .environment(\.colorScheme, reload ? .light : scheme)
         .padding(3)
-        .background(reload ? Color.white : Color(uiColor: .secondarySystemBackground),
-                    in: RoundedRectangle(cornerRadius: reload ? 2 : 16))
-        .shadow(color: reload ? (focus.wrappedValue ? ReloadInk.aqua : ReloadInk.blue) : .clear,
-                radius: 0, x: 3, y: 3)
+        .background {
+            // Only the plate has an offset. A shadow on the stack also
+            // duplicates the prompt, caret, typed characters and symbols.
+            if reload {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(focus.wrappedValue ? ReloadInk.aqua : ReloadInk.blue)
+                    .offset(x: 3, y: 3)
+                RoundedRectangle(cornerRadius: 2).fill(.white)
+            } else {
+                RoundedRectangle(cornerRadius: 16).fill(Color(uiColor: .secondarySystemBackground))
+            }
+        }
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -117,7 +127,7 @@ struct DiscoveryRow: View {
             NavigationLink(value: game) {
                 HStack(spacing: 11) {
                     if !size.isAccessibilitySize {
-                        GameArtwork(url: game.posterURL ?? game.heroURL, cornerRadius: 3, thumbnail: true)
+                        GameCover(game: game, cornerRadius: 3)
                             .frame(width: 58, height: 78).accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 5) {

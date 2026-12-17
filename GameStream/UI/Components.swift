@@ -58,6 +58,32 @@ struct ResponsiveStatGrid<Content: View>: View {
     }
 }
 
+/// Most cards already have a URL. Only the saved or direct-launch
+/// cards missing art need to observe the catalog while it loads.
+struct GameCover: View {
+    let game: Game
+    var wide = false
+    var cornerRadius: CGFloat = Theme.tileRadius
+    var thumbnail = true
+
+    var body: some View {
+        if let url = wide ? game.heroURL : game.posterURL {
+            GameArtwork(url: url, cornerRadius: cornerRadius, thumbnail: thumbnail)
+        } else {
+            MissingCover(card: self)
+        }
+    }
+
+    private struct MissingCover: View {
+        let card: GameCover
+        @EnvironmentObject private var catalog: Catalog
+        var body: some View {
+            let url = card.game.coverURL(using: catalog.game(id: card.game.id), wide: card.wide)
+            GameArtwork(url: url, cornerRadius: card.cornerRadius, thumbnail: card.thumbnail)
+        }
+    }
+}
+
 /// Artwork that loads through the shared cache and never blocks the interface.
 struct GameArtwork: View {
     @Environment(\.reloadStyle) private var reload
@@ -84,16 +110,11 @@ struct GameArtwork: View {
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
-                } else if thumbnail {
-                    // A scrolling list shouldn't draw the full underwater scene in every placeholder.
-                    LinearGradient(colors: [ReloadInk.blue, ReloadInk.deep], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        .overlay { Image(systemName: "gamecontroller.fill").foregroundStyle(.white.opacity(0.6)) }
-                        .accessibilityHidden(true)
                 } else {
-                    ArcveilArt(name: "ArcveilPortal")
-                        // A placeholder is a picture of nothing: a screen
-                        // reader should say the title, not "game controller
-                        // fill", before it.
+                    // Never use theme art as a substitute for a game's cover.
+                    LinearGradient(colors: [ReloadInk.blue, ReloadInk.deep],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .overlay { Image(systemName: "gamecontroller.fill").foregroundStyle(.white.opacity(0.6)) }
                         .accessibilityHidden(true)
                 }
             }
@@ -152,7 +173,7 @@ struct GameTile: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxSmall) {
             ZStack(alignment: .bottomTrailing) {
                 NavigationLink(value: game) {
-                    GameArtwork(url: game.posterURL, cornerRadius: Theme.posterRadius, thumbnail: true)
+                    GameCover(game: game, cornerRadius: Theme.posterRadius)
                         .aspectRatio(3 / 4, contentMode: .fit)
                         .overlay(alignment: .topLeading) {
                             if library.isFavorite(game) {
@@ -223,7 +244,7 @@ struct GameCard: View {
     var body: some View {
         NavigationLink(value: game) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxSmall) {
-                GameArtwork(url: game.posterURL, cornerRadius: Theme.posterRadius, thumbnail: true)
+                GameCover(game: game, cornerRadius: Theme.posterRadius)
                     .aspectRatio(3 / 4, contentMode: .fit)
                 Text(game.title)
                     .font(.subheadline.weight(.semibold))
@@ -254,7 +275,7 @@ struct GameRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            GameArtwork(url: game.posterURL, cornerRadius: Theme.tileRadius, thumbnail: true)
+            GameCover(game: game)
                 .frame(width: 46, height: 62)
             VStack(alignment: .leading, spacing: 4) {
                 Text(game.title)
@@ -454,7 +475,7 @@ struct ArcadeGameRow: View {
         HStack(spacing: 10) {
             NavigationLink(value: game) {
                 HStack(spacing: 12) {
-                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 10, thumbnail: true)
+                    GameCover(game: game, wide: true, cornerRadius: 10)
                         .frame(width: 96, height: 64).clipped()
                     VStack(alignment: .leading, spacing: 5) {
                         Text(reload ? game.title.uppercased() : game.title).font(reload ? ReloadInk.type(20) : .subheadline.weight(.bold))
@@ -519,7 +540,7 @@ struct ArcveilArt: View {
                     Tide(bright: true)
                     LinearGradient(colors: [ReloadInk.deep, .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
                     if name == "ArcveilPortal" {
-                        UndertowArt().scaleEffect(x: -1, y: 1)
+                        ReloadPortrait(trailing: true)
                     } else {
                         GeometryReader { space in
                             Image(systemName: symbol).font(.system(size: space.size.height * 0.96, weight: .black))

@@ -56,6 +56,7 @@ struct StatsView: View {
                 .containerRelativeFrame(.horizontal)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            .followsDockScroll()
             .background { AuroraBackground() }
             .navigationTitle("Insights")
             .navigationBarTitleDisplayMode(.inline)

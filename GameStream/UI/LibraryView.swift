@@ -105,6 +105,7 @@ struct LibraryView: View {
                 .containerRelativeFrame(.horizontal)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            .followsDockScroll()
             .background { AuroraBackground() }
             // Unfavouriting the last racing game used to leave "Racing"
             // selected and invisible, so the shelf looked empty and said
@@ -618,6 +619,7 @@ struct ListDetailView: View {
                 .containerRelativeFrame(.horizontal)
             }
         }
+        .followsDockScroll()
         .background { AuroraBackground() }
         .navigationTitle(current.name)
         .navigationDestination(for: Game.self) { GameDetailView(game: $0) }

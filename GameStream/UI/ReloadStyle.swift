@@ -30,56 +30,35 @@ struct InkCut: Shape {
     }
 }
 
-/// A static surface and rising bubbles. No display link, blur or per-frame drawing.
-struct Tide: View {
-    var bright = false
-    var body: some View {
-        LinearGradient(colors: bright
-            ? [ReloadInk.aqua, Color(red: 0, green: 0.46, blue: 0.95), ReloadInk.blue, Color(red: 0.01, green: 0.05, blue: 0.64)]
-            : [Color(red: 0.01, green: 0.27, blue: 0.62), ReloadInk.panel, ReloadInk.deep, Color(red: 0, green: 0.02, blue: 0.12)],
-            startPoint: .top, endPoint: .bottom)
-        .overlay {
-            Canvas { context, size in
-                let w = size.width, h = size.height
-                for i in 0..<32 {
-                    let x = w * CGFloat((i * 47) % 101) / 100
-                    let y = h * CGFloat((i * i + i * 13) % 53) / 420
-                    let width = w * CGFloat(5 + i % 10) / 100
-                    var ripple = Path()
-                    ripple.move(to: CGPoint(x: x - width, y: y))
-                    ripple.addLine(to: CGPoint(x: x, y: y - 6))
-                    ripple.addLine(to: CGPoint(x: x + width, y: y + 1))
-                    ripple.addLine(to: CGPoint(x: x + width / 4, y: y + 4))
-                    ripple.closeSubpath()
-                    context.fill(ripple, with: .color(.white.opacity(bright ? 0.23 : 0.055)))
-                }
-                for i in 1...23 {
-                    let diameter = CGFloat(4 + (i * i * 7) % 52)
-                    let x = w * CGFloat((i * 67) % 103) / 100
-                    let y = h * CGFloat((i * 39) % 97) / 100
-                    let orb = Path(ellipseIn: CGRect(x: x, y: y, width: diameter, height: diameter))
-                    let tint = ReloadInk.aqua.opacity(bright ? 0.18 : 0.06)
-                    if i % 3 == 0 { context.stroke(orb, with: .color(tint), lineWidth: 2) }
-                    else { context.fill(orb, with: .color(tint)) }
-                }
-            }
-        }
-        .clipped().accessibilityHidden(true).allowsHitTesting(false)
-    }
-}
+/// Static promotional portrait from ATLUS's Persona 3 Reload site.
+/// The transparent square has a centered figure with wide empty margins.
+struct ReloadPortrait: View {
+    static let source = URL(string: "https://p3re.jp/en/")!
+    private static let url = source.appendingPathComponent(
+        "resources/img/top/character_modal/img_character1_f234d553552dd807c323dfecb0663805.webp"
+    )
+    var trailing = false
+    @State private var image: UIImage?
 
-struct UndertowArt: View {
     var body: some View {
         GeometryReader { geo in
-            let h = geo.size.height
-            let w = min(geo.size.width * 0.47, h * 0.57)
-            Image("Undertow")
-                .resizable().scaledToFill()
-                .frame(width: w, height: h, alignment: .trailing)
-                .clipped()
-                .shadow(color: ReloadInk.deep.opacity(0.28), radius: 0, x: 6, y: 0)
+            if let image {
+                let w = geo.size.width, h = geo.size.height
+                let side = min(w * 1.82, h * 2.06)
+                Image(uiImage: image)
+                    .resizable().scaledToFit()
+                    .frame(width: side, height: side)
+                    .position(x: w * (trailing ? 0.79 : 0.20), y: side * 0.405 + h * (trailing ? 0.025 : 0.15))
+            }
         }
-        .allowsHitTesting(false).accessibilityHidden(true)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            guard image == nil else { return }
+            let loaded = await PosterCache.shared.image(for: Self.url)
+            if !Task.isCancelled { image = loaded }
+        }
     }
 }
 
@@ -129,6 +108,8 @@ struct CommandStyle: ButtonStyle {
 
 struct ReloadDock: View {
     let selected: RootView.MainTab
+    let compact: Bool
+    let resume: Bool
     let choose: (RootView.MainTab) -> Void
     var body: some View {
         HStack(spacing: 0) {
@@ -137,25 +118,36 @@ struct ReloadDock: View {
             item(.search, "Discover", "magnifyingglass")
             item(.stats, "Insights", "chart.bar.fill")
             item(.settings, "System", "gearshape.fill")
+            if compact && resume { ResumeAccessory(compact: true) }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(ReloadInk.deep)
-        .overlay(alignment: .top) { Rectangle().fill(ReloadInk.aqua).frame(height: 2) }
+        .padding(.horizontal, compact ? 10 : 6)
+        .padding(.vertical, compact ? 2 : 4)
+        .frame(maxWidth: compact ? (resume ? 308 : 264) : .infinity)
+        .background {
+            if compact {
+                InkCut(inset: 9).fill(ReloadInk.panel)
+                    .overlay { InkCut(inset: 9).stroke(ReloadInk.aqua.opacity(0.65), lineWidth: 1) }
+            } else {
+                ReloadInk.deep.overlay(alignment: .top) { Rectangle().fill(ReloadInk.aqua).frame(height: 2) }
+            }
+        }
     }
 
     private func item(_ tab: RootView.MainTab, _ title: String, _ icon: String) -> some View {
         Button { choose(tab) } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 16, weight: .bold))
-                Text(title.uppercased()).font(.system(size: 12, weight: .black).width(.condensed).italic())
-                    .lineLimit(1).minimumScaleFactor(0.64)
+                if !compact {
+                    Text(title.uppercased()).font(.system(size: 12, weight: .black).width(.condensed).italic())
+                        .lineLimit(1).minimumScaleFactor(0.64)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 48)
             .foregroundStyle(selected == tab ? Color.black : ReloadInk.aqua)
             .background {
                 if selected == tab {
-                    InkCut(inset: 8).fill(.white)
+                    InkCut(inset: compact ? 6 : 8).fill(.white)
+                        .padding(.vertical, compact ? 5 : 0)
                         .shadow(color: ReloadInk.red, radius: 0, x: 3, y: 2)
                 }
             }
