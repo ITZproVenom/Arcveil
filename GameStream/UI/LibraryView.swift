@@ -28,7 +28,7 @@ struct LibraryView: View {
         }
     }
 
-    enum Sort: String, CaseIterable, Identifiable {
+    enum Sort: String, CaseIterable, Identifiable, Sendable {
         case custom, title, playtime
 
         var id: String { rawValue }
@@ -484,46 +484,46 @@ struct LibraryView: View {
     /// comparisons a frame, and the grid stuttered under the thumb.
     private var refreshKey: Int {
         var hasher = Hasher()
+        collectionOverview.hash(into: &hasher)
         shelf.hash(into: &hasher)
         sort.hash(into: &hasher)
         genre.hash(into: &hasher)
         collectionQuery.hash(into: &hasher)
-        library.favorites.hash(into: &hasher)
-        library.recents.hash(into: &hasher)
-        library.queue.hash(into: &hasher)
-        catalog.games.hash(into: &hasher)
-        library.activity.hash(into: &hasher)
+        library.revision.hash(into: &hasher)
+        catalog.revision.hash(into: &hasher)
         return hasher.finalize()
     }
 
     private func refresh() async {
-        let all = source
-        let names = Array(Set(all.map(\.genre))).sorted()
-        var result = all
-        if let genre {
-            result = result.filter { $0.genre == genre }
-        }
+        guard !collectionOverview, shelf != .lists else { return }
+        let key = refreshKey
         let query = collectionQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
-            result = result.filter { $0.title.localizedStandardContains(query) || $0.genre.localizedStandardContains(query) }
+            do { try await Task.sleep(for: .milliseconds(95)) } catch { return }
         }
-        switch sort {
-        case .custom:
-            break
-        case .title:
-            result = result.sorted {
-                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        let all = source
+        let selected = genre
+        let order = sort
+        let times = order == .playtime ? library.playtimeSnapshot : [:]
+        let job = Task.detached(priority: .userInitiated) {
+            let names = Set(all.flatMap { [$0.genre] + ($0.discovery?.categories ?? []) }).sorted()
+            let options = BrowseOptions(genre: selected)
+            var result = all.filter { game in
+                !Task.isCancelled && options.accepts(game) &&
+                    (query.isEmpty || game.title.localizedStandardContains(query) || game.genre.localizedStandardContains(query))
             }
-        case .playtime:
-            // One lookup per game, rather than one per comparison.
-            var played: [String: TimeInterval] = [:]
-            for game in result {
-                played[game.id.lowercased()] = library.playtime(forGameID: game.id)
+            if !Task.isCancelled {
+                switch order {
+                case .custom: break
+                case .title: result = BrowseOptions(order: .title).sorted(result)
+                case .playtime:
+                    result.sort { (times[$0.id.lowercased()] ?? 0) > (times[$1.id.lowercased()] ?? 0) }
+                }
             }
-            result = result.sorted {
-                (played[$0.id.lowercased()] ?? 0) > (played[$1.id.lowercased()] ?? 0)
-            }
+            return (names, result)
         }
+        let (names, result) = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        guard !Task.isCancelled, key == refreshKey else { return }
         genres = names
         visibleGames = result
     }

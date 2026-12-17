@@ -1,0 +1,160 @@
+import SwiftUI
+
+/// A shared title treatment for the two indexes. The type scales, while
+/// the accent and chapter number stay out of the accessibility tree.
+struct IndexHeading: View {
+    let title: String
+    let number: String
+    let subtitle: String
+    @Environment(\.reloadStyle) private var reload
+    @ScaledMetric(relativeTo: .largeTitle) private var size = 50.0
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if reload {
+                    ReloadHeading(text: title, size: min(size, 66))
+                } else {
+                    Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                }
+                Text(subtitle).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if reload {
+                Text(number).font(ReloadInk.type(49))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 14)
+                    .background(InkCut().fill(.white).shadow(color: ReloadInk.red, radius: 0, x: 4, y: 4))
+                    .rotationEffect(.degrees(-6))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+}
+
+struct IndexField: View {
+    let prompt: String
+    @Binding var text: String
+    var focus: FocusState<Bool>.Binding
+    var submit: (() -> Void)? = nil
+    @Environment(\.reloadStyle) private var reload
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: "magnifyingglass").font(.headline)
+                .padding(.leading, 13).padding(.trailing, 9).accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .focused(focus)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(submit == nil ? .done : .search)
+                .onSubmit { focus.wrappedValue = false; submit?() }
+                .frame(minHeight: 48)
+                .tint(reload ? ReloadInk.blue : .accentColor)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    focus.wrappedValue = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 48)
+                }
+                .accessibilityLabel("Clear search")
+            }
+            if let submit {
+                Button {
+                    focus.wrappedValue = false
+                    submit()
+                } label: {
+                    Image(systemName: "arrow.right").font(.headline.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 48)
+                        .background(reload ? ReloadInk.red : Color.accentColor, in: InkCut(inset: reload ? 9 : 0))
+                }
+                .accessibilityLabel("Search Xbox")
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(reload ? Color.black : .primary)
+        .environment(\.colorScheme, reload ? .light : scheme)
+        .padding(3)
+        .background(reload ? Color.white : Color(uiColor: .secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: reload ? 2 : 16))
+        .shadow(color: reload ? (focus.wrappedValue ? ReloadInk.aqua : ReloadInk.blue) : .clear,
+                radius: 0, x: 3, y: 3)
+    }
+
+    @Environment(\.colorScheme) private var scheme
+}
+
+struct GameCommands: View {
+    let game: Game
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        Button { library.togglePin(game) } label: {
+            Label(library.isPinned(game) ? "Unpin" : "Pin to quick launch", systemImage: "pin")
+        }
+        Button { library.toggleQueue(game) } label: {
+            Label(library.isQueued(game) ? "Remove from queue" : "Add to queue", systemImage: "text.badge.plus")
+        }
+        Button { library.toggleFavorite(game) } label: {
+            Label(library.isFavorite(game) ? "Remove favorite" : "Add favorite", systemImage: "heart")
+        }
+    }
+}
+
+/// Detail and Play are sibling actions. Long-pressing the cover never starts a game.
+struct DiscoveryRow: View {
+    let game: Game
+    var caption: String? = nil
+    @Environment(\.reloadStyle) private var reload
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        HStack(spacing: 8) {
+            NavigationLink(value: game) {
+                HStack(spacing: 11) {
+                    if !size.isAccessibilitySize {
+                        GameArtwork(url: game.posterURL ?? game.heroURL, cornerRadius: 3, thumbnail: true)
+                            .frame(width: 58, height: 78).accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(reload ? game.title.uppercased() : game.title)
+                            .font(reload && !size.isAccessibilitySize ? ReloadInk.type(22) : .headline)
+                            .lineLimit(size.isAccessibilitySize ? nil : 2)
+                        Text(caption ?? game.discoveryCaption)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(reload ? ReloadInk.aqua : .secondary)
+                            .lineLimit(size.isAccessibilitySize ? nil : 2)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 50)
+                .contentShape(Rectangle())
+            }
+            .contextMenu { GameCommands(game: game) }
+            Button { StreamCoordinator.shared.play(game) } label: {
+                Image(systemName: "play.fill").font(.headline)
+                    .foregroundStyle(reload ? .black : Color.white)
+                    .frame(width: 50, height: 44)
+                    .background(reload ? Color.white : .accentColor, in: InkCut(inset: 8))
+            }
+            .accessibilityLabel("Play \(game.title)")
+        }
+        .buttonStyle(.plain).padding(7)
+        .background(reload ? ReloadInk.panel : Color.primary.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
+    }
+}
+
+extension Game {
+    var discoveryCaption: String {
+        var tags = [genre]
+        if discovery?.pass == true { tags.append("Game Pass") }
+        if discovery?.free == true { tags.append("Free stream") }
+        if GameFilter.coop.accepts(self) { tags.append("Co-op") }
+        return tags.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}

@@ -16,6 +16,19 @@ struct Game: Identifiable, Hashable, Codable, Sendable {
     var posterURL: URL?
     var heroURL: URL?
 
+    // Optional so existing offline libraries, favorites and launch links still decode.
+    var discovery: Discovery?
+    struct Discovery: Hashable, Codable, Sendable {
+        var group: String?
+        var categories: [String] = []
+        var modes: [String] = []
+        var releaseDay: String?
+        var rating: Double?
+        var votes = 0
+        var pass = false
+        var free = false
+    }
+
     init(id: String, slug: String = "", title: String, tagline: String = "",
          genre: String = "Cloud", posterURL: URL? = nil, heroURL: URL? = nil) {
         self.id = id
@@ -85,9 +98,10 @@ struct SearchQuery: Sendable {
         words = Self.tokens(raw)
     }
 
-    static func tokens(_ text: String) -> [String] {
-        let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6",
+    private static let romans = ["ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6",
                       "vii": "7", "viii": "8", "ix": "9", "x": "10"]
+
+    static func tokens(_ text: String) -> [String] {
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current).lowercased()
         var words: [String] = []
         var token = ""
@@ -195,7 +209,8 @@ struct SearchTitleKey: Sendable {
 
     static func rankedKeys(_ keys: [SearchTitleKey], for query: SearchQuery, limit: Int) -> [Game] {
         var matches: [String: (Game, Int)] = [:]
-        for key in keys {
+        for (index, key) in keys.enumerated() {
+            if index.isMultiple(of: 128), Task.isCancelled { return [] }
             guard let score = key.score(query) else { continue }
             let id = key.game.id.uppercased()
             // A localized live title may outrank cached metadata. On equal

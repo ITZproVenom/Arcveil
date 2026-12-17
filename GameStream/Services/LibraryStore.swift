@@ -10,12 +10,17 @@ import Combine
 final class LibraryStore: ObservableObject {
     static let shared = LibraryStore()
 
-    @Published private(set) var pinned: [Game] = []
-    @Published private(set) var favorites: [Game] = []
-    @Published private(set) var recents: [Game] = []
-    @Published private(set) var queue: [Game] = []
+    // Tiny change token for dependent views. No hashing the entire library on redraw.
+    private(set) var revision = 0
+    var playtimeSnapshot: [String: TimeInterval] { playtimeIndex }
+    var playedIDs: Set<String> { Set(playtimeIndex.keys.map { $0.uppercased() }) }
+
+    @Published private(set) var pinned: [Game] = [] { didSet { revision &+= 1 } }
+    @Published private(set) var favorites: [Game] = [] { didSet { revision &+= 1 } }
+    @Published private(set) var recents: [Game] = [] { didSet { revision &+= 1 } }
+    @Published private(set) var queue: [Game] = [] { didSet { revision &+= 1 } }
     @Published private(set) var lists: [GameList] = []
-    @Published private(set) var activity: [PlayRecord] = []
+    @Published private(set) var activity: [PlayRecord] = [] { didSet { revision &+= 1 } }
 
     /// Lookup tables, so a tile asking "is this a favourite?" or "how long
     /// has this been played?" does not walk a list.

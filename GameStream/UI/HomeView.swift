@@ -1,357 +1,365 @@
 import SwiftUI
 
 struct HomeView: View {
-    @Environment(\.reloadStyle) private var reload
+    @Binding var showingBrowser: Bool
+    @Environment(\.gameStreamSessionActive) private var playing
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var stream: StreamCoordinator
-    @EnvironmentObject private var auth: XboxAuth
-
-    @Binding var showingBrowser: Bool
-
+    @State private var feed = HomeFeed()
     @State private var showingActivity = false
-    @State private var recommendations: [Game] = []
+    @State private var day = Date.now
+    @State private var shuffle = 0
+    @State private var previous = Set<String>()
+    @State private var lastMarket: CatalogRegion?
+    @State private var generating = false
+    @EnvironmentObject private var settings: AppSettings
+
+    private struct Source: Equatable {
+        let catalog, personal, shuffle: Int
+        let day: Date
+        let playing: Bool
+    }
+    private var source: Source {
+        Source(catalog: catalog.index.revision, personal: library.revision, shuffle: shuffle,
+               day: day, playing: playing)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.sectionSpacing) {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    LaunchPanel(game: feed.lead, label: feed.leadLabel, date: day,
+                                browser: { showingBrowser = true }, random: surpriseMe)
                     if let error = catalog.errorMessage {
-                        ErrorNotice(title: "Catalog unavailable", message: error) {
+                        ErrorNotice(title: "Couldn’t refresh games", message: error) {
                             Task { await catalog.refresh() }
-                        }
-                        .padding(.horizontal, Theme.pageInset)
-                    } else if catalog.updatedAt == nil && catalog.isLoading {
-                        LoadingNotice()
-                            .padding(.horizontal, Theme.pageInset)
+                        }.padding(.horizontal, Theme.pageInset)
+                    } else if catalog.isLoading && feed.shelves.isEmpty {
+                        ProgressView("Finding games…").padding(.horizontal, Theme.pageInset)
                     }
-
-                    if reload {
-                        ReloadMenu(game: library.queue.first ?? library.recents.first ?? catalog.featured.first,
-                                   resume: library.queue.isEmpty && !library.recents.isEmpty,
-                                   play: { stream.play($0) })
-                    } else {
-                        masthead.padding(.horizontal, Theme.pageInset)
+                    if !feed.saved.isEmpty {
+                        HomeShelf(title: "My games", caption: "Pinned, queued, recent and favorite",
+                                  games: feed.saved, style: .personal, browse: nil)
                     }
-                    if let game = library.queue.first ?? library.recents.first ?? catalog.featured.first {
-                        HeroCard(game: game) { stream.play(game) }
-                            .overlay(alignment: .topLeading) {
-                                Text(library.queue.first?.id == game.id ? "UP NEXT" : library.recents.first?.id == game.id ? "RESUME SESSION" : "SPOTLIGHT")
-                                    .font(.caption2.weight(.heavy).monospaced())
-                                    .tracking(1.3)
-                                    .foregroundStyle(.white)
-                                    .padding(10)
-                                    .background {
-                                        if reload { InkCut().fill(ReloadInk.blue) }
-                                        else { Capsule().fill(.black.opacity(0.65)) }
-                                    }
-                                    .padding(12)
-                                    .allowsHitTesting(false)
-                            }
-                            .padding(.horizontal, Theme.pageInset)
+                    mixControls
+                    ForEach(feed.shelves) { shelf in
+                        HomeShelf(title: shelf.title, caption: shelf.caption, games: shelf.games,
+                                  style: shelf.id == "recent" || shelf.id == "coop" ? .wide : .poster,
+                                  browse: destination(for: shelf))
                     }
-                    if !reload { discoveryShortcuts }
-                    if !library.pinned.isEmpty {
-                        launchIndex("Quick launch", games: library.pinned)
-                    }
-                    if !recommendations.isEmpty {
-                        section("For you", subtitle: "Unplayed titles in your favorite genres") {
-                            GameShelf(games: recommendations, width: 154)
-                        }
-                    }
-                    if !library.recents.isEmpty {
-                        launchIndex("Recently played", games: Array(library.recents.prefix(12)))
-                    }
-                    if !library.queue.isEmpty {
-                        launchIndex("Play queue", games: library.queue)
-                    }
-                    if !catalog.featured.isEmpty {
-                        section("Featured games", subtitle: "Discover something new") {
-                            GameShelf(games: Array(catalog.featured.prefix(12)), width: 154)
-                        }
-                    }
-                    if !library.favorites.isEmpty {
-                        launchIndex("Your favorites", games: Array(library.favorites.prefix(14)))
-                    }
-                    if !catalog.games.isEmpty {
-                        section("Cloud catalog", subtitle: "\(catalog.games.count) available titles") {
-                            GameShelf(games: popular, width: 142)
-                        }
-                    }
-                    SectionHeader(title: "Your activity")
-                        .padding(.horizontal, Theme.pageInset)
-                    quickActions
+                    activity
                 }
-                .padding(.vertical, reload ? 0 : 8)
-                .padding(.bottom, 36)
-                // Every part of Home shares one centred column. The outer
-                // frame still fills the screen; only the content is limited.
-                .frame(maxWidth: Theme.homeContentMaxWidth)
-                .frame(maxWidth: .infinity)
+                .padding(.bottom, 22)
+                .frame(maxWidth: 1100).frame(maxWidth: .infinity)
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AuroraBackground() }
-            .refreshable { await catalog.refresh() }
-            .task(id: recommendationKey) { refreshRecommendations() }
-            .navigationTitle(reload ? "" : "Arcveil")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if reload {
-                    ToolbarItem(placement: .principal) {
-                        Text("ARCVEIL").font(ReloadInk.type(24)).foregroundStyle(.white)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        surpriseMe()
-                    } label: {
-                        Image(systemName: "dice.fill")
-                    }
-                    .accessibilityLabel("Play something random")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingBrowser = true
-                    } label: {
-                        Image(systemName: "safari")
-                    }
-                    .accessibilityLabel("Open xbox.com")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
             .sheet(isPresented: $showingActivity) { ActivityView() }
+            .refreshable { await catalog.refresh() }
+            .task(id: source) { await updateFeed() }
+            .onAppear { updateDay() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in updateDay() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in updateDay() }
         }
     }
 
-    private var recommendationKey: Int {
-        var hasher = Hasher()
-        catalog.games.hash(into: &hasher)
-        library.favorites.hash(into: &hasher)
-        library.recents.hash(into: &hasher)
-        library.queue.hash(into: &hasher)
-        library.pinned.hash(into: &hasher)
-        library.activity.hash(into: &hasher)
-        return hasher.finalize()
+    private func updateDay() {
+        if !Calendar.current.isDateInToday(day) { day = .now; previous = []; shuffle = 0 }
     }
 
-    private func refreshRecommendations() {
-        let preferred = Set((library.favorites + library.recents + library.pinned).map(\.genre))
-            .subtracting(["", "Cloud"])
-        let excluded = Set((library.favorites + library.recents + library.queue + library.pinned).map { $0.id.lowercased() }
-            + library.activity.map { $0.gameID.lowercased() })
-        recommendations = Array(catalog.games.lazy.filter {
-            preferred.contains($0.genre) && !excluded.contains($0.id.lowercased())
-        }.prefix(12))
-    }
-
-    private var masthead: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("ARCVEIL / PLAY")
-                .font(.caption2.weight(.heavy).monospaced())
-                .tracking(3).foregroundStyle(Color.cyan)
-            Text("Enter the cloud")
-                .font(.system(.largeTitle, design: .default).weight(.heavy))
-                .foregroundStyle(.white)
-            Text(greeting).font(.subheadline).foregroundStyle(.white.opacity(0.8))
+    private func updateFeed() async {
+        guard !playing else { return }
+        if lastMarket != settings.catalogRegion {
+            feed = HomeFeed()
+            previous = []
+            lastMarket = settings.catalogRegion
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
-        .frame(minHeight: 142, alignment: .leading)
-        .background { ArcveilArt(name: "ArcveilPortal") }
-        .clipShape(Theme.heroShape)
-    }
-
-    private func launchIndex(_ title: String, games: [Game]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: title)
-            ForEach(games) { game in
-                ArcadeGameRow(game: game) { stream.play(game) }
-                    .contextMenu {
-                        Button { library.togglePin(game) } label: {
-                            Label(library.isPinned(game) ? "Unpin" : "Pin to quick launch",
-                                  systemImage: library.isPinned(game) ? "pin.slash" : "pin")
-                        }
-                        Button { library.toggleFavorite(game) } label: {
-                            Label(library.isFavorite(game) ? "Remove favorite" : "Add favorite", systemImage: "heart")
-                        }
-                        Button { library.toggleQueue(game) } label: {
-                            Label(library.isQueued(game) ? "Remove from queue" : "Add to queue", systemImage: "text.badge.plus")
-                        }
-                    }
-            }
+        let snapshot = catalog.index
+        let saved = HomeSelections(queue: library.queue, recents: library.recents, pins: library.pinned,
+                                   favorites: library.favorites, played: library.playedIDs)
+        let stamp = day.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let seed = shuffle
+        let recent = previous
+        let key = source
+        generating = true
+        let job = Task.detached(priority: .userInitiated) {
+            snapshot.home(saved, day: stamp, shuffle: seed, previous: recent)
         }
-        .padding(.horizontal, Theme.pageInset)
-    }
-
-    // MARK: - Quick actions
-
-    private var discoveryShortcuts: some View {
-        HStack(spacing: 10) {
-            shortcut("Browse games", "square.grid.2x2") {
-                RootView.Navigator.shared.tab = .search
-            }
-            shortcut("Surprise me", "shuffle") { surpriseMe() }
-        }
-        .padding(.horizontal, Theme.pageInset)
-    }
-
-    private func shortcut(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 9) {
-                Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(.tint)
-                Text(title).font(.subheadline.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .modifier(CardSurfaceModifier(shape: Theme.cardShape))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-    }
-
-    private var quickActions: some View {
-        // Three columns are used only when the scaled minimum fits. Narrow
-        // phones and larger text naturally fall back to two columns or one.
-        ResponsiveStatGrid {
-            StatChip(value: Format.duration(library.playtimeToday),
-                     caption: "Played today",
-                     systemImage: "clock.fill")
-
-            StatChip(value: "\(library.streakDays)",
-                     caption: "Day streak",
-                     systemImage: "flame.fill")
-
-            Button {
-                showingActivity = true
-            } label: {
-                StatChip(value: "\(library.activity.count)",
-                         caption: "Sessions logged",
-                         systemImage: "list.bullet.rectangle")
-            }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityLabel("Sessions logged")
-            .accessibilityValue("\(library.activity.count)")
-        }
-        .padding(.horizontal, Theme.pageInset)
-    }
-
-    private var popular: [Game] {
-        Array(catalog.games.prefix(24))
-    }
-
-    // MARK: - Helpers
-
-    @ViewBuilder
-    private func section<Content: View>(_ title: String, subtitle: String? = nil,
-                                        @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.headerSpacing) {
-            SectionHeader(title: title, subtitle: subtitle)
-                .padding(.horizontal, Theme.pageInset)
-            content()
-        }
+        let value = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        guard !Task.isCancelled, key == source else { return }
+        generating = false
+        feed = value
     }
 
     private func surpriseMe() {
-        guard let pick = catalog.randomGame() else { return }
-        AppLog.shared.info("home", "random pick: \(pick.title)")
-        stream.play(pick)
+        if let game = feed.shelves.flatMap(\.games).randomElement() ?? catalog.games.randomElement() {
+            StreamCoordinator.shared.play(game)
+        }
     }
 
-    private var greeting: String {
-        let name = auth.state.gamertag
-        switch Calendar.current.component(.hour, from: Date()) {
-        case ..<12: return name.map { "Morning, \($0)" } ?? "Good morning"
-        case ..<18: return name.map { "Afternoon, \($0)" } ?? "Good afternoon"
-        default: return name.map { "Evening, \($0)" } ?? "Good evening"
+    private var mixControls: some View {
+        HStack(spacing: 12) {
+            Button {
+                RootView.Navigator.shared.browse(BrowseOptions())
+            } label: {
+                Label("All games · \(catalog.games.count)", systemImage: "square.grid.2x2.fill")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            Button {
+                previous = feed.suggestedIDs
+                shuffle &+= 1
+            } label: {
+                Label("Shuffle", systemImage: "shuffle")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .disabled(generating || catalog.index.count < 2)
+            .accessibilityHint("Change your recommendations without starting a game")
+        }
+        .buttonStyle(.plain).font(.subheadline.bold())
+        .foregroundStyle(.primary)
+        .background(Color.primary.opacity(0.08))
+        .overlay { Rectangle().fill(.secondary.opacity(0.4)).frame(width: 1).frame(height: 24).allowsHitTesting(false) }
+        .padding(.horizontal, Theme.pageInset)
+    }
+
+    private func destination(for shelf: HomeFeed.Shelf) -> BrowseOptions? {
+        switch shelf.id {
+        case "recent": return BrowseOptions(order: .latest)
+        case "coop": return BrowseOptions(filter: .coop)
+        case "free": return BrowseOptions(filter: .free)
+        case "rated": return BrowseOptions(filter: .rated, order: .rating)
+        case "mix": return BrowseOptions()
+        default: return shelf.id.hasPrefix("genre-") ? BrowseOptions(genre: shelf.title) : nil
+        }
+    }
+
+    private var activity: some View {
+        Button { showingActivity = true } label: {
+            HStack {
+                Image(systemName: "waveform.path.ecg")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Activity").font(.headline)
+                    Text("\(Format.duration(library.playtimeToday)) today · \(library.streakDays) day streak")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+            }
+            .padding(.horizontal, Theme.pageInset).frame(minHeight: 58)
+        }.buttonStyle(.plain)
+    }
+}
+
+/// The menu and launch strip share one game. The strip opens its details
+/// while the selected command starts it immediately.
+private struct LaunchPanel: View {
+    let game: Game?
+    let label: String
+    let date: Date
+    let browser: () -> Void
+    let random: () -> Void
+    @Environment(\.reloadStyle) private var reload
+    @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var compact: Bool { vertical == .compact && !textSize.isAccessibilitySize }
+    private var commands: [String] {
+        [game == nil ? "Browse" : label == "Resume" ? "Resume" : "Play",
+         "Library", "Discover", "Insights", "System"]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                tools
+                if reload {
+                    menu
+                } else {
+                    Spacer(minLength: 24)
+                    Button { launch() } label: {
+                        Label(commands[0], systemImage: "play.fill")
+                            .font(.title2.bold()).padding(.horizontal, 16).frame(minHeight: 48)
+                    }
+                    .buttonStyle(.borderedProminent).padding(.bottom, 18)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: reload ? nil : 210)
+            .background {
+                if reload { Tide(bright: true); UndertowArt() }
+                else if let game {
+                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 0)
+                        .overlay(.black.opacity(0.48))
+                }
+            }
+            .clipped()
+            if let game {
+                DiscoveryRow(game: game, caption: label + "  /  " + game.genre)
+                    .background(reload ? ReloadInk.panel : .clear)
+            }
+        }
+    }
+
+    private var tools: some View {
+        HStack(spacing: 0) {
+            Text(date, format: .dateTime.month(.twoDigits).day(.twoDigits).weekday(.abbreviated))
+                .textCase(.uppercase).font(.system(size: 18, weight: .black).width(.condensed).italic())
+                .padding(.horizontal, 11).padding(.vertical, 4)
+                .foregroundStyle(.black).background(.white, in: InkCut(inset: 7))
+                .shadow(color: .black, radius: 0, x: 3, y: 3)
+            Spacer(minLength: 4)
+            if reload {
+                ViewThatFits(in: .horizontal) {
+                    Text("ARCVEIL").tracking(1.5).font(ReloadInk.type(19))
+                        .foregroundStyle(.black).fixedSize().padding(.trailing, 9)
+                    Color.clear.frame(width: 0)
+                }
+            }
+            HStack(spacing: 0) {
+                Button(action: random) {
+                    Image(systemName: "dice.fill").frame(width: 48, height: 44)
+                }
+                .disabled(game == nil)
+                .accessibilityLabel("Play a random game")
+                Button(action: browser) {
+                    Image(systemName: "safari.fill").frame(width: 48, height: 44)
+                }
+                .accessibilityLabel("Open xbox.com")
+            }
+            .foregroundStyle(.white).background(.black.opacity(0.85), in: InkCut(inset: 7))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 14).padding(.vertical, 4)
+    }
+
+    private var menu: some View {
+        let row: CGFloat = textSize.isAccessibilitySize ? 60 : compact ? 44 : 49
+        return GeometryReader { geo in
+            let w = geo.size.width
+            let width = min(338, w * (textSize.isAccessibilitySize ? 0.67 : 0.55))
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(commands.indices, id: \.self) { i in
+                    Button { choose(i) } label: {
+                        Text(commands[i].uppercased())
+                            .font(ReloadInk.type(min(row, width * 0.235))).tracking(-0.7)
+                            .lineLimit(1).minimumScaleFactor(0.55).frame(height: row)
+                    }
+                    .buttonStyle(CommandStyle(primary: i == 0, index: i))
+                    .accessibilityLabel(i == 0 ? commands[i] + " " + (game?.title ?? "") : commands[i])
+                }
+            }
+            .frame(width: width)
+            .rotationEffect(.degrees(textSize.isAccessibilitySize ? 0 : -9))
+            .position(x: w * (textSize.isAccessibilitySize ? 0.635 : 0.69), y: geo.size.height * 0.5)
+        }
+        .frame(height: row * 5 + 42)
+    }
+
+    private func launch() {
+        if let game { StreamCoordinator.shared.play(game) }
+        else { RootView.Navigator.shared.browse(BrowseOptions()) }
+    }
+
+    private func choose(_ index: Int) {
+        let navigator = RootView.Navigator.shared
+        switch index {
+        case 0: launch()
+        case 1: navigator.showLibrary()
+        case 2: navigator.tab = .search
+        case 3: navigator.tab = .stats
+        default: navigator.tab = .settings
         }
     }
 }
 
-/// The full-width card at the top of Home.
-struct HeroCard: View {
-    @EnvironmentObject private var settings: AppSettings
+private struct HomeShelf: View {
+    enum Style { case personal, wide, poster }
+    let title: String
+    let caption: String
+    let games: [Game]
+    let style: Style
+    let browse: BrowseOptions?
     @Environment(\.reloadStyle) private var reload
-    let game: Game
-    let play: () -> Void
-
-    @Environment(\.verticalSizeClass) private var heightClass
-    @State private var availableWidth: CGFloat = 0
-
-    /// A width-derived 16:9 portrait hero, with a shallower ratio and tighter
-    /// limits in compact landscape. These are minimums: scaled content may
-    /// always make the complete card taller.
-    private var height: CGFloat {
-        let compact = heightClass == .compact
-        let lower: CGFloat = compact ? 180 : 190
-        let upper: CGFloat = compact ? 250 : 380
-        guard availableWidth > 0 else { return lower }
-        let proportional = availableWidth * (compact ? 0.42 : 0.88)
-        return min(max(proportional, lower), upper)
+    @Environment(\.dynamicTypeSize) private var size
+    @EnvironmentObject private var library: LibraryStore
+    private var width: CGFloat {
+        if size.isAccessibilitySize { return 222 }
+        switch style {
+        case .personal: return 154
+        case .wide: return 238
+        case .poster: return 136
+        }
     }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: Theme.heroRadius)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay {
-                    LinearGradient(
-                        stops: [.init(color: .black.opacity(0), location: 0.3),
-                                .init(color: .black.opacity(0.8), location: 1)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .clipShape(Theme.heroShape)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    if reload { ReloadHeading(text: title, size: 33) }
+                    else { Text(title).font(.title2.bold()) }
+                    Text(caption).font(.caption).foregroundStyle(.secondary)
                 }
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text(game.genre.uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(1.4)
-                    .foregroundStyle(.white.opacity(0.75))
-
-                Text(reload ? game.title.uppercased() : game.title)
-                    .font(reload ? ReloadInk.type(38) : .system(.largeTitle, design: .default).weight(.heavy))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-
-                HStack(spacing: 12) {
-                        Button(action: play) {
-                            HStack(spacing: Theme.iconLabelSpacing) {
-                                Image(systemName: "play.fill")
-                                    .frame(width: Theme.iconSlotWidth)
-                                Text("Play")
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(reload ? ReloadInk.red : settings.accent.color)
-                        .buttonBorderShape(.roundedRectangle(radius: reload ? 2 : 12))
-
-                        NavigationLink(value: game) {
-                            Text("Details")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 6)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
-                        .tint(.white)
+                Spacer(minLength: 0)
+                if let browse {
+                    Button { RootView.Navigator.shared.browse(browse) } label: {
+                        Label("All", systemImage: "arrow.up.right")
+                            .font(.subheadline.bold()).frame(minWidth: 60, minHeight: 44)
+                    }
+                    .accessibilityLabel("Browse all \(title)")
                 }
             }
-            .padding(20)
+            .padding(.horizontal, Theme.pageInset)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(games) { game in
+                        card(game)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+            .contentMargins(.horizontal, Theme.pageInset, for: .scrollContent)
         }
-        // The minimum belongs to the whole card, not just its artwork. Large
-        // titles and controls can increase it without escaping the surface.
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .bottomLeading)
-        .clipShape(RoundedRectangle(cornerRadius: reload ? 3 : Theme.heroRadius))
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { width in
-            availableWidth = width
+    }
+
+    private func detail(_ game: Game) -> String {
+        if style == .personal {
+            if library.isPinned(game) { return "Pinned" }
+            if library.isQueued(game) { return "Queued" }
+            if library.isFavorite(game) { return "Favorite" }
+            return "Recently played"
         }
+        if browse?.order == .latest, let date = game.discovery?.releaseDay { return date }
+        if browse?.filter == .rated, let rating = game.discovery?.rating {
+            return "★ " + String(format: "%.1f", rating) + " · " + game.genre
+        }
+        return game.discoveryCaption
+    }
+
+    private func card(_ game: Game) -> some View {
+        let landscape = style != .poster
+        let art = landscape ? game.heroURL ?? game.posterURL : game.posterURL ?? game.heroURL
+        return VStack(alignment: .leading, spacing: 5) {
+            ZStack(alignment: .bottomTrailing) {
+                NavigationLink(value: game) {
+                    GameArtwork(url: art, cornerRadius: 10, thumbnail: style != .wide)
+                        .frame(width: width, height: width * (landscape ? 0.6 : 1.34))
+                }
+                .accessibilityLabel(game.title)
+                .contextMenu { GameCommands(game: game) }
+                Button { StreamCoordinator.shared.play(game) } label: {
+                    Image(systemName: "play.fill")
+                        .foregroundStyle(.white).font(.subheadline.bold())
+                        .frame(width: 49, height: 44)
+                        .background(reload ? ReloadInk.red : .accentColor, in: InkCut(inset: 8))
+                }
+                .accessibilityLabel("Play \(game.title)")
+            }
+            Text(game.title).font(.subheadline.bold()).lineLimit(size.isAccessibilitySize ? nil : 2)
+            Text(detail(game)).font(.caption).foregroundStyle(reload ? ReloadInk.aqua : .secondary)
+                .lineLimit(size.isAccessibilitySize ? nil : 1)
+        }
+        .frame(width: width, alignment: .leading)
+        .buttonStyle(.plain)
     }
 }
