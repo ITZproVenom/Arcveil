@@ -279,6 +279,22 @@ extension DiscoveryIndex {
         }
         pool.shuffle(using: &rotation)
         if Task.isCancelled { return feed }
+        // Reserve the previous rotation before filling any specific shelf.
+        // Otherwise a narrow filter can keep recycling its few eligible hits
+        // even when the catalog has plenty of unexplored games.
+        if !previous.isEmpty {
+            let old = pool.filter { previous.contains($0.id.uppercased()) }
+            let oldNames = Set(old.compactMap { identities[$0.id.uppercased()] })
+            let oldGroups = Set(old.compactMap { $0.discovery?.group }.filter { !$0.isEmpty })
+            let fresh = pool.filter {
+                let id = $0.id.uppercased()
+                let name = identities[id] ?? ""
+                let group = $0.discovery?.group ?? ""
+                return !ids.contains(id) && !used.contains(name) && !oldNames.contains(name)
+                    && !oldGroups.contains(group) && !groups.contains(group)
+            }
+            if fresh.count >= min(20, max(2, pool.count / 3)) { pool = fresh }
+        }
         // Show artwork and the two playable galleries first. Keep a full
         // fallback pool for sparse markets and legacy offline caches.
         var buckets = Array(repeating: [Game](), count: 6)

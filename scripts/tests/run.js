@@ -155,7 +155,7 @@ try {
     run('swiftc', ['-O', path.join(root, 'GameStream', 'Models', 'Game.swift'),
                    path.join(root, 'GameStream', 'Services', 'Discovery.swift'),
                    path.join(root, 'GameStream', 'Services', 'XboxSearch.swift'),
-                   path.join(root, 'scripts', 'tests', 'discovery.swift'), '-o', discovery]);
+                   path.join(root, 'scripts', 'tests', 'discovery_checks.swift'), '-o', discovery]);
     console.log(run(discovery, []).trim());
     const catalog = path.join(outdir, 'market-checks');
     run('swiftc', [path.join(root, 'GameStream', 'Models', 'Game.swift'),

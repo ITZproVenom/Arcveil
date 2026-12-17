@@ -73,6 +73,14 @@ struct DiscoveryTests {
             precondition(feed.shelves.first(where: { $0.id == "free" })!.games.allSatisfy(GameFilter.free.accepts))
             precondition(feed.shelves.first(where: { $0.id == "rated" })!.games.allSatisfy(GameFilter.rated.accepts))
         }
+        // A scarce shelf must not force repeats during an otherwise fresh shuffle.
+        var thin = Array(games.prefix(210))
+        for n in thin.indices { thin[n].discovery?.free = n < 4 }
+        let limited = DiscoveryIndex(games: thin)
+        let rotation = limited.home(.init(), day: day, shuffle: 0)
+        let next = limited.home(.init(), day: day, shuffle: 1, previous: rotation.suggestedIDs)
+        precondition(rotation.suggestedIDs.isDisjoint(with: next.suggestedIDs))
+        precondition(next.suggestedIDs.count >= 30)
         let related = index.related(to: games[0])
         precondition(related.count == 12 && !related.contains(variant) && !related.contains(games[0]))
         precondition(related != index.related(to: games[7]))
