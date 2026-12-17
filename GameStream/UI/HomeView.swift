@@ -175,6 +175,12 @@ private struct LaunchPanel: View {
     }
 
     var body: some View {
+        if ink.alternate {
+            WorldHome(game: game, action: commands[0], launch: launch, random: random, browser: browser)
+        } else { original }
+    }
+
+    private var original: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 tools
@@ -299,7 +305,9 @@ private struct HomeShelf: View {
     @Environment(\.reloadStyle) private var reload
     @Environment(\.dynamicTypeSize) private var size
     @EnvironmentObject private var library: LibraryStore
+    @State private var expanded = false
     private var width: CGFloat {
+        if ink.comic { return style == .poster ? 166 : 254 }
         if size.isAccessibilitySize { return 222 }
         switch style {
         case .personal: return 154
@@ -328,6 +336,25 @@ private struct HomeShelf: View {
             }
             .padding(.horizontal, Theme.pageInset)
             .reloadEntry(.heading)
+            if ink.terminal {
+                VStack(spacing: 1) {
+                    ForEach(Array(games.prefix(expanded ? games.count : 3))) { game in
+                        DiscoveryRow(game: game, caption: detail(game))
+                    }
+                    if games.count > 3 {
+                        Button {
+                            expanded.toggle()
+                        } label: {
+                            Text(expanded ? "−  Collapse" : "+  Show \(games.count - 3) more")
+                                .font(.body.monospaced()).frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal, Theme.pageInset)
+            } else { strip }
+        }
+    }
+
+    private var strip: some View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(games) { game in
@@ -341,7 +368,6 @@ private struct HomeShelf: View {
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
             .contentMargins(.horizontal, Theme.pageInset, for: .scrollContent)
-        }
     }
 
     private func detail(_ game: Game) -> String {
@@ -376,11 +402,104 @@ private struct HomeShelf: View {
                 }
                 .accessibilityLabel("Play \(game.title)")
             }
-            Text(game.title).font(.subheadline.bold()).lineLimit(size.isAccessibilitySize ? nil : 2)
+            .border(ink.comic ? Color.white : .clear, width: 3)
+            .shadow(color: ink.comic ? .cyan : .clear, radius: 0, x: 3, y: 3)
+            Text(game.title).font(ink.comic ? ink.type(18) : .subheadline.bold()).lineLimit(size.isAccessibilitySize ? nil : 2)
             Text(detail(game)).font(.caption).foregroundStyle(reload ? ink.accent : .secondary)
                 .lineLimit(size.isAccessibilitySize ? nil : 1)
         }
         .frame(width: width, alignment: .leading)
         .buttonStyle(ReloadPress())
+    }
+}
+
+private struct WorldHome: View {
+    @Environment(\.menuInk) private var ink
+    @Environment(\.dynamicTypeSize) private var type
+    let game: Game?
+    let action: String
+    let launch: () -> Void
+    let random: () -> Void
+    let browser: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(ink.terminal ? "■  ARCVEIL   /   OS" : "ARCVEIL   #01")
+                    .font(ink.type(24)).lineLimit(1).minimumScaleFactor(0.65)
+                Spacer()
+                Button(action: random) { Image(systemName: "dice.fill").frame(width: 44, height: 44) }
+                    .disabled(game == nil).accessibilityLabel("Play a random game")
+                Button(action: browser) { Image(systemName: "safari.fill").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Open browser")
+            }
+            .padding(.horizontal, 10)
+            .foregroundStyle(ink.terminal ? ink.deep : .black)
+            .background(ink.accent)
+            .reloadEntry(.heading)
+            if ink.terminal {
+                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    GameArtwork(url: ink.theme.portrait, cornerRadius: 0)
+                        .frame(width: 115, height: 168).border(ink.paper)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("▸  SESSION").font(.caption.monospaced()).tracking(2)
+                        Text(game?.title ?? "Game catalog").font(.headline.monospaced()).lineLimit(type.isAccessibilitySize ? nil : 3)
+                        play
+                    }.padding(10).frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
+                        .background(ink.panel).border(ink.paper)
+                }.reloadEntry(.row)
+                HStack {
+                    shortcut("Files", "folder", 1)
+                    shortcut("Search", "magnifyingglass", 2)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    GameArtwork(url: ink.theme.portrait, cornerRadius: 0)
+                        .frame(maxWidth: .infinity).border(.white, width: 3).accessibilityHidden(true)
+                    VStack(spacing: 8) {
+                        if let game {
+                            NavigationLink(value: game) {
+                                GameCover(game: game, wide: true, cornerRadius: 0)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .overlay(alignment: .bottomLeading) {
+                                        Text(game.title).font(ink.type(19)).lineLimit(3)
+                                            .padding(5).foregroundStyle(.white).background(.black)
+                                    }
+                            }.border(.white, width: 3).accessibilityLabel(game.title)
+                        }
+                        play
+                    }.frame(maxWidth: .infinity).reloadEntry(.stamp, index: 2)
+                }
+                .frame(height: 246)
+                .shadow(color: ink.signal, radius: 0, x: 4, y: 5)
+                HStack {
+                    shortcut("Vault", "books.vertical.fill", 1)
+                    shortcut("Explore", "magnifyingglass", 2)
+                }.padding(.top, 5)
+            }
+        }
+        .buttonStyle(ReloadPress()).padding(.horizontal, Theme.pageInset).padding(.top, 10)
+    }
+
+    private var play: some View {
+        Button(action: launch) {
+            Label(action.uppercased(), systemImage: "play.fill")
+                .font(ink.type(22)).frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(.black).background(ink.accent)
+        }.rotationEffect(.degrees(ink.comic ? -4 : 0)).reloadEntry(.command, index: 1)
+    }
+
+    private func shortcut(_ name: String, _ symbol: String, _ index: Int) -> some View {
+        Button {
+            let nav = RootView.Navigator.shared
+            if index == 1 { nav.showLibrary() } else { nav.tab = .search }
+        } label: {
+            Label(name, systemImage: symbol).font(ink.type(20))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(.white).background(ink.comic ? ink.signal : ink.panel)
+                .border(ink.comic ? Color.white : ink.paper, width: ink.comic ? 3 : 1)
+        }.reloadEntry(.command, index: index + 1)
     }
 }

@@ -11,6 +11,9 @@ struct MenuThemeChecks {
         precondition(MenuTheme.persona5.portrait?.host == "persona.atlus.com")
         precondition(MenuTheme.persona5.portrait?.pathExtension == "png")
 
+        precondition(MenuTheme.nier.portrait?.host == "www.jp.square-enix.com")
+        precondition(MenuTheme.spider.portrait?.host == "www.sonypictures.com")
+        precondition(MenuTheme.allCases.filter(\.usesCustomMenu).count == 4)
         for source in MenuTheme.allCases {
             precondition(MenuTheme.saved(source.rawValue, legacyReload: true) == source)
             precondition(MenuTheme.saved(source.rawValue, legacyReload: false) == source)

@@ -10,11 +10,11 @@ struct ThemePicker: View {
                 let active = current.theme == theme
                 Button { choose?(theme) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: theme == .persona5 ? "star.fill" :
+                        Image(systemName: theme == .nier ? "terminal" : theme == .spider ? "hexagon.fill" : theme == .persona5 ? "star.fill" :
                                 theme == .reload ? "moon.stars.fill" : "circle.lefthalf.filled")
                             .font(.title2.bold())
                             .frame(width: 30)
-                        Text(theme.title)
+                        Text(theme.title).lineLimit(1).minimumScaleFactor(0.65)
                             .font(.headline.bold())
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
@@ -55,6 +55,8 @@ struct ThemePicker: View {
                     CutStar().stroke(.white.opacity(0.36), lineWidth: 5)
                         .frame(width: 83, height: 83).rotationEffect(.degrees(16)).offset(x: -18, y: 4)
                 }
+        case .nier, .spider:
+            WorldTexture(ink: MenuInk(theme: theme))
         case .classic:
             LinearGradient(colors: [Color(white: 0.12), Color(white: 0.32)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -76,7 +78,9 @@ struct ThemeCurtain: View {
     var body: some View {
         GeometryReader { geo in
             if change.motion == .full {
-                wipe(size: geo.size)
+                if ink.alternate {
+                    WorldTransition(ink: ink, phase: phase, stamped: stamped)
+                } else { wipe(size: geo.size) }
             } else {
                 color.opacity(phase == 0 ? 1 : 0)
             }
@@ -147,6 +151,7 @@ struct ThemeCurtain: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 9, dash: [3, 8])).padding(15)
                 Circle().fill(ink.deep).padding(32)
             }.frame(width: side, height: side)
+        case .nier, .spider: EmptyView()
         case .classic:
             RoundedRectangle(cornerRadius: side * 0.24)
                 .stroke(.white, lineWidth: 8)
@@ -178,5 +183,124 @@ struct ThemeCurtain: View {
             // Always release the interaction shield on interruption.
             finish()
         }
+    }
+}
+
+struct WorldTexture: View {
+    let ink: MenuInk
+    var body: some View {
+        LinearGradient(colors: [ink.panel, ink.deep, ink.comic ? Color.indigo.opacity(0.7) : ink.deep],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .background(ink.deep)
+            .overlay {
+                Canvas { context, size in
+                    var marks = Path()
+                    if ink.terminal {
+                        for x in stride(from: CGFloat.zero, to: size.width, by: 24) {
+                            marks.addRect(CGRect(x: x, y: 0, width: 0.5, height: size.height))
+                        }
+                        for y in stride(from: CGFloat.zero, to: size.height, by: 24) {
+                            marks.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
+                        }
+                    } else {
+                        for y in stride(from: CGFloat.zero, to: size.height, by: 12) {
+                            let d = 1 + 4 * y / max(size.height, 1)
+                            for x in stride(from: CGFloat(Int(y / 12) % 2 * 6), to: size.width, by: 12) {
+                                marks.addEllipse(in: CGRect(x: x, y: y, width: d, height: d))
+                            }
+                        }
+                    }
+                    context.fill(marks, with: .color(.white.opacity(ink.terminal ? 0.12 : 0.14)))
+                }
+            }
+    }
+}
+
+struct WorldDrift: View {
+    @Environment(\.interfaceMotion) private var motion
+    let ink: MenuInk
+    let duration: Double
+    @State private var end = false
+    var body: some View {
+        if duration > 0 && motion == .full {
+            GeometryReader { geo in
+                LinearGradient(colors: [.clear, (ink.terminal ? ink.paper : Color.cyan).opacity(0.12), .clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 90)
+                    .rotationEffect(.degrees(ink.comic ? -26 : 0))
+                    .offset(y: end ? geo.size.height + 180 : -260)
+                    .onAppear {
+                        end = false
+                        withAnimation(.linear(duration: max(5, duration / 2)).repeatForever(autoreverses: false)) { end = true }
+                    }
+            }
+        }
+    }
+}
+
+struct WorldTransition: View {
+    let ink: MenuInk
+    let phase: CGFloat
+    let stamped: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                if ink.terminal {
+                    ForEach(0..<10, id: \.self) { i in
+                        ink.paper
+                            .frame(width: w, height: h / 10 + 2)
+                            .overlay(alignment: .bottom) { Divider().background(ink.deep.opacity(0.25)) }
+                            .offset(x: phase * w * (i.isMultiple(of: 2) ? 1.05 : -1.24),
+                                    y: h * (CGFloat(i) - 4.5) / 10)
+                    }
+                    VStack(spacing: 14) {
+                        Text("■  SYSTEM   /   ONLINE").font(.system(.headline, design: .monospaced))
+                        HStack(spacing: 3) {
+                            ForEach(0..<16, id: \.self) { i in
+                                Rectangle().frame(width: 11, height: 7).scaleEffect(y: stamped ? 1 : 0)
+                                    .animation(.easeOut(duration: 0.08).delay(Double(i) * 0.012), value: stamped)
+                            }
+                        }
+                    }
+                    .foregroundStyle(ink.deep).opacity(stamped ? 1 : 0)
+                } else {
+                    ForEach(0..<3, id: \.self) { i in
+                        Rectangle().fill([Color.cyan, ink.signal, ink.deep][i])
+                            .frame(width: w + 4, height: h + 4)
+                            .rotation3DEffect(.degrees(Double(phase) * (95 + Double(i) * 11)),
+                                              axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.35)
+                            .opacity(phase == 0 ? 1 : 0)
+                    }
+                    ZStack {
+                        ForEach(0..<6, id: \.self) { i in
+                            WorldHex().stroke(i.isMultiple(of: 2) ? Color.cyan : ink.signal, lineWidth: 6)
+                                .scaleEffect(stamped ? 0.5 + CGFloat(i) * 0.36 : 0.01)
+                                .rotationEffect(.degrees(stamped ? Double(i * 7) : -55))
+                        }
+                        Text("THWIP!").font(ink.type(72)).foregroundStyle(.yellow)
+                            .shadow(color: ink.signal, radius: 0, x: 5, y: 5)
+                            .rotationEffect(.degrees(-12))
+                    }
+                    .frame(width: min(w,h), height: min(w,h))
+                    .scaleEffect(stamped ? 1 : 0.05).opacity(stamped ? 1 : 0)
+                }
+            }
+            .frame(width: w, height: h).clipped()
+        }
+    }
+}
+
+struct WorldHex: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        for i in 0..<6 {
+            let a = CGFloat(i) * .pi / 3
+            let point = CGPoint(x: rect.midX + cos(a) * rect.width / 2, y: rect.midY + sin(a) * rect.height / 2)
+            if i == 0 { p.move(to: point) } else { p.addLine(to: point) }
+        }
+        p.closeSubpath()
+        return p
     }
 }

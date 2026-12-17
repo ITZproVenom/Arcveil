@@ -9,7 +9,9 @@ struct ReloadDial: View {
 
     var body: some View {
         ZStack {
-            if ink.phantom {
+            if ink.alternate {
+                WorldBeacon(ink: ink, animate: motion == .full).id(motion)
+            } else if ink.phantom {
                 PhantomDial(size: size).id(motion)
             } else {
                 Circle().stroke(ink.accent.opacity(0.3), lineWidth: 1)
@@ -145,7 +147,7 @@ struct ReloadLaunchPanel: View {
         ZStack {
             Tide()
                 .overlay {
-                    InkCut(inset: 80).fill(ink.shade.opacity(0.23))
+                    InkCut(inset: 80).fill(ink.shade.opacity(ink.alternate ? 0 : 0.23))
                         .frame(height: 155).rotationEffect(.degrees(-12))
                 }
                 .ignoresSafeArea()
@@ -154,8 +156,13 @@ struct ReloadLaunchPanel: View {
                 let stack = layout.wide ? AnyLayout(HStackLayout(spacing: 28)) : AnyLayout(VStackLayout(spacing: 26))
                 ScrollView {
                     stack {
-                        emblem(layout.diameter)
-                        summary
+                        if ink.alternate {
+                            WorldConnection(ink: ink, diameter: layout.diameter, game: game,
+                                            detail: detail, stage: stage, message: message)
+                        } else {
+                            emblem(layout.diameter)
+                            summary
+                        }
                     }
                     .padding(22)
                     .frame(maxWidth: layout.wide ? 750 : 470)
@@ -228,5 +235,98 @@ struct ReloadLaunchPanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(index < stage ? "Complete" : current ? "Current" : "Waiting")
         .reloadEntry(.row, index: index + 1)
+    }
+}
+
+struct WorldPulse: View {
+    let ink: MenuInk
+    let reverse: Bool
+    @State private var done = false
+    var body: some View {
+        GeometryReader { geo in
+            if ink.terminal {
+                Rectangle().fill(ink.paper).frame(height: 2)
+                    .shadow(color: ink.paper, radius: 7)
+                    .offset(y: done == reverse ? -10 : geo.size.height + 10)
+            } else {
+                ForEach(0..<3, id: \.self) { i in
+                    WorldHex().stroke(i == 1 ? ink.signal : Color.cyan, lineWidth: 6)
+                        .scaleEffect(done ? 2.5 : 0.1 + CGFloat(i) * 0.18)
+                        .rotationEffect(.degrees(done ? (reverse ? -42 : 42) : 0))
+                }.opacity(done ? 0 : 0.65)
+            }
+        }.onAppear { withAnimation(.easeOut(duration: 0.33)) { done = true } }
+    }
+}
+
+private struct WorldBeacon: View {
+    let ink: MenuInk
+    let animate: Bool
+    @State private var running = false
+    var body: some View {
+        ZStack {
+            if ink.terminal {
+                Rectangle().stroke(ink.paper, style: StrokeStyle(lineWidth: 1, dash: [3, 4])).padding(4)
+                Rectangle().trim(from: 0, to: 0.25).stroke(ink.paper, lineWidth: 3)
+                    .rotationEffect(.degrees(running ? 360 : 0))
+                    .padding(11)
+            } else {
+                ForEach(0..<3, id: \.self) { i in
+                    WorldHex().stroke([Color.cyan, ink.signal, Color.yellow][i], lineWidth: 4)
+                        .padding(CGFloat(i) * 4)
+                        .rotationEffect(.degrees(running ? (i == 1 ? -120 : 120) : 0))
+                }
+            }
+        }.onAppear {
+            if animate {
+                withAnimation(.linear(duration: ink.comic ? 3 : 6).repeatForever(autoreverses: false)) { running = true }
+            }
+        }
+    }
+}
+
+private struct WorldConnection: View {
+    @Environment(\.interfaceMotion) private var motion
+    let ink: MenuInk
+    let diameter: CGFloat
+    let game: Game?
+    let detail: String
+    let stage: Int
+    let message: String
+
+    var body: some View {
+        ZStack {
+            ReloadDial(size: diameter)
+            if let game {
+                GameCover(game: game, cornerRadius: 0)
+                    .frame(width: diameter * 0.42, height: diameter * 0.56)
+                    .border(.white, width: 2)
+                    .rotationEffect(.degrees(ink.comic ? -7 : 0))
+            }
+        }.accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(ink.terminal ? "■  NETWORK   /   \(stage + 1)" : "CHAPTER 0\(stage + 1)")
+                .font(ink.type(22)).foregroundStyle(ink.accent).contentTransition(.numericText())
+            ReloadHeading(text: detail, size: 28)
+            ForEach(0..<3, id: \.self) { index in
+                let active = stage == index
+                HStack {
+                    Image(systemName: stage > index ? "checkmark" : active ? "play.fill" : "square")
+                    Text(["Prepare", "Connect to Xbox", "Start game"][index])
+                    Spacer()
+                }
+                .font(ink.terminal ? .body.monospaced() : .headline.italic())
+                .padding(9).foregroundStyle(active ? ink.deep : Color.white)
+                .background(active ? ink.accent : ink.panel)
+                .border(ink.comic ? Color.white : ink.paper, width: ink.comic ? 2 : 1)
+                .rotationEffect(.degrees(ink.comic && active ? -3 : 0))
+                .offset(x: active && motion == .full ? 8 : 0)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(active ? "Current" : stage > index ? "Complete" : "Waiting")
+                .reloadEntry(.row, index: index)
+            }
+            Text(message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+        }.animation(motion.feedback, value: stage)
     }
 }

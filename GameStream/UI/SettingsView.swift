@@ -40,7 +40,7 @@ enum SystemPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .account: "sign out login session profile microsoft xbox browser gamertag"
-        case .appearance: "reload persona 3 5 phantom royal classic themes intro opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
+        case .appearance: "nier automata spider verse comic terminal reload persona 3 5 phantom royal classic themes intro opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
         case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
         case .player: "bx player native controls legacy standard reinstall menus style restore"
         case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
@@ -111,7 +111,9 @@ struct SettingsView: View {
 
     private func group(_ title: String, _ pages: [SystemPage]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            if reload {
+            if ink.alternate {
+                ReloadHeading(text: ink.terminal ? "▣  " + title : title, size: 26)
+            } else if reload {
                 Text(title.uppercased()).font(ink.type(25)).foregroundStyle(.black)
                     .padding(.horizontal, 16).background {
                         InkCut(inset: 7).fill(ink.accent)
@@ -136,10 +138,12 @@ struct SettingsView: View {
                     .background(reload ? ink.panel : Color.primary.opacity(0.06),
                                 in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
                     .overlay(alignment: .trailing) {
-                        if reload { InkCut(inset: 5).fill(ink.edge).frame(width: 7).frame(height: 30).accessibilityHidden(true) }
+                        if reload && !ink.alternate { InkCut(inset: 5).fill(ink.edge).frame(width: 7).frame(height: 30).accessibilityHidden(true) }
                     }
                     .contentShape(Rectangle())
                 }.buttonStyle(ReloadPress())
+                    .overlay { Rectangle().stroke(ink.comic ? Color.white : .clear, lineWidth: 2).allowsHitTesting(false) }
+                    .padding(.leading, ink.comic && index.isMultiple(of: 2) ? 14 : 0)
                     .reloadEntry(.row, index: index + 1)
             }
         }.padding(.top, 4)
@@ -402,9 +406,9 @@ private struct AppearancePreferences: View {
                     if let url = ink.theme.portrait { _ = await PosterCache.shared.image(for: url) }
                 }
             if let page = ink.theme.artworkPage {
-                Link(ink.phantom ? "Persona 5 Royal artwork · © ATLUS / SEGA" : "Persona 3 Reload artwork · © ATLUS / SEGA",
+                Link(ink.terminal ? "NieR:Automata · SQUARE ENIX" : ink.comic ? "Across the Spider-Verse · Sony Pictures" : ink.phantom ? "Persona 5 Royal artwork · © ATLUS / SEGA" : "Persona 3 Reload artwork · © ATLUS / SEGA",
                      destination: page).font(.footnote)
-                Hint("The portrait loads from \(page.host ?? "ATLUS") and is cached on this device.")
+                Hint("The artwork loads from \(page.host ?? "ATLUS") and is cached on this device.")
             }
         }
         OptionGroup("Interface") {

@@ -372,7 +372,7 @@ private struct BrowseIndex: View {
                             .foregroundStyle(reload ? (ink.phantom && option != .all ? Color.white : .black) : .primary)
                             .padding(.horizontal, 16).frame(minHeight: 48)
                             .background(reload ? (option == .all ? Color.white : ink.edge) : Color.primary.opacity(0.1),
-                                        in: InkCut(inset: 8))
+                                        in: InkCut(inset: ink.alternate ? 0 : 8))
                     }.buttonStyle(ReloadPress())
                 }
             }
@@ -380,9 +380,16 @@ private struct BrowseIndex: View {
         if !index.genres.isEmpty {
             if reload { ReloadHeading(text: "Genres", size: 32).reloadEntry(.heading) }
             else { Text("Genres").font(.title2.bold()) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 248 : 134), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: ink.terminal ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 248 : 134), spacing: 12)], spacing: 12) {
                 ForEach(Array(index.genres.enumerated()), id: \.element.id) { position, genre in
                     Button { choose(BrowseOptions(genre: genre.id)) } label: {
+                        if ink.terminal {
+                            HStack {
+                                Text(genre.id).multilineTextAlignment(.leading)
+                                Spacer()
+                                Text("[ \(genre.count) ]")
+                            }.font(.body.monospaced()).padding().foregroundStyle(ink.deep).background(ink.paper)
+                        } else {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(genre.count)").font(.caption.bold().monospacedDigit())
                                 .foregroundStyle(.black).padding(.horizontal, 9).padding(.vertical, 2)
@@ -401,6 +408,7 @@ private struct BrowseIndex: View {
                         .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : 14))
                         .overlay(alignment: .bottom) {
                             if reload { Rectangle().fill(ink.edge).frame(height: 2) }
+                        }
                         }
                     }.buttonStyle(ReloadPress())
                         .reloadEntry(.tile, index: min(3, position))

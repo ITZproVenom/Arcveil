@@ -23,7 +23,11 @@ struct IndexHeading: View {
                     .reloadEntry(.row, index: 2)
             }
             Spacer(minLength: 0)
-            if reload {
+            if ink.alternate {
+                Text(ink.terminal ? "[ " + number + " ]" : "#" + number)
+                    .font(ink.type(28)).foregroundStyle(ink.accent)
+                    .rotationEffect(.degrees(ink.comic ? 9 : 0))
+            } else if reload {
                 Text(number).font(ink.type(49))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 14)
@@ -93,7 +97,7 @@ struct IndexField: View {
                     Image(systemName: "arrow.right").font(.headline.bold())
                         .foregroundStyle(.white)
                         .frame(width: 52, height: 48)
-                        .background(reload ? ink.signal : Color.accentColor, in: InkCut(inset: reload ? 9 : 0))
+                        .background(reload ? ink.signal : Color.accentColor, in: InkCut(inset: reload && !ink.alternate ? 9 : 0))
                 }
                 .accessibilityLabel("Search Xbox")
             }
@@ -110,7 +114,7 @@ struct IndexField: View {
                     .fill(focus.wrappedValue ? ink.edge : ink.shade)
                     .offset(x: 3, y: focus.wrappedValue && motion == .full ? 5 : 3)
                     .animation(motion.feedback, value: focus.wrappedValue)
-                RoundedRectangle(cornerRadius: 2).fill(.white)
+                RoundedRectangle(cornerRadius: 2).fill(ink.terminal ? ink.paper : .white)
                     .overlay(alignment: .bottomLeading) {
                         if motion == .full {
                             Rectangle().fill(ink.shade).frame(height: 2)
@@ -179,14 +183,17 @@ struct DiscoveryRow: View {
                 Image(systemName: "play.fill").font(.headline)
                     .foregroundStyle(reload ? .black : Color.white)
                     .frame(width: 50, height: 44)
-                    .background(reload ? Color.white : .accentColor, in: InkCut(inset: 8))
+                    .background(reload ? Color.white : .accentColor, in: InkCut(inset: ink.alternate ? 0 : 8))
             }
             .accessibilityLabel("Play \(game.title)")
         }
         .buttonStyle(ReloadPress()).padding(7)
         .background(reload ? ink.panel : Color.primary.opacity(0.06),
                     in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
-        .reloadEntry(.row)
+        .overlay(alignment: .leading) {
+            if ink.terminal { Rectangle().fill(ink.paper).frame(width: 2) }
+            if ink.comic { Rectangle().stroke(.white, lineWidth: 2) }
+        }.reloadEntry(.row)
     }
 }
 
