@@ -192,36 +192,38 @@ struct LibraryView: View {
             sort = .custom
             collectionOverview = false
         } label: {
-            if ink.terminal {
-                HStack {
-                    Image(systemName: item.icon)
-                    Text(item.title.uppercased()).font(.body.monospaced())
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                }.padding().foregroundStyle(ink.deep).background(ink.paper)
-            } else {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: item.icon).font(.title3.weight(.semibold))
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+            Group {
+                if ink.terminal {
+                    HStack {
+                        Image(systemName: item.icon)
+                        Text(item.title.uppercased()).font(.body.monospaced())
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }.padding().foregroundStyle(ink.deep).background(ink.paper)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: item.icon).font(.title3.weight(.semibold))
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                        }
+                        .foregroundStyle(.white.opacity(0.9))
+                        Spacer(minLength: 8)
+                        Text(reload ? item.title.uppercased() : item.title)
+                            .font(reload ? ink.type(featured ? 34 : 26) : (featured ? .title2.weight(.heavy) : .headline.weight(.bold)))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(collectionCount(item))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: featured ? 152 : 128, alignment: .leading)
+                    .background { ArcveilArt(name: collectionArt(item)) }
+                    .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : Theme.cardRadius))
+                    .border(ink.comic ? Color.white : .clear, width: 3)
+                    .rotationEffect(.degrees(ink.comic ? (featured ? -1 : 2) : 0))
                 }
-                .foregroundStyle(.white.opacity(0.9))
-                Spacer(minLength: 8)
-                Text(reload ? item.title.uppercased() : item.title)
-                    .font(reload ? ink.type(featured ? 34 : 26) : (featured ? .title2.weight(.heavy) : .headline.weight(.bold)))
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(collectionCount(item))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.8))
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: featured ? 152 : 128, alignment: .leading)
-            .background { ArcveilArt(name: collectionArt(item)) }
-            .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : Theme.cardRadius))
-            .border(ink.comic ? Color.white : .clear, width: 3)
-            .rotationEffect(.degrees(ink.comic ? (featured ? -1 : 2) : 0))
             }
             .contentShape(Rectangle())
         }
