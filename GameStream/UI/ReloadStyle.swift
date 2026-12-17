@@ -107,6 +107,13 @@ struct CommandStyle: ButtonStyle {
 }
 
 struct ReloadDock: View {
+    private static let expandedButton: CGFloat = 48
+    private static let compactButton: CGFloat = 44
+    private static let expandedInset: CGFloat = 4
+    private static let compactInset: CGFloat = 2
+    static let expandedHeight = expandedButton + 2 * expandedInset
+    static let compactHeight = compactButton + 2 * compactInset
+
     let selected: RootView.MainTab
     let compact: Bool
     let resume: Bool
@@ -121,12 +128,13 @@ struct ReloadDock: View {
             if compact && resume { ResumeAccessory(compact: true) }
         }
         .padding(.horizontal, compact ? 10 : 6)
-        .padding(.vertical, compact ? 2 : 4)
+        .padding(.vertical, compact ? Self.compactInset : Self.expandedInset)
         .frame(maxWidth: compact ? (resume ? 308 : 264) : .infinity)
         .background {
             if compact {
                 InkCut(inset: 9).fill(ReloadInk.panel)
-                    .overlay { InkCut(inset: 9).stroke(ReloadInk.aqua.opacity(0.65), lineWidth: 1) }
+                    .overlay { InkCut(inset: 9).stroke(ReloadInk.aqua, lineWidth: 1) }
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
             } else {
                 ReloadInk.deep.overlay(alignment: .top) { Rectangle().fill(ReloadInk.aqua).frame(height: 2) }
             }
@@ -142,7 +150,7 @@ struct ReloadDock: View {
                         .lineLimit(1).minimumScaleFactor(0.64)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 48)
+            .frame(maxWidth: .infinity, minHeight: compact ? Self.compactButton : Self.expandedButton)
             .foregroundStyle(selected == tab ? Color.black : ReloadInk.aqua)
             .background {
                 if selected == tab {
