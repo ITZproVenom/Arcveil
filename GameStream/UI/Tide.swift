@@ -2,14 +2,21 @@ import SwiftUI
 import UIKit
 
 struct Tide: View {
+    @Environment(\.menuInk) private var ink
     var bright = false
     var moving = false
 
     var body: some View {
-        LinearGradient(colors: bright
-            ? [ReloadInk.aqua, Color(red: 0, green: 0.46, blue: 0.95), ReloadInk.blue, Color(red: 0.01, green: 0.05, blue: 0.64)]
-            : [Color(red: 0.01, green: 0.27, blue: 0.62), ReloadInk.panel, ReloadInk.deep, Color(red: 0, green: 0.02, blue: 0.12)],
-            startPoint: .top, endPoint: .bottom)
+        Group {
+            if ink.phantom {
+                PhantomBackdrop(bright: bright)
+            } else {
+                LinearGradient(colors: bright
+                    ? [ink.accent, Color(red: 0, green: 0.46, blue: 0.95), ink.shade, Color(red: 0.01, green: 0.05, blue: 0.64)]
+                    : [Color(red: 0.01, green: 0.27, blue: 0.62), ink.panel, ink.deep, Color(red: 0, green: 0.02, blue: 0.12)],
+                    startPoint: .top, endPoint: .bottom)
+            }
+        }
             .overlay {
                 if moving { WaterSurface(bright: bright) }
             }
@@ -20,6 +27,7 @@ struct Tide: View {
 }
 
 private struct WaterSurface: View {
+    @Environment(\.menuInk) private var ink
     let bright: Bool
     @AppStorage("appearance.reloadMotion") private var motion = AppSettings.BackgroundMotion.gentle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,7 +38,14 @@ private struct WaterSurface: View {
 
     var body: some View {
         let animate = visible && phase == .active && !playing && !reduceMotion && !lowPower
-        WaterLayers(bright: bright, duration: animate ? motion.duration : 0)
+        let duration = animate ? motion.duration : 0
+        Group {
+            if ink.phantom {
+                PhantomDrift(duration: duration, bright: bright).id(duration)
+            } else {
+                WaterLayers(bright: bright, duration: duration)
+            }
+        }
             .onAppear {
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
                 visible = true

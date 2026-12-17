@@ -162,6 +162,7 @@ struct AuroraBackground: View {
 
 /// Applies the user's card treatment consistently to reusable content surfaces.
 struct CardSurfaceModifier<S: Shape>: ViewModifier {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.colorScheme) private var scheme
@@ -171,9 +172,9 @@ struct CardSurfaceModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         if reload {
             content
-                .background(ReloadInk.panel, in: InkCut(inset: 7))
+                .background(ink.panel, in: InkCut(inset: 7))
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(ReloadInk.aqua).frame(width: 3).padding(.vertical, 7)
+                    Rectangle().fill(ink.edge).frame(width: 3).padding(.vertical, 7)
                         .allowsHitTesting(false)
                 }
         } else {
@@ -281,6 +282,7 @@ struct StatChip: View {
 
 /// A selectable capsule, used for genres and library filters.
 struct FilterChip: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let title: String
     let isSelected: Bool
@@ -291,10 +293,10 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             Text(reload ? title.uppercased() : title)
-                .font(reload ? ReloadInk.type(19) : .subheadline.weight(.semibold))
+                .font(reload ? ink.type(19) : .subheadline.weight(.semibold))
                 .padding(.horizontal, Theme.space12)
                 .padding(.vertical, Theme.space8)
-                .foregroundStyle(reload ? (isSelected ? Color.black : ReloadInk.aqua) : (isSelected ? settings.accent.color : Color.primary))
+                .foregroundStyle(reload ? (isSelected ? Color.black : ink.accent) : (isSelected ? settings.accent.color : Color.primary))
                 // The chip was thirty-eight points tall, which is under
                 // Apple's minimum: a filter is tapped one-handed, so the
                 // target is given the height a finger can find.
@@ -304,8 +306,8 @@ struct FilterChip: View {
         .buttonStyle(.plain)
         .background {
             if reload {
-                InkCut().fill(isSelected ? Color.white : ReloadInk.panel)
-                    .shadow(color: isSelected ? ReloadInk.red : .clear, radius: 0, x: 3, y: 2)
+                InkCut().fill(isSelected ? Color.white : ink.panel)
+                    .shadow(color: isSelected ? ink.signal : .clear, radius: 0, x: 3, y: 2)
             } else {
                 Capsule().fill(isSelected ? settings.accent.color.opacity(0.16) : Color.primary.opacity(0.045))
                     .overlay(Capsule().stroke(isSelected ? settings.accent.color.opacity(0.7) : Color.primary.opacity(0.08)))
@@ -317,6 +319,7 @@ struct FilterChip: View {
 
 /// The title above every section, with an optional trailing action.
 struct SectionHeader: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let title: String
     var subtitle: String?
@@ -328,7 +331,7 @@ struct SectionHeader: View {
             VStack(alignment: .leading, spacing: Theme.space4) {
                 if reload {
                     HStack(spacing: 6) {
-                        InkCut(inset: 4).fill(ReloadInk.red).frame(width: 10, height: 22)
+                        InkCut(inset: 4).fill(ink.signal).frame(width: 10, height: 22)
                         ReloadHeading(text: title, size: 27)
                     }
                     .reloadEntry(.heading)
@@ -354,6 +357,7 @@ struct SectionHeader: View {
 
 /// Editorial page heading shared by the main destinations.
 struct ArcveilPageHeader: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let eyebrow: String
     let title: String
@@ -363,14 +367,14 @@ struct ArcveilPageHeader: View {
             if reload {
                 Text(eyebrow.uppercased()).font(.caption2.bold().italic()).tracking(1.4)
                     .foregroundStyle(.black).padding(.horizontal, 14).padding(.vertical, 4)
-                    .background(ReloadInk.aqua, in: InkCut())
+                    .background(ink.accent, in: InkCut())
                     .accessibilityHidden(true)
                     .reloadEntry(.heading)
                 ReloadHeading(text: title, size: 44)
                     .padding(.horizontal, 12)
-                    .background(ReloadInk.blue, in: InkCut())
+                    .background(ink.shade, in: InkCut())
                     .overlay(alignment: .leading) {
-                        InkCut().fill(ReloadInk.red).frame(width: 10).offset(x: -3)
+                        InkCut().fill(ink.signal).frame(width: 10).offset(x: -3)
                     }
                     .rotationEffect(.degrees(-2), anchor: .leading)
                     .padding(.top, 5)

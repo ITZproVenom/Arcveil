@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-private enum SystemPage: String, CaseIterable, Identifiable {
+enum SystemPage: String, CaseIterable, Identifiable {
     case account = "Account"
     case appearance = "Appearance"
     case streaming = "Streaming"
@@ -40,7 +40,7 @@ private enum SystemPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .account: "sign out login session profile microsoft xbox browser gamertag"
-        case .appearance: "reload intro persona opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
+        case .appearance: "reload persona 3 5 phantom royal classic themes intro opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
         case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
         case .player: "bx player native controls legacy standard reinstall menus style restore"
         case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
@@ -58,7 +58,9 @@ private enum SystemPage: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
+    @Environment(\.menuInk) private var ink
     @Binding var showingBrowser: Bool
+    @Binding var path: [SystemPage]
     var onBetaDebug: () -> Void = {}
     @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var settings: AppSettings
@@ -75,7 +77,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     IndexHeading(title: reload ? "System" : "Settings", number: "05",
@@ -110,10 +112,10 @@ struct SettingsView: View {
     private func group(_ title: String, _ pages: [SystemPage]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             if reload {
-                Text(title.uppercased()).font(ReloadInk.type(25)).foregroundStyle(.black)
+                Text(title.uppercased()).font(ink.type(25)).foregroundStyle(.black)
                     .padding(.horizontal, 16).background {
-                        InkCut(inset: 7).fill(ReloadInk.aqua)
-                            .shadow(color: ReloadInk.blue, radius: 0, x: 3, y: 3)
+                        InkCut(inset: 7).fill(ink.accent)
+                            .shadow(color: ink.shade, radius: 0, x: 3, y: 3)
                     }
                     .accessibilityAddTraits(.isHeader)
                     .reloadEntry(.heading)
@@ -131,10 +133,10 @@ struct SettingsView: View {
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, minHeight: 60)
-                    .background(reload ? ReloadInk.panel : Color.primary.opacity(0.06),
+                    .background(reload ? ink.panel : Color.primary.opacity(0.06),
                                 in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
                     .overlay(alignment: .trailing) {
-                        if reload { InkCut(inset: 5).fill(ReloadInk.aqua).frame(width: 7).frame(height: 30).accessibilityHidden(true) }
+                        if reload { InkCut(inset: 5).fill(ink.edge).frame(width: 7).frame(height: 30).accessibilityHidden(true) }
                     }
                     .contentShape(Rectangle())
                 }.buttonStyle(ReloadPress())
@@ -146,7 +148,7 @@ struct SettingsView: View {
     private func summary(_ page: SystemPage) -> String {
         switch page {
         case .account: return auth.state.gamertag ?? "Xbox session"
-        case .appearance: return reload ? "Reload · Opening animation" : settings.theme.title + " · " + settings.accent.title
+        case .appearance: return reload ? ink.theme.title : "Classic · " + settings.theme.title
         case .streaming: return settings.quality.title + " · " + (settings.maxBitrateMbps == 0 ? "Unlimited" : "\(settings.maxBitrateMbps) Mbps")
         case .player: return settings.legacyBetterXCloud ? "Legacy player" : "Player and menu options"
         case .picture: return settings.enhancerEnabled ? "Codec and image adjustments" : "Enhancements off"
@@ -262,6 +264,7 @@ private struct PreferenceScreen: View {
 }
 
 private struct OptionGroup<Content: View>: View {
+    @Environment(\.menuInk) private var ink
     let title: String
     let content: Content
     @Environment(\.reloadStyle) private var reload
@@ -274,8 +277,8 @@ private struct OptionGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(reload ? title.uppercased() : title)
-                .font(reload ? ReloadInk.type(25) : .headline)
-                .foregroundStyle(reload ? ReloadInk.aqua : .primary)
+                .font(reload ? ink.type(25) : .headline)
+                .foregroundStyle(reload ? ink.accent : .primary)
                 .accessibilityAddTraits(.isHeader)
             Divider()
             content
@@ -387,20 +390,29 @@ private struct AccountPreferences: View {
 private struct AppearancePreferences: View {
     @AppStorage("appearance.interfaceMotion") private var animationLevel = InterfaceMotion.full
     @AppStorage("appearance.reloadMotion") private var motion = AppSettings.BackgroundMotion.gentle
-    @AppStorage("appearance.reload") private var reload = true
+    @Environment(\.menuInk) private var ink
+    @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
+        OptionGroup("Theme") {
+            ThemePicker()
+                .task(id: ink.theme) {
+                    // Warm only the chosen portrait while Appearance is visible.
+                    if let url = ink.theme.portrait { _ = await PosterCache.shared.image(for: url) }
+                }
+            if let page = ink.theme.artworkPage {
+                Link(ink.phantom ? "Persona 5 Royal artwork · © ATLUS / SEGA" : "Persona 3 Reload artwork · © ATLUS / SEGA",
+                     destination: page).font(.footnote)
+                Hint("The portrait loads from \(page.host ?? "ATLUS") and is cached on this device.")
+            }
+        }
         OptionGroup("Interface") {
-            Toggle("Reload theme", isOn: $reload)
             Toggle("Opening animation", isOn: $settings.launchIntro)
+            Choice("Interface motion", $animationLevel, title: \.title)
             if reload {
-                Choice("Interface motion", $animationLevel, title: \.title)
                 Choice("Background motion", $motion, title: \.title)
                 Hint("Full adds animated menus, transitions and launch effects. Subtle keeps short fades and tap feedback. Motion pauses during play, in Low Power Mode and with Reduce Motion.")
-                Link("Persona 3 Reload artwork · © ATLUS / SEGA", destination: ReloadPortrait.source)
-                    .font(.footnote)
-                Hint("The portrait loads from p3re.jp and is cached on this device. Switch off Reload for the classic theme.")
             }
         }
         if !reload {

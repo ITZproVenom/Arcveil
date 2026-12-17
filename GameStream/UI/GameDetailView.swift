@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GameDetailView: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
     let game: Game
@@ -106,7 +107,7 @@ struct GameDetailView: View {
                     Text("CLOUD PLAY").font(.caption2.weight(.heavy).monospaced())
                         .tracking(2).foregroundStyle(.tint)
                     Text(reload ? game.title.uppercased() : game.title)
-                        .font(reload ? ReloadInk.type(32) : .title.weight(.heavy))
+                        .font(reload ? ink.type(32) : .title.weight(.heavy))
                         .fixedSize(horizontal: false, vertical: true)
                     Text(game.genre).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -129,13 +130,13 @@ struct GameDetailView: View {
                     stream.play(game)
                 } label: {
                     Label(reload ? "PLAY NOW" : "Play now", systemImage: "play.fill")
-                        .font(reload ? ReloadInk.type(23) : .headline)
+                        .font(reload ? ink.type(23) : .headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle(radius: reload ? 2 : 12))
-                .tint(reload ? ReloadInk.red : nil)
+                .tint(reload ? ink.signal : nil)
 
                 GlassIconButton(systemImage: library.isFavorite(game) ? "heart.fill" : "heart",
                                 label: library.isFavorite(game) ? "Remove favorite" : "Add favorite") {

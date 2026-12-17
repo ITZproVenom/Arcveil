@@ -151,6 +151,11 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 try {
+    const theme = path.join(outdir, 'theme-checks');
+    run('swiftc', [path.join(root, 'GameStream', 'Models', 'MenuTheme.swift'),
+                   path.join(root, 'GameStream', 'Models', 'InterfaceMotion.swift'),
+                   path.join(root, 'scripts', 'tests', 'menu_theme.swift'), '-o', theme]);
+    console.log(run(theme, []).trim());
     const motion = path.join(outdir, 'motion-checks');
     run('swiftc', [path.join(root, 'GameStream', 'Models', 'InterfaceMotion.swift'),
                    path.join(root, 'scripts', 'tests', 'interface_motion.swift'), '-o', motion]);

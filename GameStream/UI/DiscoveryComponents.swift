@@ -3,6 +3,7 @@ import SwiftUI
 /// A shared title treatment for the two indexes. The type scales, while
 /// the accent and chapter number stay out of the accessibility tree.
 struct IndexHeading: View {
+    @Environment(\.menuInk) private var ink
     let title: String
     let number: String
     let subtitle: String
@@ -23,10 +24,22 @@ struct IndexHeading: View {
             }
             Spacer(minLength: 0)
             if reload {
-                Text(number).font(ReloadInk.type(49))
+                Text(number).font(ink.type(49))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 14)
-                    .background(InkCut().fill(.white).shadow(color: ReloadInk.red, radius: 0, x: 4, y: 4))
+                    .background {
+                        if ink.phantom {
+                            PaperStrip().fill(.white)
+                                .shadow(color: .black, radius: 0, x: 5, y: 4)
+                                .overlay(alignment: .topTrailing) {
+                                    CutStar().fill(ink.signal)
+                                        .overlay { CutStar().stroke(.black, lineWidth: 2) }
+                                        .frame(width: 24, height: 24).offset(x: 8, y: -4)
+                                }
+                        } else {
+                            InkCut().fill(.white).shadow(color: ink.signal, radius: 0, x: 4, y: 4)
+                        }
+                    }
                     .rotationEffect(.degrees(-6))
                     .reloadEntry(.stamp, index: 2)
                     .accessibilityHidden(true)
@@ -37,6 +50,7 @@ struct IndexHeading: View {
 }
 
 struct IndexField: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     let prompt: String
     @Binding var text: String
@@ -48,20 +62,20 @@ struct IndexField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").font(.headline)
                 .rotationEffect(.degrees(focus.wrappedValue && motion == .full ? -14 : 0))
-                .foregroundStyle(reload && focus.wrappedValue ? ReloadInk.blue : Color.primary)
+                .foregroundStyle(reload && focus.wrappedValue ? ink.shade : Color.primary)
                 .animation(motion.feedback, value: focus.wrappedValue)
                 .padding(.leading, 13).padding(.trailing, 9).accessibilityHidden(true)
             TextField(prompt, text: $text,
                       prompt: Text(prompt).foregroundColor(reload ? Color(white: 0.32) : .secondary))
                 .textFieldStyle(.plain)
-                .foregroundStyle(reload ? ReloadInk.deep : Color.primary)
+                .foregroundStyle(reload ? ink.deep : Color.primary)
                 .focused(focus)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(submit == nil ? .done : .search)
                 .onSubmit { focus.wrappedValue = false; submit?() }
                 .frame(minHeight: 48)
-                .tint(reload ? ReloadInk.blue : .accentColor)
+                .tint(reload ? ink.shade : .accentColor)
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -79,7 +93,7 @@ struct IndexField: View {
                     Image(systemName: "arrow.right").font(.headline.bold())
                         .foregroundStyle(.white)
                         .frame(width: 52, height: 48)
-                        .background(reload ? ReloadInk.red : Color.accentColor, in: InkCut(inset: reload ? 9 : 0))
+                        .background(reload ? ink.signal : Color.accentColor, in: InkCut(inset: reload ? 9 : 0))
                 }
                 .accessibilityLabel("Search Xbox")
             }
@@ -93,13 +107,13 @@ struct IndexField: View {
             // duplicates the prompt, caret, typed characters and symbols.
             if reload {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(focus.wrappedValue ? ReloadInk.aqua : ReloadInk.blue)
+                    .fill(focus.wrappedValue ? ink.edge : ink.shade)
                     .offset(x: 3, y: focus.wrappedValue && motion == .full ? 5 : 3)
                     .animation(motion.feedback, value: focus.wrappedValue)
                 RoundedRectangle(cornerRadius: 2).fill(.white)
                     .overlay(alignment: .bottomLeading) {
                         if motion == .full {
-                            Rectangle().fill(ReloadInk.blue).frame(height: 2)
+                            Rectangle().fill(ink.shade).frame(height: 2)
                                 .scaleEffect(x: focus.wrappedValue ? 1 : 0, anchor: .leading)
                                 .animation(.easeOut(duration: 0.23), value: focus.wrappedValue)
                         }
@@ -132,6 +146,7 @@ struct GameCommands: View {
 
 /// Detail and Play are sibling actions. Long-pressing the cover never starts a game.
 struct DiscoveryRow: View {
+    @Environment(\.menuInk) private var ink
     let game: Game
     var caption: String? = nil
     @Environment(\.reloadStyle) private var reload
@@ -147,11 +162,11 @@ struct DiscoveryRow: View {
                     }
                     VStack(alignment: .leading, spacing: 5) {
                         Text(reload ? game.title.uppercased() : game.title)
-                            .font(reload && !size.isAccessibilitySize ? ReloadInk.type(22) : .headline)
+                            .font(reload && !size.isAccessibilitySize ? ink.type(22) : .headline)
                             .lineLimit(size.isAccessibilitySize ? nil : 2)
                         Text(caption ?? game.discoveryCaption)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(reload ? ReloadInk.aqua : .secondary)
+                            .foregroundStyle(reload ? ink.accent : .secondary)
                             .lineLimit(size.isAccessibilitySize ? nil : 2)
                     }
                     Spacer(minLength: 0)
@@ -169,7 +184,7 @@ struct DiscoveryRow: View {
             .accessibilityLabel("Play \(game.title)")
         }
         .buttonStyle(ReloadPress()).padding(7)
-        .background(reload ? ReloadInk.panel : Color.primary.opacity(0.06),
+        .background(reload ? ink.panel : Color.primary.opacity(0.06),
                     in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
         .reloadEntry(.row)
     }

@@ -159,6 +159,7 @@ struct HomeView: View {
 /// The menu and launch strip share one game. The strip opens its details
 /// while the selected command starts it immediately.
 private struct LaunchPanel: View {
+    @Environment(\.menuInk) private var ink
     let game: Game?
     let label: String
     let date: Date
@@ -192,7 +193,7 @@ private struct LaunchPanel: View {
             .background {
                 if reload {
                     Tide(bright: true, moving: true)
-                    ReloadPortrait()
+                    MenuPortrait()
                 } else if let game {
                     GameCover(game: game, wide: true, cornerRadius: 0, thumbnail: false)
                         .overlay(.black.opacity(0.48))
@@ -201,7 +202,7 @@ private struct LaunchPanel: View {
             .clipped()
             if let game {
                 DiscoveryRow(game: game, caption: label + "  /  " + game.genre)
-                    .background(reload ? ReloadInk.panel : .clear)
+                    .background(reload ? ink.panel : .clear)
             }
         }
     }
@@ -218,8 +219,8 @@ private struct LaunchPanel: View {
             Spacer(minLength: 4)
             if reload {
                 ViewThatFits(in: .horizontal) {
-                    Text("ARCVEIL").tracking(1.5).font(ReloadInk.type(19))
-                        .foregroundStyle(.black).fixedSize().padding(.trailing, 9)
+                    Text("ARCVEIL").tracking(1.5).font(ink.type(19))
+                        .foregroundStyle(ink.phantom ? Color.white : .black).fixedSize().padding(.trailing, 9)
                     Color.clear.frame(width: 0)
                 }
             }
@@ -249,9 +250,14 @@ private struct LaunchPanel: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(commands.indices, id: \.self) { i in
                     Button { choose(i) } label: {
-                        Text(commands[i].uppercased())
-                            .font(ReloadInk.type(min(row, width * 0.235))).tracking(-0.7)
-                            .lineLimit(1).minimumScaleFactor(0.55).frame(height: row)
+                        if ink.phantom {
+                            PhantomCommandTitle(title: commands[i].uppercased(), size: min(row * 0.84, width * 0.2))
+                                .frame(height: row)
+                        } else {
+                            Text(commands[i].uppercased())
+                                .font(ink.type(min(row, width * 0.235))).tracking(-0.7)
+                                .lineLimit(1).minimumScaleFactor(0.55).frame(height: row)
+                        }
                     }
                     .buttonStyle(CommandStyle(primary: i == 0, index: i))
                     .reloadEntry(.command, index: i)
@@ -259,7 +265,7 @@ private struct LaunchPanel: View {
                 }
             }
             .frame(width: width)
-            .rotationEffect(.degrees(textSize.isAccessibilitySize ? 0 : -9))
+            .rotationEffect(.degrees(textSize.isAccessibilitySize ? 0 : ink.phantom ? -5 : -9))
             .position(x: w * (textSize.isAccessibilitySize ? 0.635 : 0.69), y: geo.size.height * 0.5)
         }
         .frame(height: row * 5 + 42)
@@ -283,6 +289,7 @@ private struct LaunchPanel: View {
 }
 
 private struct HomeShelf: View {
+    @Environment(\.menuInk) private var ink
     enum Style { case personal, wide, poster }
     let title: String
     let caption: String
@@ -365,12 +372,12 @@ private struct HomeShelf: View {
                     Image(systemName: "play.fill")
                         .foregroundStyle(.white).font(.subheadline.bold())
                         .frame(width: 49, height: 44)
-                        .background(reload ? ReloadInk.red : .accentColor, in: InkCut(inset: 8))
+                        .background(reload ? ink.signal : .accentColor, in: InkCut(inset: 8))
                 }
                 .accessibilityLabel("Play \(game.title)")
             }
             Text(game.title).font(.subheadline.bold()).lineLimit(size.isAccessibilitySize ? nil : 2)
-            Text(detail(game)).font(.caption).foregroundStyle(reload ? ReloadInk.aqua : .secondary)
+            Text(detail(game)).font(.caption).foregroundStyle(reload ? ink.accent : .secondary)
                 .lineLimit(size.isAccessibilitySize ? nil : 1)
         }
         .frame(width: width, alignment: .leading)

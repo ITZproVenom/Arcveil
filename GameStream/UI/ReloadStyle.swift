@@ -1,18 +1,24 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var reloadStyle = true
+    @Entry var menuInk = MenuInk(theme: .reload)
+    @Entry var selectMenuTheme: (@MainActor (MenuTheme) -> Void)? = nil
+    // Both illustrated menus share navigation, gestures and layout.
+    var reloadStyle: Bool { menuInk.theme.usesCustomMenu }
 }
 
-enum ReloadInk {
-    static let deep = Color(red: 0.008, green: 0.035, blue: 0.19)
-    static let blue = Color(red: 0.01, green: 0.18, blue: 0.78)
-    static let aqua = Color(red: 0.25, green: 0.99, blue: 1)
-    static let sky = Color(red: 0.03, green: 0.76, blue: 1)
-    static let red = Color(red: 0.95, green: 0.015, blue: 0.09)
-    static let panel = Color(red: 0.006, green: 0.07, blue: 0.32)
-    static func type(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .black).width(.compressed).italic()
+struct MenuInk: Equatable {
+    let theme: MenuTheme
+    var phantom: Bool { theme == .persona5 }
+    var deep: Color { phantom ? .black : Color(red: 0.008, green: 0.035, blue: 0.19) }
+    var shade: Color { phantom ? Color(red: 0.73, green: 0, blue: 0.07) : Color(red: 0.01, green: 0.18, blue: 0.78) }
+    var accent: Color { phantom ? .white : Color(red: 0.25, green: 0.99, blue: 1) }
+    var signal: Color { phantom ? Color(red: 0.91, green: 0, blue: 0.12) : Color(red: 0.95, green: 0.015, blue: 0.09) }
+    var panel: Color { phantom ? Color(white: 0.09) : Color(red: 0.006, green: 0.07, blue: 0.32) }
+    var edge: Color { phantom ? signal : accent }
+
+    func type(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .black).width(phantom ? .condensed : .compressed).italic()
     }
 }
 
@@ -30,75 +36,111 @@ struct InkCut: Shape {
     }
 }
 
-/// Static promotional portrait from ATLUS's Persona 3 Reload site.
-/// The transparent square has a centered figure with wide empty margins.
-struct ReloadPortrait: View {
-    static let source = URL(string: "https://p3re.jp/en/")!
-    private static let url = source.appendingPathComponent(
-        "resources/img/top/character_modal/img_character1_f234d553552dd807c323dfecb0663805.webp"
-    )
+/// A still, separate from the animated backdrop and theme switch.
+struct MenuPortrait: View {
+    @Environment(\.menuInk) private var ink
     var trailing = false
+    @State private var loaded: URL?
     @State private var image: UIImage?
 
     var body: some View {
         GeometryReader { geo in
-            if let image {
+            if loaded == ink.theme.portrait, let image {
                 let w = geo.size.width, h = geo.size.height
-                let side = min(w * 1.82, h * 2.06)
-                Image(uiImage: image)
-                    .resizable().scaledToFit()
-                    .frame(width: side, height: side)
-                    .position(x: w * (trailing ? 0.79 : 0.20), y: side * 0.405 + h * (trailing ? 0.025 : 0.15))
+                if ink.phantom {
+                    // The head sits just to the right of center in the source.
+                    let height = min(w * 1.18, h * 1.28)
+                    let center = w * (trailing ? 0.76 : 0.19) - height * 0.097
+                    Image(uiImage: image)
+                        .resizable().scaledToFit()
+                        .frame(height: height)
+                        .position(x: center, y: height * 0.5 + h * (trailing ? 0.035 : 0.15))
+                } else {
+                    let side = min(w * 1.82, h * 2.06)
+                    Image(uiImage: image)
+                        .resizable().scaledToFit()
+                        .frame(width: side, height: side)
+                        .position(x: w * (trailing ? 0.79 : 0.20), y: side * 0.405 + h * (trailing ? 0.025 : 0.15))
+                }
             }
         }
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task {
-            guard image == nil else { return }
-            let loaded = await PosterCache.shared.image(for: Self.url)
-            if !Task.isCancelled { image = loaded }
+        .task(id: ink.theme.portrait) {
+            guard let url = ink.theme.portrait, loaded != url else { return }
+            let result = await PosterCache.shared.image(for: url)
+            guard !Task.isCancelled, let result else { return }
+            image = result
+            loaded = url
         }
     }
 }
 
 struct ReloadHeading: View {
+    @Environment(\.menuInk) private var ink
     let text: String
     var size: CGFloat = 40
     var body: some View {
         Text(text.uppercased())
-            .font(ReloadInk.type(size))
+            .font(ink.type(size))
             .tracking(-0.7)
             .lineLimit(1).minimumScaleFactor(0.5)
             .foregroundStyle(.white)
-            .shadow(color: ReloadInk.blue, radius: 0, x: 3, y: 3)
+            .shadow(color: ink.shade, radius: 0, x: 3, y: 3)
             .padding(.trailing, 6)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
 struct CommandStyle: ButtonStyle {
+    @Environment(\.menuInk) private var ink
     let primary: Bool
     let index: Int
     @Environment(\.interfaceMotion) private var motion
     func makeBody(configuration: Configuration) -> some View {
         let selected = configuration.isPressed || primary
-        let rest = index.isMultiple(of: 2) ? ReloadInk.aqua : Color(red: 0.29, green: 0.86, blue: 1)
-        return configuration.label
-            .foregroundStyle(LinearGradient(stops: [
-                .init(color: selected ? .black : rest, location: 0.41),
-                .init(color: selected ? ReloadInk.red : rest, location: 0.42)
-            ], startPoint: .top, endPoint: .bottom))
-            .shadow(color: selected ? .clear : ReloadInk.deep, radius: 0, x: 2, y: 2)
-            .padding(.horizontal, 13)
-            .background {
-                if selected {
-                    InkCut(inset: 18).fill(.white)
-                        .shadow(color: Color.pink, radius: 0, x: 4, y: 3)
-                        .scaleEffect(x: 1.13, y: 0.64)
-                        .rotationEffect(.degrees(-4))
-                }
+        let rest = index.isMultiple(of: 2) ? ink.accent : Color(red: 0.29, green: 0.86, blue: 1)
+        return Group {
+            if ink.phantom {
+                configuration.label
+                    .foregroundStyle(selected ? Color.black : .white)
+                    .padding(.horizontal, 17)
+                    .background {
+                        PaperStrip().fill(selected ? Color.white : .black)
+                            .overlay { PaperStrip().stroke(selected ? Color.black : .white, lineWidth: 1.5) }
+                            .shadow(color: selected ? ink.signal : .black, radius: 0, x: 4, y: 4)
+                            .scaleEffect(x: 1.03, y: 0.88)
+                    }
+                    .overlay(alignment: .leading) {
+                        if selected {
+                            CutStar().fill(ink.signal)
+                                .overlay { CutStar().stroke(.black, lineWidth: 2) }
+                                .frame(width: 27, height: 27)
+                                .rotationEffect(.degrees(12)).offset(x: -13)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .rotationEffect(.degrees(index.isMultiple(of: 2) ? -2 : 2))
+                    .offset(x: index.isMultiple(of: 2) ? 0 : 6)
+            } else {
+                configuration.label
+                    .foregroundStyle(LinearGradient(stops: [
+                        .init(color: selected ? .black : rest, location: 0.41),
+                        .init(color: selected ? ink.signal : rest, location: 0.42)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: selected ? .clear : ink.deep, radius: 0, x: 2, y: 2)
+                    .padding(.horizontal, 13)
+                    .background {
+                        if selected {
+                            InkCut(inset: 18).fill(.white)
+                                .shadow(color: Color.pink, radius: 0, x: 4, y: 3)
+                                .scaleEffect(x: 1.13, y: 0.64)
+                                .rotationEffect(.degrees(-4))
+                        }
+                    }
             }
+        }
             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .contentShape(Rectangle())
             .offset(x: configuration.isPressed && motion == .full ? 9 : 0)
@@ -108,6 +150,7 @@ struct CommandStyle: ButtonStyle {
 }
 
 struct ReloadDock: View {
+    @Environment(\.menuInk) private var ink
     private static let expandedButton: CGFloat = 48
     private static let compactButton: CGFloat = 44
     private static let expandedInset: CGFloat = 4
@@ -136,11 +179,11 @@ struct ReloadDock: View {
         .frame(maxWidth: compact ? (resume ? 308 : 264) : .infinity)
         .background {
             if compact {
-                InkCut(inset: 9).fill(ReloadInk.panel)
-                    .overlay { InkCut(inset: 9).stroke(ReloadInk.aqua, lineWidth: 1) }
+                InkCut(inset: 9).fill(ink.panel)
+                    .overlay { InkCut(inset: 9).stroke(ink.edge, lineWidth: 1) }
                     .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
             } else {
-                ReloadInk.deep.overlay(alignment: .top) { Rectangle().fill(ReloadInk.aqua).frame(height: 2) }
+                ink.deep.overlay(alignment: .top) { Rectangle().fill(ink.edge).frame(height: 2) }
             }
         }
     }
@@ -157,13 +200,16 @@ struct ReloadDock: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: compact ? Self.compactButton : Self.expandedButton)
-            .foregroundStyle(selected == tab ? Color.black : ReloadInk.aqua)
+            .foregroundStyle(selected == tab ? Color.black : ink.accent)
             .background {
                 if selected == tab {
-                    InkCut(inset: compact ? 6 : 8).fill(.white)
+                    Group {
+                        if ink.phantom { PaperStrip().fill(.white) }
+                        else { InkCut(inset: compact ? 6 : 8).fill(.white) }
+                    }
                         .padding(.vertical, compact ? 5 : 0)
                         .matchedGeometryEffect(id: "selection", in: highlight)
-                        .shadow(color: ReloadInk.red, radius: 0, x: 3, y: 2)
+                        .shadow(color: ink.signal, radius: 0, x: 3, y: 2)
                 }
             }
             .contentShape(Rectangle())

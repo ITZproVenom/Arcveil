@@ -3,17 +3,22 @@ import SwiftUI
 /// Lightweight clockwork shared by the intro and the two connection views.
 /// Only the two small rings rotate. The poster, clock and page remain still.
 struct ReloadDial: View {
+    @Environment(\.menuInk) private var ink
     let size: CGFloat
     @Environment(\.interfaceMotion) private var motion
 
     var body: some View {
         ZStack {
-            Circle().stroke(ReloadInk.aqua.opacity(0.3), lineWidth: 1)
-            if motion == .full {
-                TurningRings(size: size)
+            if ink.phantom {
+                PhantomDial(size: size).id(motion)
             } else {
-                Circle().trim(from: 0.07, to: 0.77)
-                    .stroke(ReloadInk.aqua, lineWidth: size > 80 ? 4 : 2)
+                Circle().stroke(ink.accent.opacity(0.3), lineWidth: 1)
+                if motion == .full {
+                    TurningRings(size: size)
+                } else {
+                    Circle().trim(from: 0.07, to: 0.77)
+                        .stroke(ink.accent, lineWidth: size > 80 ? 4 : 2)
+                }
             }
         }
         .frame(width: size, height: size)
@@ -22,6 +27,7 @@ struct ReloadDial: View {
     }
 
     private struct TurningRings: View {
+        @Environment(\.menuInk) private var ink
         let size: CGFloat
         @State private var turn = false
 
@@ -32,15 +38,15 @@ struct ReloadDial: View {
                     Circle().trim(from: 0.02, to: 0.28)
                         .stroke(.white, lineWidth: small ? 2 : 4)
                     Circle().trim(from: 0.31, to: 0.68)
-                        .stroke(ReloadInk.aqua, lineWidth: small ? 2 : 6)
+                        .stroke(ink.accent, lineWidth: small ? 2 : 6)
                     Circle().trim(from: 0.75, to: 0.81)
-                        .stroke(ReloadInk.red, lineWidth: small ? 3 : 8)
+                        .stroke(ink.signal, lineWidth: small ? 3 : 8)
                 }
                 .rotationEffect(.degrees(turn ? 360 : 0))
                 .animation(.linear(duration: small ? 2.1 : 6).repeatForever(autoreverses: false), value: turn)
 
                 Circle().trim(from: 0, to: 0.88)
-                    .stroke(ReloadInk.aqua.opacity(0.82),
+                    .stroke(ink.accent.opacity(0.82),
                             style: StrokeStyle(lineWidth: small ? 1 : 4, dash: small ? [2, 3] : [2, 7]))
                     .padding(size * 0.055)
                     .rotationEffect(.degrees(turn ? -360 : 0))
@@ -53,6 +59,7 @@ struct ReloadDial: View {
 
 /// Mirrors the coordinator's three stages. Deliberately not a time estimate.
 private struct LaunchTrack: View {
+    @Environment(\.menuInk) private var ink
     let stage: Int
     @Environment(\.interfaceMotion) private var motion
 
@@ -60,7 +67,7 @@ private struct LaunchTrack: View {
         HStack(spacing: 4) {
             ForEach(0..<3, id: \.self) { index in
                 InkCut(inset: 4)
-                    .fill(index < stage ? ReloadInk.aqua : index == stage ? .white : .white.opacity(0.22))
+                    .fill(index < stage ? ink.edge : index == stage ? .white : .white.opacity(0.22))
                     .overlay {
                         if index == stage && motion == .full { Scanner() }
                     }
@@ -73,10 +80,11 @@ private struct LaunchTrack: View {
     }
 
     private struct Scanner: View {
+        @Environment(\.menuInk) private var ink
         @State private var end = false
         var body: some View {
             GeometryReader { geo in
-                InkCut(inset: 4).fill(ReloadInk.red)
+                InkCut(inset: 4).fill(ink.signal)
                     .frame(width: geo.size.width * 0.35)
                     .offset(x: geo.size.width * (end ? 1 : -0.36))
             }
@@ -90,6 +98,7 @@ private struct LaunchTrack: View {
 /// The Xbox page needs to remain visible and interactive for sign-in,
 /// controller prompts, manual Play and Better xCloud.
 struct ReloadLaunchBanner: View {
+    @Environment(\.menuInk) private var ink
     let stage: Int
     let message: String
     @Environment(\.interfaceMotion) private var motion
@@ -98,7 +107,7 @@ struct ReloadLaunchBanner: View {
         HStack(spacing: 12) {
             ReloadDial(size: 34)
                 .overlay {
-                    Text("0\(stage + 1)").font(ReloadInk.type(15)).foregroundStyle(.white)
+                    Text("0\(stage + 1)").font(ink.type(15)).foregroundStyle(.white)
                         .contentTransition(.numericText())
                         .animation(motion.feedback, value: stage)
                         .accessibilityHidden(true)
@@ -114,8 +123,8 @@ struct ReloadLaunchBanner: View {
         .padding(.horizontal, 22).padding(.vertical, 8)
         .frame(maxWidth: 350)
         .background {
-            InkCut(inset: 12).fill(ReloadInk.deep.opacity(0.94))
-                .overlay { InkCut(inset: 12).stroke(ReloadInk.aqua, lineWidth: 1) }
+            InkCut(inset: 12).fill(ink.deep.opacity(0.94))
+                .overlay { InkCut(inset: 12).stroke(ink.edge, lineWidth: 1) }
         }
         .padding(.horizontal, 14)
         .reloadEntry(.heading)
@@ -124,6 +133,7 @@ struct ReloadLaunchBanner: View {
 }
 
 struct ReloadLaunchPanel: View {
+    @Environment(\.menuInk) private var ink
     let game: Game?
     let detail: String
     let stage: Int
@@ -135,7 +145,7 @@ struct ReloadLaunchPanel: View {
         ZStack {
             Tide()
                 .overlay {
-                    InkCut(inset: 80).fill(ReloadInk.blue.opacity(0.23))
+                    InkCut(inset: 80).fill(ink.shade.opacity(0.23))
                         .frame(height: 155).rotationEffect(.degrees(-12))
                 }
                 .ignoresSafeArea()
@@ -170,9 +180,9 @@ struct ReloadLaunchPanel: View {
         }
         .overlay(alignment: .bottomTrailing) {
             Text("0\(stage + 1) / 03")
-                .font(ReloadInk.type(20)).monospacedDigit().foregroundStyle(.black)
+                .font(ink.type(20)).monospacedDigit().foregroundStyle(.black)
                 .padding(.horizontal, 12).padding(.vertical, 3)
-                .background { InkCut(inset: 6).fill(.white).shadow(color: ReloadInk.red, radius: 0, x: 3, y: 3) }
+                .background { InkCut(inset: 6).fill(.white).shadow(color: ink.signal, radius: 0, x: 3, y: 3) }
                 .rotationEffect(.degrees(-6))
                 .contentTransition(.numericText())
                 .animation(motion.feedback, value: stage)
@@ -183,12 +193,12 @@ struct ReloadLaunchPanel: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(detail.uppercased())
-                .font(textSize.isAccessibilitySize ? .title2.bold() : ReloadInk.type(32))
+                .font(textSize.isAccessibilitySize ? .title2.bold() : ink.type(32))
                 .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
                 .reloadEntry(.heading)
             LaunchTrack(stage: stage)
             Text(message).font(.subheadline.weight(.semibold))
-                .foregroundStyle(ReloadInk.aqua).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(ink.accent).fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
                 .animation(motion.feedback, value: stage)
             VStack(spacing: 5) {
@@ -208,10 +218,10 @@ struct ReloadLaunchPanel: View {
             Text(name).font(.subheadline.weight(.bold))
             Spacer(minLength: 0)
         }
-        .foregroundStyle(current ? ReloadInk.deep : index < stage ? ReloadInk.aqua : Color.white.opacity(0.65))
+        .foregroundStyle(current ? ink.deep : index < stage ? ink.accent : Color.white.opacity(0.65))
         .padding(.horizontal, 15).padding(.vertical, 7)
         .background {
-            InkCut(inset: 7).fill(current ? Color.white : ReloadInk.deep.opacity(0.65))
+            InkCut(inset: 7).fill(current ? Color.white : ink.deep.opacity(0.65))
         }
         .offset(x: current && motion == .full ? 6 : 0)
         .animation(motion.feedback, value: stage)
