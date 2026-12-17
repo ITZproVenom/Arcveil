@@ -10,6 +10,8 @@ struct RootView: View {
 
     @StateObject private var navigator = Navigator.shared
     @State private var dockCompact = false
+    @State private var resumeHeight: CGFloat = 46
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboardVisible = false
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -171,39 +173,28 @@ struct RootView: View {
     @ViewBuilder
     private var nativeTabShell: some View {
         if reload {
-            // Reserve actual layout space. TabView can consume the safe-area
-            // inset before a nested NavigationStack passes it to its scroll view.
             let compact = (dockCompact || keyboardVisible) && !voiceOver
-            VStack(spacing: 0) {
-                tabs
-                    .environment(\.reloadDockCompact, $dockCompact)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                if !keyboardVisible || heightClass != .compact || voiceOver {
-                    VStack(spacing: 0) {
-                        if hasResumeAccessory && !compact {
-                            ResumeAccessory().frame(minHeight: 46).background(ReloadInk.panel)
-                        }
-                        ReloadDock(selected: navigator.tab, compact: compact, resume: hasResumeAccessory) { tab in
-                            let repeated = navigator.tab == tab
-                            dockCompact = false
-                            navigator.tab = tab
-                            if tab == .settings { registerSettingsTabTap() }
-                            if repeated && tab == .search { navigator.searchFocusRequest &+= 1 }
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
+            let visible = !keyboardVisible || heightClass != .compact || voiceOver
+            // Reserve room at the end of each vertical list, never a row
+            // under TabView. A scroll transition cannot resize its own viewport.
+            let expandedHeight = ReloadDock.expandedHeight + (hasResumeAccessory ? resumeHeight : 0)
+            let clearance = keyboardVisible && !voiceOver ? ReloadDock.compactHeight : expandedHeight
+            tabs
+                .environment(\.reloadDockCompact, $dockCompact)
+                .environment(\.reloadDockClearance, visible ? clearance : 0)
+                .overlay(alignment: .bottom) {
+                    if visible { reloadBar(compact: compact) }
                 }
-            }
-            .background(ReloadInk.deep.ignoresSafeArea())
-            .onChange(of: navigator.tab) { _, _ in dockCompact = false }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                keyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardVisible = false
-            }
+                .onChange(of: navigator.tab) { _, _ in dockCompact = false }
+                .onChange(of: heightClass) { _, _ in dockCompact = false }
+                .onChange(of: voiceOver) { _, _ in dockCompact = false }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                    keyboardVisible = true
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    keyboardVisible = false
+                    dockCompact = false
+                }
         } else if #available(iOS 26.1, *) {
             tabs.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory(isEnabled: hasResumeAccessory) {
                 ResumeAccessory()
@@ -215,6 +206,32 @@ struct RootView: View {
                 }
             }
         }
+    }
+
+    private func reloadBar(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            if hasResumeAccessory && !compact {
+                ResumeAccessory()
+                    .frame(minHeight: 46)
+                    .background(ReloadInk.panel)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+                        resumeHeight = $0
+                    }
+                    .transition(.opacity)
+            }
+            ReloadDock(selected: navigator.tab, compact: compact, resume: hasResumeAccessory) { tab in
+                let repeated = navigator.tab == tab
+                dockCompact = false
+                navigator.tab = tab
+                if tab == .settings { registerSettingsTabTap() }
+                if repeated && tab == .search { navigator.searchFocusRequest &+= 1 }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background {
+            if !compact { ReloadInk.deep.ignoresSafeArea(.container, edges: .bottom) }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2, extraBounce: 0), value: compact)
     }
 
     private func openBetaDebug() {

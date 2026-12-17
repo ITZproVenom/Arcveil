@@ -2,26 +2,39 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var reloadDockCompact: Binding<Bool>? = nil
+    @Entry var reloadDockClearance: CGFloat = 0
 }
 
 extension View {
     func followsDockScroll() -> some View { modifier(DockObserver()) }
 }
 
-/// Attach to the primary vertical scroll view only. Horizontal shelves
-/// and sheets don't participate, and travel doesn't invalidate the list.
+/// Apply inside each NavigationStack, directly on the vertical ScrollView.
+/// Content scrolls behind the floating dock and can finish above Continue.
 private struct DockObserver: ViewModifier {
     @Environment(\.reloadDockCompact) private var compact
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reloadDockClearance) private var clearance
     @State private var scroll = DockScroll()
 
     @ViewBuilder func body(content: Content) -> some View {
         if let compact {
             content
-                .onAppear { compact.wrappedValue = false }
-                .onDisappear { scroll.tracking = false }
+                .safeAreaPadding(.bottom, clearance)
+                .onAppear {
+                    scroll.visible = true
+                    compact.wrappedValue = false
+                }
+                .onDisappear { scroll.visible = false }
+                .onChange(of: compact.wrappedValue) { _, minimized in
+                    // Tapping a tab during a fling should keep it expanded.
+                    if !minimized && scroll.phase == .coast { scroll.phase = .idle }
+                }
                 .onScrollPhaseChange { _, phase in
-                    scroll.tracking = phase == .interacting || phase == .decelerating
+                    switch phase {
+                    case .interacting: scroll.phase = .drag
+                    case .decelerating: scroll.phase = .coast
+                    default: scroll.phase = .idle
+                    }
                 }
                 .onScrollGeometryChange(for: DockScroll.Sample.self) { geo in
                     DockScroll.Sample(offset: geo.contentOffset.y + geo.contentInsets.top,
@@ -29,10 +42,7 @@ private struct DockObserver: ViewModifier {
                                       viewport: geo.containerSize.height)
                 } action: { old, new in
                     let next = scroll.update(from: old, to: new, compact: compact.wrappedValue)
-                    guard next != compact.wrappedValue else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                        compact.wrappedValue = next
-                    }
+                    if next != compact.wrappedValue { compact.wrappedValue = next }
                 }
         } else {
             content

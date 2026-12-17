@@ -1,7 +1,7 @@
 import Foundation
 
-/// Only intentional vertical travel counts. A change in available height
-/// (dock, keyboard, rotation) must never reverse the last decision.
+/// One tracker per primary vertical scroll view. A page can keep its
+/// scroll position in TabView while only the visible page controls the dock.
 final class DockScroll {
     struct Sample: Equatable {
         let y: Int
@@ -15,29 +15,47 @@ final class DockScroll {
         }
     }
 
-    var tracking = false {
-        didSet { if !tracking { travel = 0 } }
+    enum Phase { case idle, drag, coast }
+    var visible = false {
+        didSet { phase = .idle }
+    }
+    var phase = Phase.idle {
+        didSet {
+            if phase != .coast {
+                travel = 0
+                direction = 0
+            }
+        }
     }
     private var travel = 0
+    private var direction = 0
 
     func update(from old: Sample, to new: Sample, compact: Bool) -> Bool {
-        if new.height != old.height || new.limit != old.limit {
-            travel = 0
-            // Short pages can fit once the dock shrinks. Keep that choice
-            // until a new gesture or explicit tab selection to avoid a loop.
-            return compact
-        }
+        guard visible else { return compact }
         if new.y == 0 {
             travel = 0
+            direction = 0
             return false
         }
-        guard tracking else { return compact }
-        let delta = new.y - old.y
-        travel = compact ? min(0, travel + delta) : max(0, travel + delta)
-        if travel >= 24 || travel <= -16 {
+        guard old.height == new.height else {
             travel = 0
-            return !compact
+            direction = 0
+            return compact
         }
-        return compact
+        guard phase != .idle else { return compact }
+
+        // Lazy stacks refine their estimated height while scrolling.
+        // Count motion in the common range, excluding bounce and any
+        // offset correction as rows are inserted or removed at the end.
+        let end = min(old.limit, new.limit) / 4 * 4
+        let delta = min(new.y, end) - min(old.y, end)
+        guard delta != 0 else { return compact }
+        // A flick can finish a gesture, but its rebound cannot reverse it.
+        if phase == .coast, direction != 0, direction != delta.signum() { return compact }
+        direction = delta.signum()
+        travel = compact ? min(0, travel + delta) : max(0, travel + delta)
+        guard travel >= 24 || travel <= -16 else { return compact }
+        travel = 0
+        return !compact
     }
 }
