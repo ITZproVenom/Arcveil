@@ -13,6 +13,7 @@ import SwiftUI
 /// With Reduce Motion on it is a plain fade, because a sweeping wordmark is
 /// exactly what that setting exists to avoid.
 struct IntroView: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
     let accent: Color
@@ -61,8 +62,8 @@ struct IntroView: View {
             wordmark
                 .background {
                     if reload {
-                        InkCut(inset: 21).fill(ReloadInk.deep)
-                            .shadow(color: ReloadInk.red, radius: 0, x: 5, y: 4)
+                        InkCut(inset: 21).fill(ink.deep)
+                            .shadow(color: ink.signal, radius: 0, x: 5, y: 4)
                             .opacity(wordmarkIn ? 1 : 0)
                     }
                 }
@@ -79,7 +80,7 @@ struct IntroView: View {
 
     private var wordmark: some View {
         Text(title)
-            .font(reload ? ReloadInk.type(58) : .system(size: 42, weight: .heavy, design: .default))
+            .font(reload ? ink.type(58) : .system(size: 42, weight: .heavy, design: .default))
             .kerning(reload ? 0 : 6)
             .foregroundStyle(.white.opacity(wordmarkIn ? 0.92 : 0))
             .overlay {
@@ -100,7 +101,7 @@ struct IntroView: View {
             }
             .mask {
                 Text(title)
-                    .font(reload ? ReloadInk.type(58) : .system(size: 42, weight: .heavy, design: .default))
+                    .font(reload ? ink.type(58) : .system(size: 42, weight: .heavy, design: .default))
                     .kerning(reload ? 0 : 6)
             }
             .shadow(color: accent.opacity(0.55 * glow), radius: 22)

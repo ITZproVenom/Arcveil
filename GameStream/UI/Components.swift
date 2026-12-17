@@ -86,6 +86,7 @@ struct GameCover: View {
 
 /// Artwork that loads through the shared cache and never blocks the interface.
 struct GameArtwork: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let url: URL?
     var cornerRadius: CGFloat = Theme.tileRadius
@@ -112,7 +113,7 @@ struct GameArtwork: View {
                         .transition(.opacity)
                 } else {
                     // Never use theme art as a substitute for a game's cover.
-                    LinearGradient(colors: [ReloadInk.blue, ReloadInk.deep],
+                    LinearGradient(colors: [ink.shade, ink.deep],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                         .overlay { Image(systemName: "gamecontroller.fill").foregroundStyle(.white.opacity(0.6)) }
                         .accessibilityHidden(true)
@@ -462,6 +463,7 @@ enum Format {
 }
 
 struct ArcadeGameRow: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let game: Game
     var detail: String? = nil
@@ -475,7 +477,7 @@ struct ArcadeGameRow: View {
                     GameCover(game: game, wide: true, cornerRadius: 10)
                         .frame(width: 96, height: 64).clipped()
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(reload ? game.title.uppercased() : game.title).font(reload ? ReloadInk.type(20) : .subheadline.weight(.bold))
+                        Text(reload ? game.title.uppercased() : game.title).font(reload ? ink.type(20) : .subheadline.weight(.bold))
                             .foregroundStyle(.primary).lineLimit(2)
                         Text(detail ?? game.genre).font(.caption)
                             .foregroundStyle(.secondary).lineLimit(1)
@@ -511,7 +513,7 @@ struct ArcadeGameRow: View {
             .accessibilityLabel("Play \(game.title)")
         }
         .padding(8)
-        .background(reload ? ReloadInk.panel : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: reload ? 2 : 14))
+        .background(reload ? ink.panel : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: reload ? 2 : 14))
         .reloadEntry(.row)
     }
 }
@@ -520,6 +522,7 @@ struct ArcadeGameRow: View {
 /// Bundled decorative art. The fixed host size prevents wide images from
 /// affecting scroll layout. No network request, animation or image cache.
 struct ArcveilArt: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let name: String
     private var symbol: String {
@@ -536,13 +539,13 @@ struct ArcveilArt: View {
             .overlay {
                 if reload {
                     Tide(bright: true)
-                    LinearGradient(colors: [ReloadInk.deep, .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
+                    LinearGradient(colors: [ink.deep, .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
                     if name == "ArcveilPortal" {
-                        ReloadPortrait(trailing: true)
+                        MenuPortrait(trailing: true)
                     } else {
                         GeometryReader { space in
                             Image(systemName: symbol).font(.system(size: space.size.height * 0.96, weight: .black))
-                                .foregroundStyle(ReloadInk.aqua.opacity(0.38))
+                                .foregroundStyle(ink.accent.opacity(0.38))
                                 .rotationEffect(.degrees(-16))
                                 .frame(width: space.size.width, height: space.size.height, alignment: .trailing)
                         }

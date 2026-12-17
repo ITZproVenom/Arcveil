@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LibraryView: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     enum Shelf: String, CaseIterable, Identifiable {
         case allGames, favorites, recents, queue, lists
@@ -200,7 +201,7 @@ struct LibraryView: View {
                 .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 8)
                 Text(reload ? item.title.uppercased() : item.title)
-                    .font(reload ? ReloadInk.type(featured ? 34 : 26) : (featured ? .title2.weight(.heavy) : .headline.weight(.bold)))
+                    .font(reload ? ink.type(featured ? 34 : 26) : (featured ? .title2.weight(.heavy) : .headline.weight(.bold)))
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(collectionCount(item))

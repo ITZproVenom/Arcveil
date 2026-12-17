@@ -2,7 +2,13 @@ import SwiftUI
 import UIKit
 
 struct RootView: View {
-    @AppStorage("appearance.reload") private var reload = true
+    @AppStorage("appearance.reload") private var legacyReload = true
+    @AppStorage("appearance.menuTheme") private var savedTheme = ""
+    @State private var themeChange: ThemeChange?
+    @State private var settingsPath: [SystemPage] = []
+    private var theme: MenuTheme { MenuTheme.saved(savedTheme, legacyReload: legacyReload) }
+    private var ink: MenuInk { MenuInk(theme: theme) }
+    private var reload: Bool { theme.usesCustomMenu }
     @EnvironmentObject private var auth: XboxAuth
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var stream: StreamCoordinator
@@ -64,6 +70,31 @@ struct RootView: View {
         }
     }
 
+    // A transition to or from Classic still honors the interface motion preference.
+    private var switchMotion: InterfaceMotion {
+        animationLevel.resolved(reload: true, active: scenePhase == .active, lowPower: lowPower,
+                                reduced: reduceMotion || voiceOver, playing: stream.phase.isActive)
+    }
+
+    private func selectTheme(_ destination: MenuTheme) {
+        guard themeChange == nil, let change = ThemeChange(from: theme, to: destination, motion: switchMotion) else { return }
+        if change.motion == .off {
+            savedTheme = destination.rawValue
+        } else {
+            themeChange = change
+        }
+    }
+
+    private func apply(_ change: ThemeChange, finished: Bool) {
+        guard themeChange?.id == change.id else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if savedTheme != change.target.rawValue { savedTheme = change.target.rawValue }
+            if finished { themeChange = nil }
+        }
+    }
+
     private var interfaceMotion: InterfaceMotion {
         animationLevel.resolved(reload: reload, active: scenePhase == .active, lowPower: lowPower,
                                 reduced: reduceMotion || voiceOver, playing: stream.phase == .playing)
@@ -81,7 +112,8 @@ struct RootView: View {
                     shell
                 }
             }
-            .tint(reload ? ReloadInk.aqua : settings.accent.color)
+            .allowsHitTesting(themeChange == nil)
+            .tint(reload ? ink.accent : settings.accent.color)
             .preferredColorScheme(reload ? ColorScheme.dark : settings.theme.colorScheme)
             .animation(.smooth(duration: 0.28), value: auth.state)
 
@@ -89,15 +121,25 @@ struct RootView: View {
             // first thing on screen is the app rather than a spinner. It is
             // only ever shown once per cold launch.
             if showingIntro {
-                IntroView(accent: reload ? ReloadInk.aqua : settings.accent.color) {
+                IntroView(accent: reload ? ink.accent : settings.accent.color) {
                     withAnimation(.easeInOut(duration: 0.45)) { showingIntro = false }
                     IntroGate.shared.markPlayed()
                 }
                 .transition(.opacity)
                 .zIndex(10)
             }
+            if let change = themeChange {
+                ThemeCurtain(change: change,
+                             commit: { apply(change, finished: false) },
+                             finish: { apply(change, finished: true) })
+                    .zIndex(20)
+            }
         }
-        .environment(\.reloadStyle, reload)
+        .environment(\.menuInk, ink)
+        .environment(\.selectMenuTheme, selectTheme)
+        .onChange(of: switchMotion) { _, mode in
+            if mode == .off, let change = themeChange { apply(change, finished: true) }
+        }
         .environment(\.interfaceMotion, interfaceMotion)
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -176,7 +218,7 @@ struct RootView: View {
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
-                SettingsView(showingBrowser: $showingBrowser, onBetaDebug: openBetaDebug)
+                SettingsView(showingBrowser: $showingBrowser, path: $settingsPath, onBetaDebug: openBetaDebug)
                     .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
         }
@@ -229,7 +271,7 @@ struct RootView: View {
             if hasResumeAccessory && !compact {
                 ResumeAccessory()
                     .frame(minHeight: 46)
-                    .background(ReloadInk.panel)
+                    .background(ink.panel)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
                         resumeHeight = $0
                     }
@@ -245,7 +287,7 @@ struct RootView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .background {
-            if !compact { ReloadInk.deep.ignoresSafeArea(.container, edges: .bottom) }
+            if !compact { ink.deep.ignoresSafeArea(.container, edges: .bottom) }
         }
         .animation(interfaceMotion == .off ? nil : .smooth(duration: 0.2, extraBounce: 0), value: compact)
     }

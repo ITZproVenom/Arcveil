@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SearchView: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var settings: AppSettings
@@ -218,7 +219,7 @@ struct SearchView: View {
             }.accessibilityLabel(grid ? "Show list" : "Show grid")
         }
         .padding(.leading, 14).padding(.trailing, 4)
-        .background(reload ? ReloadInk.deep : Color.primary.opacity(0.06), in: InkCut(inset: reload ? 8 : 0))
+        .background(reload ? ink.deep : Color.primary.opacity(0.06), in: InkCut(inset: reload ? 8 : 0))
     }
 
     private var filterTitle: String {
@@ -335,6 +336,7 @@ struct SearchView: View {
 }
 
 private struct BrowseIndex: View {
+    @Environment(\.menuInk) private var ink
     let index: DiscoveryIndex
     let choose: (BrowseOptions) -> Void
     let repeatSearch: (String) -> Void
@@ -366,10 +368,10 @@ private struct BrowseIndex: View {
                 ForEach(index.filters) { option in
                     Button { choose(BrowseOptions(filter: option)) } label: {
                         Text(reload ? option.rawValue.uppercased() : option.rawValue)
-                            .font(reload && !size.isAccessibilitySize ? ReloadInk.type(22) : .headline)
-                            .foregroundStyle(reload ? Color.black : .primary)
+                            .font(reload && !size.isAccessibilitySize ? ink.type(22) : .headline)
+                            .foregroundStyle(reload ? (ink.phantom && option != .all ? Color.white : .black) : .primary)
                             .padding(.horizontal, 16).frame(minHeight: 48)
-                            .background(reload ? (option == .all ? Color.white : ReloadInk.aqua) : Color.primary.opacity(0.1),
+                            .background(reload ? (option == .all ? Color.white : ink.edge) : Color.primary.opacity(0.1),
                                         in: InkCut(inset: 8))
                     }.buttonStyle(ReloadPress())
                 }
@@ -387,7 +389,7 @@ private struct BrowseIndex: View {
                                 .background(.white, in: InkCut(inset: 4))
                             Spacer(minLength: 12)
                             Text(reload ? genre.id.uppercased() : genre.id)
-                                .font(reload && !size.isAccessibilitySize ? ReloadInk.type(24) : .headline)
+                                .font(reload && !size.isAccessibilitySize ? ink.type(24) : .headline)
                                 .multilineTextAlignment(.leading).foregroundStyle(.white)
                         }
                         .padding(12).frame(maxWidth: .infinity, minHeight: 106, alignment: .leading)
@@ -398,7 +400,7 @@ private struct BrowseIndex: View {
                         }
                         .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : 14))
                         .overlay(alignment: .bottom) {
-                            if reload { Rectangle().fill(ReloadInk.aqua).frame(height: 2) }
+                            if reload { Rectangle().fill(ink.edge).frame(height: 2) }
                         }
                     }.buttonStyle(ReloadPress())
                         .reloadEntry(.tile, index: min(3, position))

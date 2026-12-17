@@ -173,14 +173,15 @@ struct TabStreak: View {
 }
 
 struct InkSweep: View {
+    @Environment(\.menuInk) private var ink
     var reverse = false
     @State private var crossed = false
     var body: some View {
         GeometryReader { geo in
             let travel = geo.size.width / 2 + geo.size.height * 0.21 + 70
             HStack(spacing: 6) {
-                Rectangle().fill(ReloadInk.red.opacity(0.48)).frame(width: 3)
-                Rectangle().fill(ReloadInk.aqua.opacity(0.22)).frame(width: 42)
+                Rectangle().fill(ink.signal.opacity(0.48)).frame(width: 3)
+                Rectangle().fill(ink.accent.opacity(0.22)).frame(width: 42)
                 Rectangle().fill(.white.opacity(0.55)).frame(width: 7)
             }
             .frame(height: geo.size.height * 1.45)
