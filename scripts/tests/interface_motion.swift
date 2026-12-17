@@ -15,7 +15,7 @@ struct MotionChecks {
             precondition(level.delay(4) <= 0.15)
             precondition((level.delay(1) > 0) == (level == .full))
         }
-        let sizes = [(320, 412), (390, 654), (430, 751), (568, 180), (620, 250),
+        let sizes: [(Double, Double)] = [(320, 412), (390, 654), (430, 751), (568, 180), (620, 250),
                      (750, 255), (850, 340), (1024, 716)]
         for (width, height) in sizes {
             for large in [false, true] {
