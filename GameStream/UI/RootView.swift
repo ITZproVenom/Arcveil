@@ -9,6 +9,9 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryStore
 
     @StateObject private var navigator = Navigator.shared
+    @AppStorage("appearance.interfaceMotion") private var animationLevel = InterfaceMotion.full
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var dockCompact = false
     @State private var resumeHeight: CGFloat = 46
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,7 +35,7 @@ struct RootView: View {
 
     /// Named MainTab, not Tab: SwiftUI's own `Tab` view is used below, and a
     /// nested type with the same name shadows it.
-    enum MainTab: Hashable { case home, library, search, stats, settings }
+    enum MainTab: Hashable, CaseIterable { case home, library, search, stats, settings }
 
     /// Where the app goes when something outside it asks — a Shortcut, a
     /// Spotlight result, a `gamestream://` link. Keeping one object means
@@ -59,6 +62,11 @@ struct RootView: View {
             searchSeed = text
             tab = .search
         }
+    }
+
+    private var interfaceMotion: InterfaceMotion {
+        animationLevel.resolved(reload: reload, active: scenePhase == .active, lowPower: lowPower,
+                                reduced: reduceMotion || voiceOver, playing: stream.phase == .playing)
     }
 
     var body: some View {
@@ -90,7 +98,12 @@ struct RootView: View {
             }
         }
         .environment(\.reloadStyle, reload)
+        .environment(\.interfaceMotion, interfaceMotion)
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
         .onAppear {
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             showingIntro = settings.launchIntro && !IntroGate.shared.hasPlayed
         }
     }
@@ -182,9 +195,12 @@ struct RootView: View {
             tabs
                 .environment(\.reloadDockCompact, $dockCompact)
                 .environment(\.reloadDockClearance, visible ? clearance : 0)
+                .environment(\.introCoversMenu, showingIntro)
+                .overlay { TabStreak(selection: navigator.tab) }
                 .overlay(alignment: .bottom) {
                     if visible { reloadBar(compact: compact) }
                 }
+                .environment(\.interfaceMotion, stream.phase.isActive ? InterfaceMotion.off : interfaceMotion)
                 .onChange(of: navigator.tab) { _, _ in dockCompact = false }
                 .onChange(of: heightClass) { _, _ in dockCompact = false }
                 .onChange(of: voiceOver) { _, _ in dockCompact = false }
@@ -231,7 +247,7 @@ struct RootView: View {
         .background {
             if !compact { ReloadInk.deep.ignoresSafeArea(.container, edges: .bottom) }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2, extraBounce: 0), value: compact)
+        .animation(interfaceMotion == .off ? nil : .smooth(duration: 0.2, extraBounce: 0), value: compact)
     }
 
     private func openBetaDebug() {
@@ -289,7 +305,9 @@ struct RootView: View {
             get: { showingPlayer },
             set: { presented in if !presented { stream.exit() } }
         )) {
-            StreamView().tint(settings.accent.color)
+            StreamView()
+                .environment(\.interfaceMotion, interfaceMotion)
+                .tint(settings.accent.color)
         }
         // The servers a game can be streamed from, when the player asked to
         // be shown them before a launch. It is here and not in the player:
@@ -389,7 +407,7 @@ struct ResumeAccessory: View {
                     .contentShape(Rectangle())
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ReloadPress())
             .accessibilityLabel("Play \(game.title)")
         }
     }

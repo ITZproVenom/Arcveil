@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SearchView: View {
+    @Environment(\.interfaceMotion) private var motion
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.gameStreamSessionActive) private var playing
@@ -153,6 +154,9 @@ struct SearchView: View {
                 } else {
                     Text("\(games.count) \(games.count == 1 ? "game" : "games")")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .animation(motion.feedback, value: games.count)
+                        .reloadEntry(.row)
                         .accessibilityAddTraits(.isHeader)
                     if grid {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 138, maximum: 218), spacing: 12)], spacing: 12) {
@@ -209,6 +213,7 @@ struct SearchView: View {
             }
             Button { grid.toggle() } label: {
                 Image(systemName: grid ? "list.bullet" : "square.grid.2x2.fill")
+                    .reloadBounce(grid)
                     .frame(width: 44, height: 44)
             }.accessibilityLabel(grid ? "Show list" : "Show grid")
         }
@@ -351,7 +356,7 @@ private struct BrowseIndex: View {
                             Label(term, systemImage: "clock.arrow.circlepath")
                                 .lineLimit(1).frame(maxWidth: 220, minHeight: 44).padding(.horizontal, 12)
                                 .background(Color.primary.opacity(0.1), in: Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(ReloadPress())
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -366,15 +371,15 @@ private struct BrowseIndex: View {
                             .padding(.horizontal, 16).frame(minHeight: 48)
                             .background(reload ? (option == .all ? Color.white : ReloadInk.aqua) : Color.primary.opacity(0.1),
                                         in: InkCut(inset: 8))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(ReloadPress())
                 }
             }
         }.scrollIndicators(.hidden)
         if !index.genres.isEmpty {
-            if reload { ReloadHeading(text: "Genres", size: 32) }
+            if reload { ReloadHeading(text: "Genres", size: 32).reloadEntry(.heading) }
             else { Text("Genres").font(.title2.bold()) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 248 : 134), spacing: 12)], spacing: 12) {
-                ForEach(index.genres) { genre in
+                ForEach(Array(index.genres.enumerated()), id: \.element.id) { position, genre in
                     Button { choose(BrowseOptions(genre: genre.id)) } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(genre.count)").font(.caption.bold().monospacedDigit())
@@ -395,7 +400,9 @@ private struct BrowseIndex: View {
                         .overlay(alignment: .bottom) {
                             if reload { Rectangle().fill(ReloadInk.aqua).frame(height: 2) }
                         }
-                    }.buttonStyle(.plain).accessibilityLabel("\(genre.id), \(genre.count) games")
+                    }.buttonStyle(ReloadPress())
+                        .reloadEntry(.tile, index: min(3, position))
+                        .accessibilityLabel("\(genre.id), \(genre.count) games")
                 }
             }
         }

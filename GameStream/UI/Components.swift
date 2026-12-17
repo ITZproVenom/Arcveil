@@ -187,7 +187,7 @@ struct GameTile: View {
                             }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ReloadPress())
                 .accessibilityLabel(game.title)
                 // A heart in the corner is the only sign that a game is a
                 // favourite, and a screen reader never says it.
@@ -228,6 +228,7 @@ struct GameTile: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Theme.cardContentInset)
+        .reloadEntry(.tile)
     }
 }
 
@@ -265,7 +266,7 @@ struct GameCard: View {
             .frame(width: width ?? defaultWidth)
             .frame(maxHeight: .infinity, alignment: .topLeading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ReloadPress())
     }
 }
 
@@ -302,11 +303,7 @@ struct GameShelf: View {
             LazyHStack(alignment: .top, spacing: Theme.shelfGutter) {
                 ForEach(games) { game in
                     GameCard(game: game, width: width, caption: caption(game))
-                        .scrollTransition(axis: Axis.horizontal) { content, phase in
-                            content
-                                .opacity(phase.isIdentity ? 1 : 0.7)
-                                .scaleEffect(phase.isIdentity ? 1 : 0.94)
-                        }
+                        .reloadShelfMotion(classic: true)
                 }
             }
             .scrollTargetLayout()
@@ -502,7 +499,7 @@ struct ArcadeGameRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ReloadPress())
             Button(action: play) {
                 Image(systemName: "play.fill")
                     .font(.subheadline.weight(.bold))
@@ -510,11 +507,12 @@ struct ArcadeGameRow: View {
                     .frame(width: 44, height: 44)
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ReloadPress())
             .accessibilityLabel("Play \(game.title)")
         }
         .padding(8)
         .background(reload ? ReloadInk.panel : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: reload ? 2 : 14))
+        .reloadEntry(.row)
     }
 }
 

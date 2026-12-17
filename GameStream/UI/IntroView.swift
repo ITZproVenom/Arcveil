@@ -13,6 +13,7 @@ import SwiftUI
 /// With Reduce Motion on it is a plain fade, because a sweeping wordmark is
 /// exactly what that setting exists to avoid.
 struct IntroView: View {
+    @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
     let accent: Color
     let onFinished: () -> Void
@@ -32,6 +33,16 @@ struct IntroView: View {
             Color.black.ignoresSafeArea()
             if reload {
                 Tide(bright: true, moving: true).ignoresSafeArea()
+                if motion == .full {
+                    GeometryReader { geo in
+                        let diameter = min(geo.size.width, geo.size.height) * 0.86
+                        ReloadDial(size: diameter)
+                            .scaleEffect(wordmarkIn ? 1 : 0.48)
+                            .opacity(wordmarkIn ? 0.85 : 0)
+                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    }
+                    InkSweep()
+                }
             } else {
                 ArcveilArt(name: "ArcveilPortal").opacity(0.65).ignoresSafeArea()
             }
@@ -76,7 +87,7 @@ struct IntroView: View {
                 // masked to the text itself. Masking to the glyphs rather
                 // than drawing a rectangle over them is what makes it read
                 // as the wordmark lighting up instead of a bar passing by.
-                if !reduceMotion {
+                if !reduceMotion && (!reload || motion == .full) {
                     LinearGradient(
                         colors: [.clear, accent, .white, accent, .clear],
                         startPoint: .leading,
@@ -99,7 +110,7 @@ struct IntroView: View {
     }
 
     private func run() {
-        guard !reduceMotion else {
+        guard !reduceMotion && (!reload || motion == .full) else {
             withAnimation(.easeOut(duration: 0.35)) {
                 wordmarkIn = true
                 glow = 1
