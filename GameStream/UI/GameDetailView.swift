@@ -49,6 +49,7 @@ struct GameDetailView: View {
             .containerRelativeFrame(.horizontal)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .followsDockScroll()
         .background { AuroraBackground() }
         .task(id: catalog.index.revision) {
             let snapshot = catalog.index
@@ -94,11 +95,11 @@ struct GameDetailView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: Theme.heroRadius)
+            GameCover(game: game, wide: true, cornerRadius: Theme.heroRadius, thumbnail: false)
                 .frame(height: heightClass == .compact ? 140 : 210)
                 .clipped()
             HStack(alignment: .center, spacing: 14) {
-                GameArtwork(url: game.posterURL, cornerRadius: 12)
+                GameCover(game: game, cornerRadius: 12)
                     .frame(width: 76, height: 101)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("CLOUD PLAY").font(.caption2.weight(.heavy).monospaced())

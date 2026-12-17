@@ -39,13 +39,19 @@ final class Catalog: ObservableObject {
     /// Free-to-play cloud titles are not guaranteed to appear in the Game Pass
     /// SIGL above. Keep known launchable titles searchable even when that feed
     /// omits them; merge by product ID so they never duplicate catalog entries.
+    /// Artwork from Microsoft's display catalog for the same product IDs.
+    /// Live posters take precedence over these offline fallback links.
     private static let additionalCloudGames = [
         Game(id: "BT5P2X999VH2", slug: "fortnite", title: "Fortnite",
-             tagline: "Battle Royale", genre: "Action"),
+             tagline: "Battle Royale", genre: "Action",
+             posterURL: URL(string: "https://store-images.s-microsoft.com/image/apps.64230.70702278257994163.d090ab68-ae28-4297-8757-a73a0626a1c2.492e58e0-d00f-4db8-9172-edd7823b5742"),
+             heroURL: URL(string: "https://store-images.s-microsoft.com/image/apps.32313.70702278257994163.d090ab68-ae28-4297-8757-a73a0626a1c2.c3569b5c-e9d9-4761-9e69-ff8c71e9c975")),
         // Verified on the official Xbox cloud homepage on 2026-12-09.
         // Offline seed only: the live galleries and site supply other titles.
         Game(id: "9N76QGDS5GJR", slug: "where-winds-meet", title: "Where Winds Meet",
-             tagline: "Open-world wuxia action RPG", genre: "RPG")
+             tagline: "Open-world wuxia action RPG", genre: "RPG",
+             posterURL: URL(string: "https://store-images.s-microsoft.com/image/apps.63562.14070230506579552.c6e9f089-9089-4b9a-bfba-8fbc01f63cb1.33b56325-7be7-427e-a24f-ab31a40a6721"),
+             heroURL: URL(string: "https://store-images.s-microsoft.com/image/apps.2325.14070230506579552.3207f9f3-4cdf-4456-8efc-ead3b8d00b6f.0ec0459b-03d9-4320-a64e-3c9457020bb8"))
     ]
 
     /// Adds the titles Xbox's own cloud pages list to the catalogue.
@@ -101,8 +107,13 @@ final class Catalog: ObservableObject {
 
     private static func includingAdditionalCloudGames(_ source: [Game]) -> [Game] {
         var result = source
-        for game in additionalCloudGames where !result.contains(where: { $0.matches(id: game.id) }) {
-            result.append(game)
+        for game in additionalCloudGames {
+            if let index = result.firstIndex(where: { $0.matches(id: game.id) }) {
+                if result[index].posterURL == nil { result[index].posterURL = game.posterURL }
+                if result[index].heroURL == nil { result[index].heroURL = game.heroURL }
+            } else {
+                result.append(game)
+            }
         }
         return result
     }

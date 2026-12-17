@@ -9,6 +9,10 @@ struct RootView: View {
     @EnvironmentObject private var library: LibraryStore
 
     @StateObject private var navigator = Navigator.shared
+    @State private var dockCompact = false
+    @State private var keyboardVisible = false
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showingBrowser = false
     /// Whether the player is on screen.
     ///
@@ -167,26 +171,45 @@ struct RootView: View {
     @ViewBuilder
     private var nativeTabShell: some View {
         if reload {
-            tabs.safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    if hasResumeAccessory {
-                        ResumeAccessory().frame(minHeight: 46).background(ReloadInk.panel)
+            // Reserve actual layout space. TabView can consume the safe-area
+            // inset before a nested NavigationStack passes it to its scroll view.
+            let compact = (dockCompact || keyboardVisible) && !voiceOver
+            VStack(spacing: 0) {
+                tabs
+                    .environment(\.reloadDockCompact, $dockCompact)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                if !keyboardVisible || heightClass != .compact || voiceOver {
+                    VStack(spacing: 0) {
+                        if hasResumeAccessory && !compact {
+                            ResumeAccessory().frame(minHeight: 46).background(ReloadInk.panel)
+                        }
+                        ReloadDock(selected: navigator.tab, compact: compact, resume: hasResumeAccessory) { tab in
+                            let repeated = navigator.tab == tab
+                            dockCompact = false
+                            navigator.tab = tab
+                            if tab == .settings { registerSettingsTabTap() }
+                            if repeated && tab == .search { navigator.searchFocusRequest &+= 1 }
+                        }
                     }
-                    ReloadDock(selected: navigator.tab) { tab in
-                        let repeated = navigator.tab == tab
-                        navigator.tab = tab
-                        if tab == .settings { registerSettingsTabTap() }
-                        if repeated && tab == .search { navigator.searchFocusRequest &+= 1 }
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 }
-                .background(ReloadInk.deep.ignoresSafeArea(edges: .bottom))
+            }
+            .background(ReloadInk.deep.ignoresSafeArea())
+            .onChange(of: navigator.tab) { _, _ in dockCompact = false }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardVisible = false
             }
         } else if #available(iOS 26.1, *) {
-            tabs.tabViewBottomAccessory(isEnabled: hasResumeAccessory) {
+            tabs.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory(isEnabled: hasResumeAccessory) {
                 ResumeAccessory()
             }
         } else {
-            tabs.tabViewBottomAccessory {
+            tabs.tabBarMinimizeBehavior(.onScrollDown).tabViewBottomAccessory {
                 if hasResumeAccessory {
                     ResumeAccessory()
                 }
@@ -303,6 +326,9 @@ struct RootView: View {
 /// anything the user cannot act on — with an empty library it stays away
 /// rather than occupying the space with a placeholder.
 struct ResumeAccessory: View {
+    var compact = false
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var stream: StreamCoordinator
 
@@ -311,24 +337,40 @@ struct ResumeAccessory: View {
             Button {
                 stream.play(game)
             } label: {
-                HStack(spacing: 11) {
-                    GameArtwork(url: game.posterURL, cornerRadius: 7)
-                        .frame(width: 26, height: 34)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(isQueued ? "Up next" : "Continue")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(game.title)
-                            .font(.footnote.weight(.semibold))
-                            .lineLimit(1)
+                let cover = game.coverURL(using: catalog.game(id: game.id))
+                if compact {
+                    GameArtwork(url: cover, cornerRadius: 5, thumbnail: true)
+                        .frame(width: 30, height: 36)
+                        .overlay {
+                            Image(systemName: "play.fill").font(.caption.bold())
+                                .foregroundStyle(.white).padding(5)
+                                .background(.black.opacity(0.76), in: Circle())
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                } else {
+                    HStack(spacing: 11) {
+                        GameArtwork(url: cover, cornerRadius: 7, thumbnail: true)
+                            .frame(width: 26, height: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            if placement != .inline {
+                                Text(isQueued ? "Up next" : "Continue")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(game.title)
+                                .font(.footnote.weight(.semibold))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "play.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.tint)
                     }
-                    Spacer(minLength: 4)
-                    Image(systemName: "play.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.tint)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: placement == .inline ? 34 : 44)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Play \(game.title)")

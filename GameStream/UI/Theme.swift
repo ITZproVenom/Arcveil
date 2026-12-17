@@ -107,7 +107,7 @@ struct AuroraBackground: View {
             Theme.canvas(scheme)
 
             if reload && !gameStreamSessionActive {
-                Tide()
+                Tide(moving: true)
             } else if !gameStreamSessionActive {
                 MeshGradient(
                     width: 3,

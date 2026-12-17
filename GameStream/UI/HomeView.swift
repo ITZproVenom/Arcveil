@@ -52,6 +52,7 @@ struct HomeView: View {
                 .padding(.bottom, 22)
                 .frame(maxWidth: 1100).frame(maxWidth: .infinity)
             }
+            .followsDockScroll()
             .background { AuroraBackground() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
@@ -185,9 +186,11 @@ private struct LaunchPanel: View {
             }
             .frame(maxWidth: .infinity, minHeight: reload ? nil : 210)
             .background {
-                if reload { Tide(bright: true); UndertowArt() }
-                else if let game {
-                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 0)
+                if reload {
+                    Tide(bright: true, moving: true)
+                    ReloadPortrait()
+                } else if let game {
+                    GameCover(game: game, wide: true, cornerRadius: 0, thumbnail: false)
                         .overlay(.black.opacity(0.48))
                 }
             }
@@ -204,8 +207,9 @@ private struct LaunchPanel: View {
             Text(date, format: .dateTime.month(.twoDigits).day(.twoDigits).weekday(.abbreviated))
                 .textCase(.uppercase).font(.system(size: 18, weight: .black).width(.condensed).italic())
                 .padding(.horizontal, 11).padding(.vertical, 4)
-                .foregroundStyle(.black).background(.white, in: InkCut(inset: 7))
-                .shadow(color: .black, radius: 0, x: 3, y: 3)
+                .foregroundStyle(.black).background {
+                    InkCut(inset: 7).fill(.white).shadow(color: .black, radius: 0, x: 3, y: 3)
+                }
             Spacer(minLength: 4)
             if reload {
                 ViewThatFits(in: .horizontal) {
@@ -338,11 +342,10 @@ private struct HomeShelf: View {
 
     private func card(_ game: Game) -> some View {
         let landscape = style != .poster
-        let art = landscape ? game.heroURL ?? game.posterURL : game.posterURL ?? game.heroURL
         return VStack(alignment: .leading, spacing: 5) {
             ZStack(alignment: .bottomTrailing) {
                 NavigationLink(value: game) {
-                    GameArtwork(url: art, cornerRadius: 10, thumbnail: style != .wide)
+                    GameCover(game: game, wide: landscape, cornerRadius: 10, thumbnail: style != .wide)
                         .frame(width: width, height: width * (landscape ? 0.6 : 1.34))
                 }
                 .accessibilityLabel(game.title)

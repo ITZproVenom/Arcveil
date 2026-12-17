@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The short animation that plays when the app is launched cold.
 ///
-/// Drawn in SwiftUI with bundled vector art and no video or audio.
+/// Drawn in SwiftUI with no video or audio.
 /// It covers the session check that is happening
 /// behind it, which means the first thing a player sees is the app rather
 /// than a spinner.
@@ -31,8 +31,7 @@ struct IntroView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if reload {
-                Tide(bright: true).ignoresSafeArea()
-                UndertowArt().frame(maxHeight: 500).ignoresSafeArea()
+                Tide(bright: true, moving: true).ignoresSafeArea()
             } else {
                 ArcveilArt(name: "ArcveilPortal").opacity(0.65).ignoresSafeArea()
             }

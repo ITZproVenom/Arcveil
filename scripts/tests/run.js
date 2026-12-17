@@ -151,6 +151,11 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 try {
+    const dock = path.join(outdir, 'dock-checks');
+    run('swiftc', [path.join(root, 'GameStream', 'Models', 'Game.swift'),
+                   path.join(root, 'GameStream', 'Models', 'DockScroll.swift'),
+                   path.join(root, 'scripts', 'tests', 'dock_and_covers.swift'), '-o', dock]);
+    console.log(run(dock, []).trim());
     const discovery = path.join(outdir, 'discovery-checks');
     run('swiftc', ['-O', path.join(root, 'GameStream', 'Models', 'Game.swift'),
                    path.join(root, 'GameStream', 'Services', 'Discovery.swift'),

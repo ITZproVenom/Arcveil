@@ -61,6 +61,7 @@ struct SearchView: View {
                     .padding(.top, 10).padding(.bottom, 18)
                     .frame(maxWidth: 1020).frame(maxWidth: .infinity)
                 }
+                .followsDockScroll()
                 .id(input)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable {

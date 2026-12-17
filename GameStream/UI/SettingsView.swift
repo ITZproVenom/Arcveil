@@ -40,7 +40,7 @@ private enum SystemPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .account: "sign out login session profile microsoft xbox browser gamertag"
-        case .appearance: "reload intro persona opening animation classic theme background motion card surface backdrop glow accent colors dark light"
+        case .appearance: "reload intro persona opening animation classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
         case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
         case .player: "bx player native controls legacy standard reinstall menus style restore"
         case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
@@ -98,6 +98,7 @@ struct SettingsView: View {
                 .frame(maxWidth: Theme.readingWidth).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .followsDockScroll()
             .background { AuroraBackground() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SystemPage.self) { page in
@@ -110,8 +111,10 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 5) {
             if reload {
                 Text(title.uppercased()).font(ReloadInk.type(25)).foregroundStyle(.black)
-                    .padding(.horizontal, 16).background(ReloadInk.aqua, in: InkCut(inset: 7))
-                    .shadow(color: ReloadInk.blue, radius: 0, x: 3, y: 3)
+                    .padding(.horizontal, 16).background {
+                        InkCut(inset: 7).fill(ReloadInk.aqua)
+                            .shadow(color: ReloadInk.blue, radius: 0, x: 3, y: 3)
+                    }
                     .accessibilityAddTraits(.isHeader)
             } else { Text(title).font(.headline) }
             ForEach(pages) { page in
@@ -176,6 +179,7 @@ private struct PreferenceScreen: View {
             .padding(.horizontal, Theme.pageInset).padding(.bottom, 24)
             .frame(maxWidth: Theme.readingWidth).frame(maxWidth: .infinity)
         }
+        .followsDockScroll()
         .background { AuroraBackground() }
         .navigationTitle(reload ? "System" : page.rawValue)
         .navigationBarTitleDisplayMode(.inline)
@@ -378,6 +382,7 @@ private struct AccountPreferences: View {
 }
 
 private struct AppearancePreferences: View {
+    @AppStorage("appearance.reloadMotion") private var motion = AppSettings.BackgroundMotion.gentle
     @AppStorage("appearance.reload") private var reload = true
     @EnvironmentObject private var settings: AppSettings
 
@@ -386,7 +391,11 @@ private struct AppearancePreferences: View {
             Toggle("Reload theme", isOn: $reload)
             Toggle("Opening animation", isOn: $settings.launchIntro)
             if reload {
-                Hint("Switch off Reload to restore your classic colors, cards and dock.")
+                Choice("Background motion", $motion, title: \.title)
+                Hint("Motion pauses during play, in Low Power Mode and with Reduce Motion.")
+                Link("Persona 3 Reload artwork · © ATLUS / SEGA", destination: ReloadPortrait.source)
+                    .font(.footnote)
+                Hint("The portrait loads from p3re.jp and is cached on this device. Switch off Reload for the classic theme.")
             }
         }
         if !reload {
