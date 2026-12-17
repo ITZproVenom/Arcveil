@@ -364,7 +364,11 @@ struct ArcveilPageHeader: View {
     let subtitle: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if reload {
+            if ink.alternate {
+                Text(eyebrow.uppercased()).font(.caption.bold().monospaced()).tracking(3).foregroundStyle(ink.accent)
+                ReloadHeading(text: title, size: 42).reloadEntry(.heading)
+                Rectangle().fill(ink.edge).frame(height: ink.comic ? 4 : 1).reloadDraw()
+            } else if reload {
                 Text(eyebrow.uppercased()).font(.caption2.bold().italic()).tracking(1.4)
                     .foregroundStyle(.black).padding(.horizontal, 14).padding(.vertical, 4)
                     .background(ink.accent, in: InkCut())

@@ -175,7 +175,7 @@ struct LibraryView: View {
         VStack(spacing: 12) {
             collectionTile(.allGames, featured: true)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                     count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+                                     count: ink.terminal || dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                 ForEach(Shelf.allCases.filter { $0 != .allGames }) { item in
                     collectionTile(item)
                 }
@@ -192,6 +192,14 @@ struct LibraryView: View {
             sort = .custom
             collectionOverview = false
         } label: {
+            if ink.terminal {
+                HStack {
+                    Image(systemName: item.icon)
+                    Text(item.title.uppercased()).font(.body.monospaced())
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }.padding().foregroundStyle(ink.deep).background(ink.paper)
+            } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: item.icon).font(.title3.weight(.semibold))
@@ -212,6 +220,9 @@ struct LibraryView: View {
             .frame(maxWidth: .infinity, minHeight: featured ? 152 : 128, alignment: .leading)
             .background { ArcveilArt(name: collectionArt(item)) }
             .clipShape(RoundedRectangle(cornerRadius: reload ? 2 : Theme.cardRadius))
+            .border(ink.comic ? Color.white : .clear, width: 3)
+            .rotationEffect(.degrees(ink.comic ? (featured ? -1 : 2) : 0))
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(ReloadPress())

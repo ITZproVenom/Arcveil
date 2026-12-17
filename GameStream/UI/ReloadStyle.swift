@@ -9,16 +9,22 @@ extension EnvironmentValues {
 
 struct MenuInk: Equatable {
     let theme: MenuTheme
+    var terminal: Bool { theme == .nier }
+    var comic: Bool { theme == .spider }
+    var alternate: Bool { terminal || comic }
+    var paper: Color { Color(red: 0.87, green: 0.85, blue: 0.77) }
     var phantom: Bool { theme == .persona5 }
-    var deep: Color { phantom ? .black : Color(red: 0.008, green: 0.035, blue: 0.19) }
-    var shade: Color { phantom ? Color(red: 0.73, green: 0, blue: 0.07) : Color(red: 0.01, green: 0.18, blue: 0.78) }
-    var accent: Color { phantom ? .white : Color(red: 0.25, green: 0.99, blue: 1) }
-    var signal: Color { phantom ? Color(red: 0.91, green: 0, blue: 0.12) : Color(red: 0.95, green: 0.015, blue: 0.09) }
-    var panel: Color { phantom ? Color(white: 0.09) : Color(red: 0.006, green: 0.07, blue: 0.32) }
+    var deep: Color { terminal ? Color(white: 0.115) : comic ? Color(red: 0.075, green: 0.018, blue: 0.18) : phantom ? .black : Color(red: 0.008, green: 0.035, blue: 0.19) }
+    var shade: Color { terminal ? Color(white: 0.32) : comic ? .purple : phantom ? Color(red: 0.73, green: 0, blue: 0.07) : Color(red: 0.01, green: 0.18, blue: 0.78) }
+    var accent: Color { terminal ? paper : comic ? .yellow : phantom ? .white : Color(red: 0.25, green: 0.99, blue: 1) }
+    var signal: Color { terminal ? Color(white: 0.28) : comic ? Color(red: 0.87, green: 0.02, blue: 0.37) : phantom ? Color(red: 0.91, green: 0, blue: 0.12) : Color(red: 0.95, green: 0.015, blue: 0.09) }
+    var panel: Color { terminal ? Color(red: 0.24, green: 0.235, blue: 0.21) : comic ? Color(red: 0.19, green: 0.06, blue: 0.38) : phantom ? Color(white: 0.09) : Color(red: 0.006, green: 0.07, blue: 0.32) }
     var edge: Color { phantom ? signal : accent }
 
     func type(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .black).width(phantom ? .condensed : .compressed).italic()
+        if terminal { return .system(size: size * 0.70, weight: .medium, design: .monospaced) }
+        if comic { return .system(size: size * 0.9, weight: .black, design: .rounded).italic() }
+        return .system(size: size, weight: .black).width(phantom ? .condensed : .compressed).italic()
     }
 }
 
@@ -45,7 +51,7 @@ struct MenuPortrait: View {
 
     var body: some View {
         GeometryReader { geo in
-            if loaded == ink.theme.portrait, let image {
+            if !ink.alternate, loaded == ink.theme.portrait, let image {
                 let w = geo.size.width, h = geo.size.height
                 if ink.phantom {
                     // The head sits just to the right of center in the source.
@@ -68,7 +74,7 @@ struct MenuPortrait: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: ink.theme.portrait) {
-            guard let url = ink.theme.portrait, loaded != url else { return }
+            guard !ink.alternate, let url = ink.theme.portrait, loaded != url else { return }
             let result = await PosterCache.shared.image(for: url)
             guard !Task.isCancelled, let result else { return }
             image = result
@@ -84,10 +90,11 @@ struct ReloadHeading: View {
     var body: some View {
         Text(text.uppercased())
             .font(ink.type(size))
-            .tracking(-0.7)
+            .tracking(ink.terminal ? 2 : -0.7)
             .lineLimit(1).minimumScaleFactor(0.5)
             .foregroundStyle(.white)
-            .shadow(color: ink.shade, radius: 0, x: 3, y: 3)
+            .shadow(color: ink.comic ? .cyan : .clear, radius: 0, x: -2, y: -1)
+            .shadow(color: ink.terminal ? .clear : ink.comic ? ink.signal : ink.shade, radius: 0, x: 3, y: 3)
             .padding(.trailing, 6)
             .accessibilityAddTraits(.isHeader)
     }
@@ -178,7 +185,10 @@ struct ReloadDock: View {
         .padding(.vertical, compact ? Self.compactInset : Self.expandedInset)
         .frame(maxWidth: compact ? (resume ? 308 : 264) : .infinity)
         .background {
-            if compact {
+            if ink.alternate {
+                RoundedRectangle(cornerRadius: ink.comic ? 26 : 0).fill(ink.deep)
+                    .overlay { RoundedRectangle(cornerRadius: ink.comic ? 26 : 0).stroke(ink.accent, lineWidth: ink.comic ? 3 : 1) }
+            } else if compact {
                 InkCut(inset: 9).fill(ink.panel)
                     .overlay { InkCut(inset: 9).stroke(ink.edge, lineWidth: 1) }
                     .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
@@ -195,7 +205,7 @@ struct ReloadDock: View {
                     .scaleEffect(motion == .full && selected == tab ? 1.12 : 1)
                     .reloadBounce(selected == tab)
                 if !compact {
-                    Text(title.uppercased()).font(.system(size: 12, weight: .black).width(.condensed).italic())
+                    Text(title.uppercased()).font(ink.alternate ? ink.type(14) : .system(size: 12, weight: .black).width(.condensed).italic())
                         .lineLimit(1).minimumScaleFactor(0.64)
                 }
             }
@@ -204,7 +214,9 @@ struct ReloadDock: View {
             .background {
                 if selected == tab {
                     Group {
-                        if ink.phantom { PaperStrip().fill(.white) }
+                        if ink.terminal { Rectangle().fill(ink.paper) }
+                        else if ink.comic { Capsule().fill(.yellow).rotationEffect(.degrees(-6)) }
+                        else if ink.phantom { PaperStrip().fill(.white) }
                         else { InkCut(inset: compact ? 6 : 8).fill(.white) }
                     }
                         .padding(.vertical, compact ? 5 : 0)

@@ -1,14 +1,26 @@
 import Foundation
 
 enum MenuTheme: String, CaseIterable, Identifiable, Sendable {
-    case reload, persona5, classic
+    case reload, persona5, nier, spider, classic
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .reload: "Persona 3 Reload"
         case .persona5: "Persona 5"
+        case .nier: "NieR:Automata"
+        case .spider: "Spider-Verse"
         case .classic: "Classic"
+        }
+    }
+
+    fileprivate var order: Int {
+        switch self {
+        case .reload: 0
+        case .classic: 1
+        case .persona5: 2
+        case .nier: 3
+        case .spider: 4
         }
     }
 
@@ -22,6 +34,8 @@ enum MenuTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .reload: URL(string: "https://p3re.jp/en/")
         case .persona5: URL(string: "https://persona.atlus.com/p5r/")
+        case .nier: URL(string: "https://www.jp.square-enix.com/nierautomata/")
+        case .spider: URL(string: "https://www.sonypictures.com/movies/spidermanacrossthespiderverse")
         case .classic: nil
         }
     }
@@ -29,6 +43,8 @@ enum MenuTheme: String, CaseIterable, Identifiable, Sendable {
     /// These are publisher-hosted static promotional stills, loaded via PosterCache.
     var portrait: URL? {
         switch self {
+        case .nier: artworkPage?.appendingPathComponent("assets/img/home/intro_image_sp.jpg")
+        case .spider: URL(string: "https://www.sonypictures.com/sites/default/files/title-key-art/spidermanacrossthespiderverse_onesheet_1400x2100_2026.jpg")
         case .reload:
             artworkPage?.appendingPathComponent(
                 "resources/img/top/character_modal/img_character1_f234d553552dd807c323dfecb0663805.webp")
@@ -50,7 +66,7 @@ struct ThemeChange: Identifiable, Equatable {
     init?(from: MenuTheme, to: MenuTheme, motion: InterfaceMotion) {
         guard from != to else { return nil }
         target = to
-        reverse = from == .persona5 || (from == .classic && to == .reload)
+        reverse = from.order > to.order
         self.motion = motion
     }
 }

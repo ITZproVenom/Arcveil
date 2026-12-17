@@ -42,7 +42,7 @@ struct IntroView: View {
                             .opacity(wordmarkIn ? 0.85 : 0)
                             .position(x: geo.size.width / 2, y: geo.size.height / 2)
                     }
-                    InkSweep()
+                    if !ink.alternate { InkSweep() }
                 }
             } else {
                 ArcveilArt(name: "ArcveilPortal").opacity(0.65).ignoresSafeArea()
@@ -61,13 +61,13 @@ struct IntroView: View {
 
             wordmark
                 .background {
-                    if reload {
+                    if reload && !ink.alternate {
                         InkCut(inset: 21).fill(ink.deep)
                             .shadow(color: ink.signal, radius: 0, x: 5, y: 4)
                             .opacity(wordmarkIn ? 1 : 0)
                     }
                 }
-                .rotationEffect(.degrees(reload ? -10 : 0))
+                .rotationEffect(.degrees(reload && !ink.terminal ? -10 : 0))
                 .scaleEffect(scale)
         }
         .contentShape(Rectangle())

@@ -52,6 +52,7 @@ private struct IconBounce<Value: Equatable>: ViewModifier {
 private struct Arrival: ViewModifier {
     let kind: ReloadEntry
     let index: Int
+    @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @Environment(\.introCoversMenu) private var covered
     @State private var settled = false
@@ -68,13 +69,13 @@ private struct Arrival: ViewModifier {
 
     func body(content: Content) -> some View {
         let entering = !settled && motion == .full
-        let tilt: Double = kind == .stamp ? 14 : kind == .command ? -5 : 0
-        let scale: CGFloat = kind == .stamp ? 1.28 : kind == .tile ? 0.94 : 1
+        let tilt: Double = ink.terminal ? 0 : ink.comic ? (index.isMultiple(of: 2) ? -9 : 9) : kind == .stamp ? 14 : kind == .command ? -5 : 0
+        let scale: CGFloat = ink.terminal ? 1 : ink.comic ? 1.13 : kind == .stamp ? 1.28 : kind == .tile ? 0.94 : 1
         content
             .opacity(settled || motion == .off ? 1 : motion == .full ? 0.34 : 0.8)
             .scaleEffect(entering ? scale : 1)
             .rotationEffect(.degrees(entering ? tilt : 0))
-            .offset(entering ? origin : .zero)
+            .offset(entering ? (ink.terminal ? CGSize(width: -20, height: 0) : origin) : .zero)
             .onAppear { if !covered { enter() } }
             .onChange(of: covered) { _, hidden in
                 if hidden { settled = false } else { enter() }
@@ -148,6 +149,7 @@ private struct ChartReveal: ViewModifier {
 /// A directional accent over the destination. Only this decoration gets
 /// a fresh identity, preserving search focus and the navigation stacks.
 struct TabStreak: View {
+    @Environment(\.menuInk) private var ink
     let selection: RootView.MainTab
     @Environment(\.interfaceMotion) private var motion
     @State private var pass = 0
@@ -157,7 +159,9 @@ struct TabStreak: View {
         Color.clear
             .overlay {
                 if motion == .full && pass > 0 {
-                    InkSweep(reverse: reverse).id(pass)
+                    if ink.alternate {
+                        WorldPulse(ink: ink, reverse: reverse).id(pass)
+                    } else { InkSweep(reverse: reverse).id(pass) }
                 }
             }
             .allowsHitTesting(false)

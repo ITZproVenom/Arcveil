@@ -8,7 +8,7 @@ struct Tide: View {
 
     var body: some View {
         Group {
-            if ink.phantom {
+            if ink.alternate { WorldTexture(ink: ink) } else if ink.phantom {
                 PhantomBackdrop(bright: bright)
             } else {
                 LinearGradient(colors: bright
@@ -40,7 +40,9 @@ private struct WaterSurface: View {
         let animate = visible && phase == .active && !playing && !reduceMotion && !lowPower
         let duration = animate ? motion.duration : 0
         Group {
-            if ink.phantom {
+            if ink.alternate {
+                WorldDrift(ink: ink, duration: duration).id(duration)
+            } else if ink.phantom {
                 PhantomDrift(duration: duration, bright: bright).id(duration)
             } else {
                 WaterLayers(bright: bright, duration: duration)
