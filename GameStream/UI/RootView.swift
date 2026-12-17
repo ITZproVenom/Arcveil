@@ -37,12 +37,19 @@ struct RootView: View {
         @Published var tab: MainTab = .home
         @Published var presented: Game?
         @Published var searchSeed: String?
+        @Published var browseSeed: BrowseOptions?
         @Published var searchFocusRequest = 0
         private init() {}
 
         func show(_ game: Game) { presented = game }
         func showLibrary() { tab = .library }
+        func browse(_ options: BrowseOptions) {
+            searchSeed = nil
+            browseSeed = options
+            tab = .search
+        }
         func search(_ text: String) {
+            browseSeed = nil
             searchSeed = text
             tab = .search
         }

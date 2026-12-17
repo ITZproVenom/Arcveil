@@ -101,19 +101,6 @@ extension LibraryStore {
     var resumeCandidate: Game? { recents.first }
 }
 
-extension Catalog {
-    /// The shelf at the top of Home. Only titles with hero artwork qualify,
-    /// because a hero card with a stretched poster looks broken.
-    var featured: [Game] {
-        let withHero = games.filter { $0.heroURL != nil }
-        return Array((withHero.isEmpty ? games : withHero).prefix(8))
-    }
-
-    func randomGame(excluding excluded: Set<String> = []) -> Game? {
-        games.filter { !excluded.contains($0.id.uppercased()) }.randomElement()
-    }
-}
-
 /// Recent search terms, kept small and local.
 @MainActor
 final class SearchHistory: ObservableObject {

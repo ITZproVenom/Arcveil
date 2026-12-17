@@ -8,6 +8,7 @@ struct GameDetailView: View {
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var stream: StreamCoordinator
 
+    @State private var related = [Game]()
     @State private var showingLists = false
     /// A phone held sideways has about 390 points of height; a three
     /// hundred point hero took most of the screen.
@@ -49,6 +50,13 @@ struct GameDetailView: View {
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .background { AuroraBackground() }
+        .task(id: catalog.index.revision) {
+            let snapshot = catalog.index
+            let current = game
+            let games = await Task.detached { snapshot.related(to: current) }.value
+            if !Task.isCancelled { related = games }
+        }
+        .toolbar(.visible, for: .navigationBar)
         .navigationTitle(game.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -165,12 +173,6 @@ struct GameDetailView: View {
     private var playtime: TimeInterval { library.playtime(forGameID: game.id) }
     private var sessions: Int { library.sessions(forGameID: game.id) }
 
-    private var related: [Game] {
-        catalog.games(inGenre: game.genre)
-            .filter { !$0.matches(id: game.id) }
-            .prefix(12)
-            .map { $0 }
-    }
 }
 
 /// Choose which lists a game belongs to.

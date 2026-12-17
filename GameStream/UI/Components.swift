@@ -63,6 +63,8 @@ struct GameArtwork: View {
     @Environment(\.reloadStyle) private var reload
     let url: URL?
     var cornerRadius: CGFloat = Theme.tileRadius
+    var thumbnail = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var image: UIImage?
 
@@ -82,6 +84,11 @@ struct GameArtwork: View {
                         .resizable()
                         .scaledToFill()
                         .transition(.opacity)
+                } else if thumbnail {
+                    // A scrolling list shouldn't draw the full underwater scene in every placeholder.
+                    LinearGradient(colors: [ReloadInk.blue, ReloadInk.deep], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .overlay { Image(systemName: "gamecontroller.fill").foregroundStyle(.white.opacity(0.6)) }
+                        .accessibilityHidden(true)
                 } else {
                     ArcveilArt(name: "ArcveilPortal")
                         // A placeholder is a picture of nothing: a screen
@@ -92,12 +99,13 @@ struct GameArtwork: View {
             }
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: reload ? min(3, cornerRadius) : cornerRadius, style: .continuous))
-        .task(id: url) {
+        .task(id: PosterCache.Key(url: url, thumbnail: thumbnail)) {
             image = nil
             guard let url else { return }
-            let loaded = await PosterCache.shared.image(for: url)
+            let loaded = await PosterCache.shared.image(for: url, thumbnail: thumbnail)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            if thumbnail || reduceMotion { image = loaded }
+            else { withAnimation(.easeOut(duration: 0.18)) { image = loaded } }
         }
     }
 }
@@ -144,7 +152,7 @@ struct GameTile: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxSmall) {
             ZStack(alignment: .bottomTrailing) {
                 NavigationLink(value: game) {
-                    GameArtwork(url: game.posterURL, cornerRadius: Theme.posterRadius)
+                    GameArtwork(url: game.posterURL, cornerRadius: Theme.posterRadius, thumbnail: true)
                         .aspectRatio(3 / 4, contentMode: .fit)
                         .overlay(alignment: .topLeading) {
                             if library.isFavorite(game) {
@@ -215,7 +223,7 @@ struct GameCard: View {
     var body: some View {
         NavigationLink(value: game) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxSmall) {
-                GameArtwork(url: game.posterURL, cornerRadius: Theme.posterRadius)
+                GameArtwork(url: game.posterURL, cornerRadius: Theme.posterRadius, thumbnail: true)
                     .aspectRatio(3 / 4, contentMode: .fit)
                 Text(game.title)
                     .font(.subheadline.weight(.semibold))
@@ -246,7 +254,7 @@ struct GameRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            GameArtwork(url: game.posterURL, cornerRadius: Theme.tileRadius)
+            GameArtwork(url: game.posterURL, cornerRadius: Theme.tileRadius, thumbnail: true)
                 .frame(width: 46, height: 62)
             VStack(alignment: .leading, spacing: 4) {
                 Text(game.title)
@@ -446,7 +454,7 @@ struct ArcadeGameRow: View {
         HStack(spacing: 10) {
             NavigationLink(value: game) {
                 HStack(spacing: 12) {
-                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 10)
+                    GameArtwork(url: game.heroURL ?? game.posterURL, cornerRadius: 10, thumbnail: true)
                         .frame(width: 96, height: 64).clipped()
                     VStack(alignment: .leading, spacing: 5) {
                         Text(reload ? game.title.uppercased() : game.title).font(reload ? ReloadInk.type(20) : .subheadline.weight(.bold))

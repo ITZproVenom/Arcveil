@@ -98,7 +98,7 @@ struct ReloadHeading: View {
     }
 }
 
-private struct CommandStyle: ButtonStyle {
+struct CommandStyle: ButtonStyle {
     let primary: Bool
     let index: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -124,86 +124,6 @@ private struct CommandStyle: ButtonStyle {
             .contentShape(Rectangle())
             .offset(x: configuration.isPressed && !reduced ? 6 : 0)
             .animation(reduced ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
-    }
-}
-
-/// Real actions in a diagonal stack. Only the entire stack is tilted so the
-/// touch targets remain adjacent, even in the smallest landscape window.
-struct ReloadMenu: View {
-    let game: Game?
-    let resume: Bool
-    let play: (Game) -> Void
-    @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.verticalSizeClass) private var vertical
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var ready = false
-    private var compact: Bool { vertical == .compact }
-    private var rows: CGFloat { textSize.isAccessibilitySize ? 58 : compact ? 46 : 51 }
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let menuWidth = min(w * 0.53, 345)
-            let pointSize = min(rows * 0.94, menuWidth * 0.237)
-            ZStack(alignment: .topTrailing) {
-                Tide(bright: true)
-                UndertowArt()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(Date.now, format: .dateTime.month(.twoDigits).day(.twoDigits).weekday(.abbreviated))
-                        .textCase(.uppercase)
-                        .font(.system(size: 18, weight: .black).width(.condensed).italic())
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 10).padding(.vertical, 3)
-                        .background(.white).border(.black, width: 2)
-                    Text("ARCVEIL").tracking(2).font(.system(size: 10, weight: .black))
-                        .foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 2).background(.black)
-                }.padding(.trailing, 14).padding(.top, 8)
-                VStack(alignment: .leading, spacing: 0) {
-                    entry(game == nil ? "Browse" : resume ? "Resume" : "Play", 0, pointSize) {
-                        if let game { play(game) } else { RootView.Navigator.shared.tab = .search }
-                    }
-                    entry("Library", 1, pointSize) { RootView.Navigator.shared.showLibrary() }
-                    entry("Discover", 2, pointSize) { RootView.Navigator.shared.tab = .search }
-                    entry("Insights", 3, pointSize) { RootView.Navigator.shared.tab = .stats }
-                    entry("System", 4, pointSize) { RootView.Navigator.shared.tab = .settings }
-                }
-                .frame(width: menuWidth)
-                .rotationEffect(.degrees(textSize.isAccessibilitySize ? 0 : -10))
-                .position(x: w * 0.69, y: geo.size.height * 0.52)
-                .offset(x: ready || reduced ? 0 : 28)
-                .opacity(ready || reduced ? 1 : 0)
-                VStack(spacing: 0) {
-                    Spacer()
-                    HStack(spacing: 7) {
-                        Image(systemName: game == nil ? "magnifyingglass" : "play.fill")
-                            .font(.caption).foregroundStyle(ReloadInk.aqua)
-                        Text(game?.title ?? "Browse games")
-                            .font(.subheadline.bold().italic()).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down")
-                    }
-                    .foregroundStyle(.white).padding(.horizontal, 13).frame(minHeight: 40)
-                    .background(ReloadInk.deep.opacity(0.93))
-                }
-                .allowsHitTesting(false)
-            }
-            .clipped()
-        }
-        .frame(height: rows * 5 + (compact ? 132 : 154))
-        .onAppear { withAnimation(reduced ? nil : .easeOut(duration: 0.28)) { ready = true } }
-    }
-
-    private func entry(_ title: String, _ index: Int, _ size: CGFloat,
-                       action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title.uppercased())
-                .font(ReloadInk.type(size))
-                .tracking(-1)
-                .lineLimit(1).minimumScaleFactor(0.62)
-                .frame(height: rows)
-        }
-        .buttonStyle(CommandStyle(primary: index == 0, index: index))
-        .accessibilityLabel(index == 0 && game != nil ? title + " " + (game?.title ?? "") : title)
     }
 }
 

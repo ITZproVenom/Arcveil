@@ -11,9 +11,19 @@ import CryptoKit
 actor PosterCache {
     static let shared = PosterCache()
 
-    private let memory = NSCache<NSURL, UIImage>()
+    struct Key: Hashable, Sendable {
+        let url: URL?
+        let thumbnail: Bool
+    }
+    private struct Request {
+        let token: UUID
+        let task: Task<UIImage?, Never>
+        var readers: Int
+    }
+    private let memory = NSCache<NSString, UIImage>()
     private let directory: URL
-    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+    private var inFlight: [Key: Request] = [:]
+    private var waiting: [CheckedContinuation<Void, Never>] = []
     /// Invalidates downloads that began before the user cleared the cache.
     private var clearGeneration = 0
     private var memoryGeneration = 0
@@ -35,76 +45,98 @@ actor PosterCache {
         memory.totalCostLimit = 24 * 1024 * 1024
     }
 
-    func image(for url: URL) async -> UIImage? {
+    func image(for url: URL, thumbnail: Bool = false) async -> UIImage? {
         guard !Task.isCancelled, url.scheme?.lowercased() == "https" else { return nil }
-        if let cached = memory.object(forKey: url as NSURL) { return cached }
-
-        // Coalesce concurrent requests for the same artwork; a grid asks for
-        // the same poster from several cells at once while scrolling.
-        if let existing = inFlight[url] {
-            let generation = clearGeneration
-            let result = await existing.value
-            return generation == clearGeneration ? result : nil
-        }
-
+        let key = Key(url: url, thumbnail: thumbnail)
+        let name = ((thumbnail ? "small:" : "full:") + url.absoluteString) as NSString
+        if let cached = memory.object(forKey: name) { return cached }
         let generation = clearGeneration
         let memoryEpoch = memoryGeneration
-        let task = Task<UIImage?, Never> { [directory] in
-            while activeDownloads >= downloadLimit {
-                guard !Task.isCancelled, generation == clearGeneration else { return nil }
-                try? await Task.sleep(for: .milliseconds(30))
+        if inFlight[key] != nil {
+            inFlight[key]?.readers += 1
+        } else {
+            let task = Task<UIImage?, Never> {
+                await load(url, thumbnail: thumbnail, generation: generation)
             }
-            guard !Task.isCancelled, generation == clearGeneration else { return nil }
-            activeDownloads += 1
-            defer { activeDownloads -= 1 }
-            let file = Self.fileURL(for: url, in: directory)
-            if let data = try? Data(contentsOf: file), let image = Self.decode(data) {
-                return image
+            inFlight[key] = Request(token: UUID(), task: task, readers: 1)
+        }
+        guard let request = inFlight[key] else { return nil }
+        let result = await withTaskCancellationHandler {
+            await request.task.value
+        } onCancel: {
+            Task { await self.releaseReader(key, token: request.token) }
+        }
+        guard generation == clearGeneration else { return nil }
+        if inFlight[key]?.token == request.token {
+            inFlight[key] = nil
+            if let result, memoryEpoch == memoryGeneration {
+                memory.setObject(result, forKey: name, cost: Self.cost(of: result))
             }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 20
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  let image = Self.decode(data) else {
-                return nil
-            }
-            guard generation == clearGeneration, !Task.isCancelled else { return nil }
-            do {
-                try data.write(to: file, options: .atomic)
-                if let used = estimatedDiskUsage { estimatedDiskUsage = used + data.count }
-                if estimatedDiskUsage == nil || (estimatedDiskUsage ?? 0) > diskLimit {
-                    await trimDiskIfNeeded()
-                }
-            } catch {
-                // Cache storage can be evicted while the app is running.
-                try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            }
+        }
+        return Task.isCancelled ? nil : result
+    }
+
+    private func releaseReader(_ key: Key, token: UUID) {
+        guard var request = inFlight[key], request.token == token else { return }
+        request.readers -= 1
+        if request.readers == 0 {
+            request.task.cancel()
+            inFlight[key] = nil
+        } else {
+            inFlight[key] = request
+        }
+    }
+
+    // A slot passes directly to the next caller. A disappearing cell
+    // cancels its download only when no other visible cell needs it.
+    private func load(_ url: URL, thumbnail: Bool, generation: Int) async -> UIImage? {
+        guard !Task.isCancelled, generation == clearGeneration else { return nil }
+        let pixels = thumbnail ? 512 : 1280
+        let file = Self.fileURL(for: url, in: directory)
+        if let data = try? Data(contentsOf: file), let image = Self.decode(data, pixels: pixels) {
             return image
         }
-
-        inFlight[url] = task
-        let image = await task.value
-        guard generation == clearGeneration else { return nil }
-        inFlight[url] = nil
-        if let image, memoryEpoch == memoryGeneration {
-            // Without a cost the total cost limit never applies and the cache
-            // is bounded only by its count, which for artwork is the
-            // difference between 64 MB and several hundred.
-            memory.setObject(image, forKey: url as NSURL, cost: Self.cost(of: image))
+        if activeDownloads >= downloadLimit {
+            await withCheckedContinuation { waiting.append($0) }
+        } else {
+            activeDownloads += 1
+        }
+        defer {
+            if waiting.isEmpty { activeDownloads -= 1 }
+            else { waiting.removeFirst().resume() }
+        }
+        guard !Task.isCancelled, generation == clearGeneration else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              !Task.isCancelled, let image = Self.decode(data, pixels: pixels) else {
+            return nil
+        }
+        guard generation == clearGeneration, !Task.isCancelled else { return nil }
+        do {
+            try data.write(to: file, options: .atomic)
+            if let used = estimatedDiskUsage { estimatedDiskUsage = used + data.count }
+            if estimatedDiskUsage == nil || (estimatedDiskUsage ?? 0) > diskLimit {
+                await trimDiskIfNeeded()
+            }
+        } catch {
+            // Cache storage can be evicted while the app is running.
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         return image
     }
 
     // Decode at display size off the main actor. A 4K image otherwise
     // needs more memory than the entire in-memory poster cache budget.
-    private static func decode(_ data: Data) -> UIImage? {
+    private static func decode(_ data: Data, pixels: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1280
+            kCGImageSourceThumbnailMaxPixelSize: pixels
         ]
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return UIImage(cgImage: cgImage)
@@ -157,7 +189,7 @@ actor PosterCache {
     func clear() {
         clearGeneration &+= 1
         estimatedDiskUsage = nil
-        for task in inFlight.values { task.cancel() }
+        for request in inFlight.values { request.task.cancel() }
         inFlight.removeAll()
         memory.removeAllObjects()
         try? FileManager.default.removeItem(at: directory)

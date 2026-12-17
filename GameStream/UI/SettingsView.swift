@@ -1,1191 +1,669 @@
 import SwiftUI
 import UIKit
 
-struct SettingsView: View {
-    @AppStorage("appearance.reload") private var reload = true
-    @AppStorage("arcveil.nativePlayerOnly") private var nativePlayerOnly = false
-    private enum Category: String, CaseIterable, Identifiable {
-        case account, appearance, streaming, controller, session, clips, storage, about
-        var id: String { rawValue }
-        var title: String { rawValue.capitalized }
-        var icon: String {
-            switch self {
-            case .account: return "person.crop.circle"
-            case .appearance: return "paintbrush"
-            case .streaming: return "cloud"
-            case .controller: return "gamecontroller"
-            case .session: return "timer"
-            case .clips: return "record.circle"
-            case .storage: return "internaldrive"
-            case .about: return "info.circle"
-            }
+private enum SystemPage: String, CaseIterable, Identifiable {
+    case account = "Account"
+    case appearance = "Appearance"
+    case streaming = "Streaming"
+    case player = "Better xCloud"
+    case picture = "Picture"
+    case network = "Connection"
+    case touch = "Touch controls"
+    case controller = "Controller"
+    case haptics = "Rumble"
+    case catalog = "Catalog"
+    case session = "Session"
+    case clips = "Clips"
+    case storage = "Storage"
+    case about = "About"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .account: "person.crop.circle"
+        case .appearance: "paintbrush.fill"
+        case .streaming: "play.rectangle.fill"
+        case .player: "cloud.fill"
+        case .picture: "slider.horizontal.3"
+        case .network: "wifi"
+        case .touch: "hand.tap.fill"
+        case .controller: "gamecontroller.fill"
+        case .haptics: "waveform"
+        case .catalog: "globe"
+        case .session: "timer"
+        case .clips: "record.circle"
+        case .storage: "internaldrive.fill"
+        case .about: "info.circle.fill"
         }
     }
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var auth: XboxAuth
-    @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var catalog: Catalog
-    @EnvironmentObject private var rumble: ControllerRumble
-    @StateObject private var network = NetworkCheck.shared
-    @StateObject private var stream = StreamCoordinator.shared
-    @StateObject private var connectivity = Connectivity.shared
+    var keywords: String {
+        switch self {
+        case .account: "sign out login session profile microsoft xbox browser gamertag"
+        case .appearance: "reload intro persona opening animation classic theme background motion card surface backdrop glow accent colors dark light"
+        case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
+        case .player: "bx player native controls legacy standard reinstall menus style restore"
+        case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
+        case .network: "server region queue wifi ping test latency jitter preflight reconnect adaptive quality"
+        case .touch: "screen gamepad hide controller layout buttons"
+        case .controller: "sticks invert dpad overlay view button gamepad"
+        case .haptics: "vibration intensity phone fallback haptics test report controller"
+        case .catalog: "market catalogue country region games refresh"
+        case .session: "start launch xbox page loading statistics fps panel awake battery timer time limit"
+        case .clips: "microphone audio recording quality video duration stop bitrate"
+        case .storage: "clear cache artwork history activity recent delete"
+        case .about: "diagnostics log report crash version build device"
+        }
+    }
+}
 
+struct SettingsView: View {
     @Binding var showingBrowser: Bool
     var onBetaDebug: () -> Void = {}
-    @State private var category: Category = .account
-    @State private var showingCategory = false
+    @Environment(\.reloadStyle) private var reload
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var auth: XboxAuth
+    @FocusState private var focused: Bool
+    @State private var query = ""
 
-    @State private var cacheSize = 0
-    @State private var showingDiagnostics = false
-    @State private var showingSignOut = false
-    @State private var showingClearActivity = false
-    @State private var showingClearRecents = false
-    @State private var refreshingScript = false
-    @State private var copiedReport = false
-    @State private var reinstalled: Bool?
-    @State private var crashSummary: String?
+    private var matches: [SystemPage] {
+        let words = query.split(whereSeparator: \.isWhitespace)
+        return SystemPage.allCases.filter { item in
+            let terms = item.rawValue + " " + item.keywords
+            return words.allSatisfy { terms.localizedStandardContains(String($0)) }
+        }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    ArcveilPageHeader(eyebrow: "CONTROL CENTER", title: "Make it yours",
-                                      subtitle: "Streaming, input, appearance and your account.")
-                        .onTapGesture(count: 7) {
-                            if AppInfo.channel == "beta" { onBetaDebug() }
-                        }
-                    if showingCategory {
-                        Button {
-                            showingCategory = false
-                        } label: {
-                            Label("All settings", systemImage: "chevron.left")
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.tint)
-                        selectedCategory
-                    } else {
-                        categoryPicker
-                    }
-                }
-                .padding(.horizontal, Theme.pageInset)
-                .padding(.top, 8)
-                .padding(.bottom, 36)
-                // The page is exactly as wide as the screen, whatever a
-                // child would prefer. Without this one greedy row drags
-                // every other row off the right edge with it.
-                .containerRelativeFrame(.horizontal)
-            }
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .background { AuroraBackground() }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .task { await measureCache() }
-            .sheet(isPresented: $showingDiagnostics,
-                   onDismiss: { crashSummary = CrashReporter.pendingSummary }) {
-                DiagnosticsView()
-            }
-            .confirmationDialog("Sign out of Xbox?", isPresented: $showingSignOut,
-                                titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) {
-                    Task { await auth.signOut() }
-                }
-            } message: {
-                Text("This clears the Xbox and Microsoft cookies stored in the app. "
-                     + "Your favorites, lists and activity stay.")
-            }
-            .confirmationDialog("Clear activity history?", isPresented: $showingClearActivity,
-                                titleVisibility: .visible) {
-                Button("Clear activity log", role: .destructive) {
-                    library.clearActivity()
-                }
-            } message: {
-                Text("This permanently deletes your play sessions and Insights history. "
-                     + "Favorites, lists and recently played games will stay.")
-            }
-            .confirmationDialog("Clear recently played?", isPresented: $showingClearRecents,
-                                titleVisibility: .visible) {
-                Button("Clear recently played", role: .destructive) {
-                    library.clearRecents()
-                }
-            } message: {
-                Text("This removes your recently played list. Favorites, lists and activity history stay.")
-            }
-        }
-    }
-
-    private var categoryPicker: some View {
-        VStack(spacing: 9) {
-            ForEach(Category.allCases) { item in
-                categoryTile(item)
-            }
-        }
-        .accessibilityLabel("Settings categories")
-    }
-
-    private func categoryTile(_ item: Category) -> some View {
-        let selected = showingCategory && category == item
-        return Button {
-            withAnimation(.smooth(duration: 0.22)) { category = item; showingCategory = true }
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: item.icon)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(reload ? ReloadInk.aqua : settings.accent.color)
-                    .frame(width: 32, height: 32)
-                    .background(settings.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-                Text(reload ? item.title.uppercased() : item.title)
-                    .font(reload ? ReloadInk.type(19) : .subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 13)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .modifier(CardSurfaceModifier(
-                shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(selected ? settings.accent.color : .clear, lineWidth: 2)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    /// A switch with an icon, in the same shape as the rows around it.
-    ///
-    /// The settings were a list of switches with no icons and no hierarchy,
-    /// which is why the page read as a wall of text.
-    private func setting(_ title: String, icon: String,
-                         isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            SettingsRowLabel(title: title, icon: icon)
-        }
-    }
-
-
-    @ViewBuilder
-    private var selectedCategory: some View {
-        switch category {
-        case .account: account
-        case .appearance: appearance
-        case .streaming: streaming
-        case .controller: controller
-        case .session: session
-        case .clips: clips
-        case .storage: storage
-        case .about: about
-        }
-    }
-
-    // MARK: - Sections
-
-    private var account: some View {
-        SettingsGroup("Account", icon: "person.crop.circle.fill") {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().fill(.tint.opacity(0.18)).frame(width: 46, height: 46)
-                    Image(systemName: "person.fill").foregroundStyle(.tint)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(auth.state.gamertag ?? "Signed in")
-                        .font(.headline)
-                    Text(auth.state.isSignedIn
-                         ? "Cloud gaming token present"
-                         : "No cloud gaming token")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if auth.isChecking { ProgressView().controlSize(.small) }
-            }
-
-            SettingsDivider()
-
-            Button {
-                Task { await auth.refresh(reason: "settings") }
-            } label: {
-                SettingsRowLabel(title: "Check session now", icon: "arrow.clockwise")
-            }
-            .buttonStyle(.plain)
-
-            SettingsDivider()
-
-            Button {
-                showingBrowser = true
-            } label: {
-                SettingsRowLabel(title: "Open xbox.com", icon: "safari")
-            }
-            .buttonStyle(.plain)
-
-            SettingsDivider()
-
-            Button {
-                showingSignOut = true
-            } label: {
-                SettingsRowLabel(title: "Sign out", icon: "rectangle.portrait.and.arrow.right",
-                                 destructive: true)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var appearance: some View {
-        SettingsGroup("Appearance", icon: "paintbrush.fill") {
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Opening animation", icon: "sparkles",
-                       isOn: $settings.launchIntro)
-                Text("Tap to skip the intro. Reduce Motion replaces it with a fade.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            setting("Reload theme", icon: "water.waves", isOn: $reload)
-            if reload {
-                Text("Turn off Reload to restore your classic colors, cards and dock.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                classicAppearance
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var classicAppearance: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SettingsRowLabel(title: "Theme", icon: "circle.lefthalf.filled")
-            Picker("Theme", selection: $settings.theme) {
-                ForEach(AppSettings.Theme.allCases) { theme in
-                    Text(theme.title).tag(theme)
-                }
-            }
-            .pickerStyle(.segmented)
-        }
-
-        SettingsDivider()
-
-        VStack(alignment: .leading, spacing: 8) {
-            SettingsRowLabel(title: "Card surface", icon: "square.on.square")
-            Picker("Card surface", selection: $settings.cardSurface) {
-                ForEach(AppSettings.CardSurface.allCases) { surface in
-                    Text(surface.title).tag(surface)
-                }
-            }
-            .pickerStyle(.segmented)
-            Text("Choose Glass for softly frosted content cards, Tinted for an accent wash, or Solid for opaque surfaces. The floating dock and player menu use dedicated Liquid Glass.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-
-        SettingsDivider()
-
-        VStack(alignment: .leading, spacing: 11) {
-            Text("World")
-                .font(.subheadline.weight(.semibold))
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(AppSettings.Backdrop.allCases) { backdrop in
-                    Button {
-                        withAnimation(.smooth(duration: 0.45)) { settings.backdrop = backdrop }
-                    } label: {
-                        ZStack(alignment: .bottomLeading) {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .fill(LinearGradient(colors: backdrop.previewColors(accent: settings.accent.color),
-                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .frame(height: 66)
-                            HStack(spacing: 5) {
-                                Text(backdrop.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                Spacer(minLength: 0)
-                                if settings.backdrop == backdrop {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.white)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                        }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                .strokeBorder(settings.backdrop == backdrop
-                                              ? Color.white.opacity(0.9) : Color.white.opacity(0.12),
-                                              lineWidth: settings.backdrop == backdrop ? 2 : 1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(backdrop.title) background")
-                    .accessibilityAddTraits(settings.backdrop == backdrop ? [.isSelected] : [])
-                }
-            }
-        }
-
-        SettingsDivider()
-
-        VStack(alignment: .leading, spacing: 8) {
-            Picker(selection: $settings.backgroundMotion) {
-                ForEach(AppSettings.BackgroundMotion.allCases) { motion in
-                    Text(motion.title).tag(motion)
-                }
-            } label: {
-                SettingsRowLabel(title: "Background motion", icon: "waveform.path")
-            }
-            .pickerStyle(.segmented)
-            Text("Reduce Motion always takes priority over animation.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-
-        SettingsDivider()
-
-        VStack(alignment: .leading, spacing: 8) {
-            Picker(selection: $settings.glowIntensity) {
-                ForEach(AppSettings.GlowIntensity.allCases) { intensity in
-                    Text(intensity.title).tag(intensity)
-                }
-            } label: {
-                SettingsRowLabel(title: "Backdrop glow", icon: "sun.max")
-            }
-            .pickerStyle(.segmented)
-            Text("Adjust how vivid and soft the ambient colors appear.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-
-        SettingsDivider()
-
-        VStack(alignment: .leading, spacing: 11) {
-            SettingsRowLabel(title: "Accent", icon: "paintpalette.fill")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 12) {
-                ForEach(AppSettings.Accent.allCases) { accent in
-                    Button {
-                        withAnimation(.smooth) { settings.accent = accent }
-                    } label: {
-                        VStack(spacing: 5) {
-                            Circle()
-                                .fill(accent.color.gradient)
-                                .frame(width: 30, height: 30)
-                                // The swatch is thirty points across;
-                                // the target around it is not.
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                                .overlay {
-                                    if settings.accent == accent {
-                                        Image(systemName: "checkmark")
-                                            .font(.caption.weight(.bold))
-                                            .foregroundStyle(.white)
-                                            .shadow(color: .black.opacity(0.35), radius: 2)
-                                    }
-                                }
-                                .overlay { Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
-                            Text(accent.title)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    IndexHeading(title: reload ? "System" : "Settings", number: "05",
+                                 subtitle: auth.state.gamertag ?? "Arcveil")
                         .contentShape(Rectangle())
+                        .onTapGesture(count: 7) { if AppInfo.channel == "beta" { onBetaDebug() } }
+                    IndexField(prompt: "Find a setting", text: $query, focus: $focused)
+                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        group("Playback", [.streaming, .player, .picture, .network])
+                        group("Input", [.touch, .controller, .haptics])
+                        group("Personal", [.account, .appearance, .catalog, .session])
+                        group("Device", [.clips, .storage, .about])
+                    } else if matches.isEmpty {
+                        Text("No settings found").foregroundStyle(.secondary).padding(.vertical)
+                    } else {
+                        group("Matches", matches)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(accent.title) accent")
-                    .accessibilityAddTraits(settings.accent == accent ? [.isSelected] : [])
                 }
+                .padding(.horizontal, Theme.pageInset).padding(.bottom, 24)
+                .frame(maxWidth: Theme.readingWidth).frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background { AuroraBackground() }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: SystemPage.self) { page in
+                PreferenceScreen(page: page, showingBrowser: $showingBrowser)
             }
         }
     }
 
-    private var cellularExplanation: String {
-        let base = "On a cellular or metered connection the stream is capped at this "
-            + "bitrate and 720p. It can only lower what you asked for, never raise it, "
-            + "and like every bitrate choice it is negotiated when a session starts, "
-            + "so it applies to the next game."
-        guard settings.isLimitedByConnection else { return base }
-        let link = connectivity.link.title
-        return base + " You are on " + link + " now, so the next launch will use it."
-    }
-
-    private var touchControlsExplanation: String {
-        switch settings.touchControls {
-        case .hidden:
-            return "The site's on-screen pad is hidden. Use a controller."
-        case .whenOffered:
-            return "Xbox decides. The on-screen pad appears for the games "
-                + "Microsoft built a layout for."
-        case .everyGame:
-            return "The standard player opens Arcveil’s touch gamepad automatically. "
-                + "Better xCloud uses its own layouts. You can switch the Arcveil pad "
-                + "on or off from the player menu."
-        }
-    }
-
-    private var streaming: some View {
-        SettingsGroup("Streaming", icon: "cloud.fill") {
-            Picker(selection: $settings.quality) {
-                ForEach(AppSettings.Quality.allCases) { quality in
-                    Text(quality.title).tag(quality)
-                }
-            } label: {
-                    SettingsRowLabel(title: "Quality", icon: "dial.medium")
-                }
-
-            SettingsDivider()
-
-            Picker(selection: $settings.region) {
-                ForEach(AppSettings.Region.allCases) { region in
-                    Text(region.title).tag(region)
-                }
-            } label: {
-                    SettingsRowLabel(title: "Region", icon: "globe")
-                }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                Picker(selection: $settings.touchControls) {
-                    ForEach(AppSettings.TouchControls.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                } label: {
-                    SettingsRowLabel(title: "Touch controls", icon: "hand.tap")
-                }
-                Text(touchControlsExplanation)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if settings.touchControls == .everyGame,
-                   !stream.touchInputOutcome.isEmpty {
-                    Text(stream.touchInputOutcome)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if settings.touchControls != .hidden {
-                    setting("Hide them while a controller is connected", icon: "gamecontroller",
-                       isOn: $settings.touchAutoOffWithController)
-                    Text("Touch input is granted when the session is negotiated and "
-                         + "cannot be withdrawn afterwards, so a pad connected "
-                         + "mid-game would otherwise leave the on-screen controls "
-                         + "sitting over the picture. They come back if the "
-                         + "controller disconnects.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Use less data on cellular", icon: "antenna.radiowaves.left.and.right",
-                       isOn: $settings.limitOnCellular)
-                if settings.limitOnCellular {
-                    HStack {
-                        Text("Cellular limit").font(.subheadline)
-                        Spacer()
-                        Text("\(settings.cellularBitrateMbps) Mbps")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: Binding(
-                        get: { Double(settings.cellularBitrateMbps) },
-                        set: { settings.cellularBitrateMbps = Int($0) }
-                    ), in: 2...10, step: 1)
-                    .accessibilityLabel("Cellular data limit")
-                    .accessibilityValue("\(settings.cellularBitrateMbps) megabits per second")
-                }
-                Text(cellularExplanation)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            setting("Start the game automatically", icon: "play.circle",
-                       isOn: $settings.autoStart)
-            SettingsDivider()
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Show Xbox's page while the game starts", icon: "globe",
-                       isOn: $settings.showSiteWhileConnecting)
-                Text("Replaces the app's loading screen with Xbox's own page, so a "
-                     + "dialog that needs answering - a controller prompt, a sign-in, "
-                     + "an error - can be seen and dealt with directly. The page is "
-                     + "live and can be tapped while it is showing.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            SettingsDivider()
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Open the statistics panel with the stream", icon: "chart.bar.xaxis",
-                       isOn: $settings.showStreamStats)
-                Text("Frame rate, bitrate, latency, jitter, decode time and dropped "
-                     + "frames, read from the connection itself. It can also be "
-                     + "toggled from the player.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            SettingsDivider()
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Match the in-stream menus to Arcveil", icon: "paintbrush",
-                       isOn: $settings.matchStreamStyle)
-                Text("Restyles the streaming enhancement's own menus with the app's "
-                     + "accent colour, translucency and type. Takes effect the next "
-                     + "time a game starts.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 7) {
-                SettingsRowLabel(title: "Catalogue region", icon: "globe.europe.africa")
-                Picker("Catalogue region", selection: $settings.catalogRegion) {
-                    ForEach(CatalogRegion.allCases) { region in
-                        Text(region.title).tag(region)
-                    }
-                }
-                Text(settings.catalogRegion.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                setting("Choose the server before a game starts", icon: "server.rack",
-                       isOn: $settings.pickServerBeforePlay)
-                Text("Shows every cloud server the account can use, with how far "
-                     + "away it is and how long its queue was last time, so the "
-                     + "shortest one can be picked.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            SettingsDivider()
-
-            setting("Keep the screen awake", icon: "sun.max",
-                       isOn: $settings.keepAwake)
-            SettingsDivider()
-
-            HStack {
-                Text("Better xCloud").font(.subheadline)
-                Spacer()
-                Text(BetterXCloud.shared.cachedScript != nil ? (BetterXCloud.shared.version.map { "v\($0)" } ?? "installed") : "not installed")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Use native controls only", icon: "slider.horizontal.3",
-                        isOn: $nativePlayerOnly)
-                .disabled(settings.legacyBetterXCloud)
-                setting("Legacy Xbox player (Better xCloud)", icon: "gamecontroller",
-                        isOn: $settings.legacyBetterXCloud)
-                Text("Menu → Better xCloud opens the full settings UI from the community port for play.xbox.com. Some features depend on the game, site or device. Native mode skips this port on the next launch. The legacy player uses the official script when Xbox still serves the older site.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            SettingsDivider()
-
-            Button {
-                Task {
-                    refreshingScript = true
-                    reinstalled = await BetterXCloud.shared.reinstall()
-                    refreshingScript = false
-                }
-            } label: {
-                HStack {
-                    SettingsRowLabel(title: "Reinstall Better xCloud",
-                                     icon: "arrow.trianglehead.2.clockwise")
-                    if refreshingScript { ProgressView().controlSize(.small) }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(refreshingScript)
-
-            Text(reinstalledMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var controller: some View {
-        SettingsGroup("Controller", icon: "gamecontroller.fill") {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(rumble.controllerName ?? "No controller connected")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Rumble route: \(rumble.path.title)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: rumble.controllerName == nil
-                      ? "gamecontroller" : "gamecontroller.fill")
-                    .foregroundStyle(rumble.controllerName == nil
-                                     ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-            }
-
-            Text(rumble.diagnosis.prefix(1).uppercased() + rumble.diagnosis.dropFirst() + ".")
-                .font(.caption)
-                .foregroundStyle(rumble.path == .unavailable
-                                 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Open the overlay with the View button", icon: "eye",
-                       isOn: $settings.overlayButtonEnabled)
-                Text("Press View twice during a game. The page still receives the "
-                     + "button, so whatever the game does with it keeps working; "
-                     + "this only listens alongside it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            SettingsDivider()
-
-            setting("Rumble", icon: "waveform",
-                       isOn: $settings.rumbleEnabled)
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                SettingsRowLabel(title: "Left stick", icon: "arrow.up.and.down")
-                setting("Turn it upside down", icon: "arrow.up.arrow.down",
-                       isOn: $settings.invertLeftStick)
-                setting("Use it as the direction pad", icon: "dpad",
-                       isOn: $settings.stickAsButtons)
-                Text("The controller and the web page disagree about which way is "
-                     + "up. If a push up moves the character down, turn it upside "
-                     + "down here.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                SettingsRowLabel(title: "Right stick", icon: "arrow.up.and.down.square")
-                setting("Turn it upside down", icon: "arrow.up.arrow.down.square",
-                       isOn: $settings.invertRightStick)
-                Text("For aiming, in the games that read the right stick.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if settings.rumbleEnabled {
-                SettingsDivider()
-                setting("Vibrate the phone when the controller cannot", icon: "iphone.radiowaves.left.and.right",
-                       isOn: $settings.phoneRumbleFallback)
-
-                SettingsDivider()
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        SettingsRowLabel(title: "Intensity", icon: "waveform")
-                        Spacer()
-                        Text(String(format: "%.1f×", settings.rumbleIntensity))
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: $settings.rumbleIntensity, in: 0.5...2.5, step: 0.1)
-                        .accessibilityLabel("Controller rumble intensity")
-                        .accessibilityValue(String(format: "%.1f times", settings.rumbleIntensity))
-                }
-
-                SettingsDivider()
-
-                switch rumble.testPhase {
-                case .waitingForTrigger:
-                    HStack(spacing: 10) {
-                        Image(systemName: "r.joystick.tilt.up")
-                            .foregroundStyle(.tint)
-                            .symbolEffect(.pulse)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Pull RT on your controller")
-                                .font(.subheadline.weight(.semibold))
-                            Text("Waiting for a trigger, so the test uses the pad "
-                                 + "you are actually holding.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+    private func group(_ title: String, _ pages: [SystemPage]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if reload {
+                Text(title.uppercased()).font(ReloadInk.type(25)).foregroundStyle(.black)
+                    .padding(.horizontal, 16).background(ReloadInk.aqua, in: InkCut(inset: 7))
+                    .shadow(color: ReloadInk.blue, radius: 0, x: 3, y: 3)
+                    .accessibilityAddTraits(.isHeader)
+            } else { Text(title).font(.headline) }
+            ForEach(pages) { page in
+                NavigationLink(value: page) {
+                    HStack(spacing: 12) {
+                        Image(systemName: page.icon).frame(width: 26).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(page.rawValue).font(.headline)
+                            Text(summary(page)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
-                        Button("Cancel") { rumble.cancelTest() }
-                            .font(.caption.weight(.semibold))
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.tint)
+                        Image(systemName: "chevron.right").font(.subheadline.bold())
                     }
-                case .playing:
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text("Firing…").font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .background(reload ? ReloadInk.panel : Color.primary.opacity(0.06),
+                                in: RoundedRectangle(cornerRadius: reload ? 2 : 12))
+                    .overlay(alignment: .trailing) {
+                        if reload { InkCut(inset: 5).fill(ReloadInk.aqua).frame(width: 7).frame(height: 30).accessibilityHidden(true) }
                     }
-                case .finished(let message):
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            rumble.beginGuidedTest()
-                        } label: {
-                            SettingsRowLabel(title: "Test again", icon: "arrow.clockwise")
-                        }
-                        .buttonStyle(.plain)
-                    }
-                case .idle:
-                    Button {
-                        rumble.beginGuidedTest()
-                    } label: {
-                        SettingsRowLabel(title: "Test rumble", icon: "waveform")
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                SettingsDivider()
-
-                Button {
-                    UIPasteboard.general.string = rumble.report
-                    copiedReport = true
-                } label: {
-                    SettingsRowLabel(title: copiedReport ? "Report copied"
-                                     : "Copy controller report",
-                                     icon: copiedReport ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
-        }
+        }.padding(.top, 4)
     }
 
-    /// Everything that governs a running session rather than how it looks.
-    private var session: some View {
-        SettingsGroup("Session", icon: "timer") {
-            setting("Rejoin automatically if the stream drops", icon: "arrow.clockwise",
-                       isOn: $settings.autoReconnect)
-            SettingsDivider()
-
-            setting("Warn when the connection cannot hold the quality", icon: "wifi.exclamationmark",
-                       isOn: $settings.adaptiveQuality)
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    SettingsRowLabel(title: "Bitrate limit", icon: "gauge.with.dots.needle.33percent")
-                    Spacer()
-                    Text(settings.maxBitrateMbps == 0
-                         ? "Unlimited" : "\(settings.maxBitrateMbps) Mbps")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: Binding(
-                    get: { Double(settings.maxBitrateMbps) },
-                    set: { settings.maxBitrateMbps = Int($0) }
-                ), in: 0...15, step: 1)
-                .accessibilityLabel("Stream bitrate limit")
-                .accessibilityValue(settings.maxBitrateMbps == 0
-                                    ? "Unlimited" : "\(settings.maxBitrateMbps) megabits per second")
-                Text("Unlimited means Xbox's own maximum of 15 Mbps; there is nothing "
-                     + "above that to ask for. A limit is negotiated when a session "
-                     + "starts, so it applies to the next game you launch.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            setting("Arcveil enhancements", icon: "slider.horizontal.3",
-                       isOn: $settings.enhancerEnabled)
-            Text("Sets picture, codec and bitrate preferences. WebKit chooses the decoder. "
-                 + "Open the player’s enhancements panel to check hardware support and decoder efficiency.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if settings.enhancerEnabled {
-                setting("Prefer H.265 when offered", icon: "h.circle",
-                       isOn: $settings.preferHEVC)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(stream.offeredCodecs.isEmpty
-                         ? "Start a game to see which codecs the server offers."
-                         : "Server offered: \(stream.offeredCodecs).")
-                    // The asking happens when the session is set up, so a
-                    // change made now is used by the next game.
-                    Text("Asked for when the session starts, so a change takes "
-                         + "effect the next time a game is launched.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    // Asking is not the same as getting: the server decides.
-                    if !stream.codecOutcome.isEmpty {
-                        Text(stream.codecOutcome)
-                    }
-                    Text("H.265 fits more picture into the same bandwidth, "
-                         + "which shows most in fast movement. The service streams "
-                         + "1080p at 8-bit, so there is no HDR to ask for.")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        SettingsRowLabel(title: "Sharpness", icon: "triangle.righthalf.filled")
-                        Spacer()
-                        Text(settings.sharpness == 0 ? "Off" : "\(settings.sharpness)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: Binding(
-                        get: { Double(settings.sharpness) },
-                        set: { settings.sharpness = Int($0) }
-                    ), in: 0...5, step: 1)
-                    .accessibilityLabel("Sharpness")
-                    .accessibilityValue(settings.sharpness == 0 ? "Off" : "\(settings.sharpness)")
-                    Text("A real sharpening kernel over the video. It cannot add detail "
-                         + "the stream never sent, and high settings make compression "
-                         + "blocks more obvious, not less.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        SettingsRowLabel(title: "Saturation", icon: "drop.fill")
-                        Spacer()
-                        Text("\(settings.saturation)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: Binding(
-                        get: { Double(settings.saturation) },
-                        set: { settings.saturation = Int($0) }
-                    ), in: 50...150, step: 5)
-                    .accessibilityLabel("Saturation")
-                    .accessibilityValue("\(settings.saturation) percent")
-                }
-
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        SettingsRowLabel(title: "Contrast", icon: "circle.lefthalf.filled")
-                        Spacer()
-                        Text("\(settings.contrast)%")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    Slider(value: Binding(
-                        get: { Double(settings.contrast) },
-                        set: { settings.contrast = Int($0) }
-                    ), in: 50...150, step: 5)
-                    .accessibilityLabel("Contrast")
-                    .accessibilityValue("\(settings.contrast) percent")
-                }
-            }
-
-            SettingsDivider()
-
-            setting("Check the connection before starting", icon: "wifi",
-                       isOn: $settings.preflightCheck)
-            if let reading = network.latest {
-                Text(reading.reachable
-                     ? "Last check: \(reading.latencyMs) ms, ±\(reading.spreadMs) ms against \(reading.host). \(reading.verdict)"
-                     : reading.verdict)
-                    .font(.caption)
-                    .foregroundStyle(reading.isPoor ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button {
-                Task { await network.measure() }
-            } label: {
-                HStack {
-                    SettingsRowLabel(title: "Test the connection now", icon: "wifi")
-                    if network.isChecking { ProgressView().controlSize(.small) }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(network.isChecking)
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Keep a log", icon: "doc.text",
-                       isOn: $settings.loggingEnabled)
-                Text("Records what the app did, so a problem can be read back afterwards. "
-                     + "Turn it off and nothing is kept or written; the record that "
-                     + "was there is cleared as well.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    SettingsRowLabel(title: "Session limit", icon: "timer")
-                    Spacer()
-                    Text(settings.sessionLimitMinutes == 0
-                         ? "Off" : "\(settings.sessionLimitMinutes) min")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: Binding(
-                    get: { Double(settings.sessionLimitMinutes) },
-                    set: { settings.sessionLimitMinutes = Int($0) }
-                ), in: 0...240, step: 15)
-                .accessibilityLabel("Session time limit")
-                .accessibilityValue(settings.sessionLimitMinutes == 0
-                                    ? "Off" : "\(settings.sessionLimitMinutes) minutes")
-                Text("The game ends itself when the time is up, with warnings at "
-                     + "five minutes and one minute.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            setting("Warn on low battery", icon: "battery.25",
-                       isOn: $settings.batteryGuard)
+    private func summary(_ page: SystemPage) -> String {
+        switch page {
+        case .account: return auth.state.gamertag ?? "Xbox session"
+        case .appearance: return reload ? "Reload · Opening animation" : settings.theme.title + " · " + settings.accent.title
+        case .streaming: return settings.quality.title + " · " + (settings.maxBitrateMbps == 0 ? "Unlimited" : "\(settings.maxBitrateMbps) Mbps")
+        case .player: return settings.legacyBetterXCloud ? "Legacy player" : "Player and menu options"
+        case .picture: return settings.enhancerEnabled ? "Codec and image adjustments" : "Enhancements off"
+        case .network: return settings.region.title + " · Servers and connection test"
+        case .touch: return settings.touchControls.title
+        case .controller: return "Sticks, D-pad and overlay"
+        case .haptics: return settings.rumbleEnabled ? "Intensity and vibration test" : "Off"
+        case .catalog: return settings.catalogRegion.title + " · Region and refresh"
+        case .session: return "Startup, statistics and time limit"
+        case .clips: return "\(settings.recordingBitrateMbps) Mbps · \(settings.recordingLimitMinutes) min"
+        case .storage: return "Artwork and play history"
+        case .about: return "Arcveil \(AppInfo.versionLine) · Diagnostics"
         }
-    }
-
-    private var clips: some View {
-        SettingsGroup("Clips", icon: "record.circle") {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    SettingsRowLabel(title: "Quality", icon: "dial.medium")
-                    Spacer()
-                    Text("\(settings.recordingBitrateMbps) Mbps")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: Binding(
-                    get: { Double(settings.recordingBitrateMbps) },
-                    set: { settings.recordingBitrateMbps = Int($0) }
-                ), in: 4...40, step: 2)
-                .accessibilityLabel("Clip recording quality")
-                .accessibilityValue("\(settings.recordingBitrateMbps) megabits per second")
-                Text("How much detail a recorded clip keeps. Higher costs storage.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    SettingsRowLabel(title: "Stop after", icon: "stop.circle")
-                    Spacer()
-                    Text("\(settings.recordingLimitMinutes) min")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                Slider(value: Binding(
-                    get: { Double(settings.recordingLimitMinutes) },
-                    set: { settings.recordingLimitMinutes = Int($0) }
-                ), in: 1...30, step: 1)
-                .accessibilityLabel("Stop recording after")
-                .accessibilityValue("\(settings.recordingLimitMinutes) minutes")
-                Text("A recording left running cannot fill the device.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            VStack(alignment: .leading, spacing: 5) {
-                setting("Record your voice", icon: "mic",
-                       isOn: $settings.recordMicrophone)
-                Text("Off by default. A clip of a game should not record the room "
-                     + "unless asked. Voice is only added when a clip has to be "
-                     + "captured from the screen; clips taken from the stream "
-                     + "itself carry the game's own sound.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            Text("Clips are recorded from the stream, so they hold the game and "
-                 + "nothing drawn over it. The player's controls and the on-screen "
-                 + "pad stay visible to you and stay out of the video.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var storage: some View {
-        SettingsGroup("Storage", icon: "internaldrive.fill") {
-            HStack {
-                Text("Artwork cache").font(.subheadline)
-                Spacer()
-                Text(Format.bytes(cacheSize))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            Button {
-                Task {
-                    await PosterCache.shared.clear()
-                    await measureCache()
-                }
-            } label: {
-                SettingsRowLabel(title: "Clear artwork cache", icon: "trash")
-            }
-            .buttonStyle(.plain)
-
-            SettingsDivider()
-
-            Button {
-                showingClearRecents = true
-            } label: {
-                SettingsRowLabel(title: "Clear recently played", icon: "clock.arrow.circlepath")
-            }
-            .buttonStyle(.plain)
-
-            SettingsDivider()
-
-            Button {
-                showingClearActivity = true
-            } label: {
-                SettingsRowLabel(title: "Clear activity log", icon: "list.bullet.rectangle",
-                                 destructive: true)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var about: some View {
-        SettingsGroup("About", icon: "info.circle.fill") {
-            HStack {
-                Text("Version").font(.subheadline)
-                Spacer()
-                Text(AppInfo.versionLine)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            HStack {
-                Text("Build").font(.subheadline)
-                Spacer()
-                Text("\(AppInfo.channel) · \(AppInfo.commit)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            HStack {
-                Text("Device").font(.subheadline)
-                Spacer()
-                Text(AppInfo.deviceLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            SettingsDivider()
-
-            Button {
-                showingDiagnostics = true
-            } label: {
-                HStack {
-                    SettingsRowLabel(title: "Diagnostics", icon: "stethoscope")
-                    if crashSummary != nil {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-
-            // Worth saying out loud rather than leaving buried a screen away.
-            if let crashSummary {
-                Text("The previous run ended in \(crashSummary). The report is "
-                     + "in Diagnostics.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    /// Says what the reinstall did, rather than only when it last ran.
-    private var reinstalledMessage: String {
-        if refreshingScript {
-            return "Restoring Better xCloud…"
-        }
-        if reinstalled == true {
-            return "Restored. The next legacy launch will clear its stored settings and patch cache."
-        }
-        if reinstalled == false {
-            return "Could not restore Better xCloud. End any active stream and try again."
-        }
-        if BetterXCloud.shared.bundled {
-            return "Verified copy included with Arcveil. Reinstalling resets legacy site preferences on the next legacy launch."
-        }
-        return BetterXCloud.shared.lastFetched.map {
-            "Installed \($0.formatted(date: .abbreviated, time: .shortened)). "
-                + "Reinstalling clears its stored settings and patch cache too."
-        } ?? "Not downloaded yet. It installs itself the first time you start a game."
-    }
-
-    private func measureCache() async {
-        cacheSize = await PosterCache.shared.diskUsage()
-        crashSummary = CrashReporter.pendingSummary
     }
 }
 
-// MARK: - Settings building blocks
+/// Only the active destination constructs controls and observes its services.
+private struct PreferenceScreen: View {
+    let page: SystemPage
+    @Binding var showingBrowser: Bool
+    @Environment(\.reloadStyle) private var reload
+    @EnvironmentObject private var settings: AppSettings
 
-/// A titled glass card, which is what replaces the grouped table in 2.0.
-struct SettingsGroup<Content: View>: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if reload {
+                    ReloadHeading(text: page.rawValue, size: 43)
+                }
+                content
+            }
+            .padding(.horizontal, Theme.pageInset).padding(.bottom, 24)
+            .frame(maxWidth: Theme.readingWidth).frame(maxWidth: .infinity)
+        }
+        .background { AuroraBackground() }
+        .navigationTitle(reload ? "System" : page.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .account: AccountPreferences(showingBrowser: $showingBrowser)
+        case .appearance: AppearancePreferences()
+        case .streaming: streaming
+        case .player: PlayerPreferences()
+        case .picture: PicturePreferences()
+        case .network: ConnectionPreferences()
+        case .touch: TouchPreferences()
+        case .controller: controller
+        case .haptics: RumblePreferences()
+        case .catalog: CatalogPreferences()
+        case .session: session
+        case .clips: clips
+        case .storage: StoragePreferences()
+        case .about: AboutPreferences()
+        }
+    }
+
+    @ViewBuilder private var streaming: some View {
+        OptionGroup("Video") {
+            Choice("Quality", $settings.quality, title: \.title)
+            Level("Bitrate limit", $settings.maxBitrateMbps, 0...15, unit: " Mbps", zero: "Unlimited")
+            Hint("Quality and bitrate apply when you start your next game.")
+        }
+        OptionGroup("Mobile data") {
+            Toggle("Use less data on cellular", isOn: $settings.limitOnCellular)
+            if settings.limitOnCellular {
+                Level("Cellular limit", $settings.cellularBitrateMbps, 2...10, unit: " Mbps")
+                Hint("Metered connections use up to 720p and the lower of your two bitrate limits.")
+            }
+            ConnectionLabel()
+        }
+    }
+
+    @ViewBuilder private var controller: some View {
+        OptionGroup("Sticks") {
+            Toggle("Invert left stick vertically", isOn: $settings.invertLeftStick)
+            Toggle("Invert right stick vertically", isOn: $settings.invertRightStick)
+            Toggle("Use left stick as D-pad", isOn: $settings.stickAsButtons)
+        }
+        OptionGroup("Shortcuts") {
+            Toggle("Double-press View for overlay", isOn: $settings.overlayButtonEnabled)
+            Hint("The game still receives the View button.")
+            NavigationLink(value: SystemPage.haptics) { Label("Rumble and controller test", systemImage: "waveform") }
+        }
+    }
+
+    @ViewBuilder private var session: some View {
+        OptionGroup("Launch") {
+            Toggle("Start the game automatically", isOn: $settings.autoStart)
+            Toggle("Show Xbox page during launch", isOn: $settings.showSiteWhileConnecting)
+            Hint("Enable the Xbox page to answer sign-in and controller prompts during launch.")
+        }
+        OptionGroup("While playing") {
+            Toggle("Show stream statistics", isOn: $settings.showStreamStats)
+            Toggle("Keep the screen awake", isOn: $settings.keepAwake)
+            Toggle("Warn on low battery", isOn: $settings.batteryGuard)
+            Level("Session limit", $settings.sessionLimitMinutes, 0...240, step: 15, unit: " min", zero: "Off")
+            Hint("When a limit is set, the game ends after warnings at five minutes and one minute.")
+        }
+    }
+
+    @ViewBuilder private var clips: some View {
+        OptionGroup("Recording") {
+            Level("Quality", $settings.recordingBitrateMbps, 4...40, step: 2, unit: " Mbps")
+            Level("Stop after", $settings.recordingLimitMinutes, 1...30, unit: " min")
+            Toggle("Record your voice", isOn: $settings.recordMicrophone)
+            Hint("The microphone applies to screen capture. Clips captured directly from the stream include only game audio and video.")
+        }
+    }
+}
+
+private struct OptionGroup<Content: View>: View {
     let title: String
-    let icon: String
-    @ViewBuilder var content: Content
+    let content: Content
+    @Environment(\.reloadStyle) private var reload
 
-    init(_ title: String, icon: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.icon = icon
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.tint)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(reload ? title.uppercased() : title)
+                .font(reload ? ReloadInk.type(25) : .headline)
+                .foregroundStyle(reload ? ReloadInk.aqua : .primary)
+                .accessibilityAddTraits(.isHeader)
+            Divider()
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.groupedSurfaceInset)
+        .padding(18)
         .modifier(CardSurfaceModifier(shape: Theme.cardShape))
     }
 }
 
-struct SettingsDivider: View {
+private struct Hint: View {
+    let value: String
+    init(_ value: String) { self.value = value }
     var body: some View {
-        Divider().opacity(0.35)
+        Text(value).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
-struct SettingsRowLabel: View {
-    let title: String
-    let icon: String
-    var destructive = false
+private struct Choice<Value: CaseIterable & Hashable>: View {
+    let label: String
+    @Binding var value: Value
+    let title: KeyPath<Value, String>
+
+    init(_ label: String, _ binding: Binding<Value>, title: KeyPath<Value, String>) {
+        self.label = label
+        _value = binding
+        self.title = title
+    }
 
     var body: some View {
-        HStack(spacing: Theme.iconLabelSpacing) {
-            Image(systemName: icon)
-                .frame(width: Theme.iconSlotWidth)
-                .foregroundStyle(destructive ? Color.red : Color.accentColor)
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(destructive ? Color.red : Color.primary)
-            Spacer(minLength: 0)
+        LabeledContent(label) {
+            Picker(label, selection: $value) {
+                ForEach(Array(Value.allCases), id: \.self) { entry in
+                    Text(entry[keyPath: title]).tag(entry)
+                }
+            }.pickerStyle(.menu).labelsHidden()
+        }.frame(minHeight: 44)
+    }
+}
+
+/// Keep intermediate drag values local. Each setting is persisted once
+/// when the finger lifts. Accessibility steps still apply immediately.
+private struct Level: View {
+    let label: String
+    @Binding var value: Int
+    let limits: ClosedRange<Int>
+    let step: Int
+    let unit: String
+    let zero: String?
+    @State private var draft: Int?
+    @State private var dragging = false
+
+    init(_ label: String, _ binding: Binding<Int>, _ range: ClosedRange<Int>,
+         step: Int = 1, unit: String = "", zero: String? = nil) {
+        self.label = label
+        _value = binding
+        limits = range
+        self.step = step
+        self.unit = unit
+        self.zero = zero
+    }
+
+    var body: some View {
+        let number = draft ?? value
+        let display = number == 0 ? (zero ?? "0" + unit) : "\(number)" + unit
+        VStack(spacing: 3) {
+            LabeledContent(label, value: display).monospacedDigit()
+            Slider(value: Binding(
+                get: { Double(draft ?? value) },
+                set: { if dragging { draft = Int($0.rounded()) } else { value = Int($0.rounded()) } }
+            ), in: Double(limits.lowerBound)...Double(limits.upperBound), step: Double(step),
+                   onEditingChanged: { editing in
+                dragging = editing
+                if !editing { commit() }
+            })
+            .accessibilityLabel(label).accessibilityValue(display)
+        }.onDisappear { commit() }
+    }
+
+    private func commit() {
+        if let draft, draft != value { value = draft }
+        draft = nil
+    }
+}
+
+private struct AccountPreferences: View {
+    @Binding var showingBrowser: Bool
+    @EnvironmentObject private var auth: XboxAuth
+    @State private var signOut = false
+    var body: some View {
+        OptionGroup("Xbox") {
+            Label(auth.state.gamertag ?? "Signed in", systemImage: "person.crop.circle.fill").font(.headline)
+            Button { Task { await auth.refresh(reason: "settings") } } label: {
+                Label(auth.isChecking ? "Checking…" : "Check session", systemImage: "arrow.clockwise")
+            }.disabled(auth.isChecking)
+            Button { showingBrowser = true } label: { Label("Open xbox.com", systemImage: "safari") }
+            Divider()
+            Button("Sign out", role: .destructive) { signOut = true }
+                .confirmationDialog("Sign out of Xbox?", isPresented: $signOut, titleVisibility: .visible) {
+                    Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
+                } message: {
+                    Text("Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
+                }
+        }.buttonStyle(.bordered)
+    }
+}
+
+private struct AppearancePreferences: View {
+    @AppStorage("appearance.reload") private var reload = true
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        OptionGroup("Interface") {
+            Toggle("Reload theme", isOn: $reload)
+            Toggle("Opening animation", isOn: $settings.launchIntro)
+            if reload {
+                Hint("Switch off Reload to restore your classic colors, cards and dock.")
+            }
         }
-        .contentShape(Rectangle())
+        if !reload {
+            OptionGroup("Classic") {
+                Choice("Mode", $settings.theme, title: \.title)
+                Choice("Card surface", $settings.cardSurface, title: \.title)
+                Choice("Motion", $settings.backgroundMotion, title: \.title)
+                Choice("Glow", $settings.glowIntensity, title: \.title)
+            }
+            OptionGroup("Backdrop") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 122))]) {
+                    ForEach(AppSettings.Backdrop.allCases) { backdrop in
+                        Button { settings.backdrop = backdrop } label: {
+                            HStack {
+                                Text(backdrop.title).font(.caption.bold())
+                                if settings.backdrop == backdrop { Image(systemName: "checkmark") }
+                            }
+                            .foregroundStyle(.white).padding(.horizontal, 5)
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .background {
+                                LinearGradient(colors: backdrop.previewColors(accent: settings.accent.color),
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    .overlay(.black.opacity(0.25))
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            OptionGroup("Accent") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 60))]) {
+                    ForEach(AppSettings.Accent.allCases) { accent in
+                        Button { settings.accent = accent } label: {
+                            VStack {
+                                Circle().fill(accent.color).frame(width: 44, height: 44)
+                                    .overlay {
+                                        if settings.accent == accent { Image(systemName: "checkmark").foregroundStyle(.white) }
+                                    }
+                                Text(accent.title).font(.caption)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct PlayerPreferences: View {
+    @AppStorage("arcveil.nativePlayerOnly") private var native = false
+    @EnvironmentObject private var settings: AppSettings
+    @State private var installing = false
+    @State private var restored: Bool?
+    @State private var confirm = false
+
+    var body: some View {
+        OptionGroup("Player") {
+            Toggle("Legacy Xbox player", isOn: $settings.legacyBetterXCloud)
+            Toggle("Use native controls only", isOn: $native).disabled(settings.legacyBetterXCloud)
+            Toggle("Match menus to Arcveil", isOn: $settings.matchStreamStyle)
+            Hint(settings.legacyBetterXCloud ? "The legacy player uses the official Better xCloud script where the older Xbox site is available." :
+                 native ? "The standard player will skip Better xCloud on your next launch." :
+                 "During a game, open Menu → Better xCloud to use the full community port.")
+        }
+        OptionGroup("Legacy script") {
+            LabeledContent("Version", value: BetterXCloud.shared.version ?? "Unavailable")
+            Button(installing ? "Restoring…" : "Reinstall Better xCloud") { confirm = true }
+                .buttonStyle(.bordered).disabled(installing)
+                .confirmationDialog("Restore Better xCloud?", isPresented: $confirm, titleVisibility: .visible) {
+                    Button("Reinstall", role: .destructive) {
+                        installing = true
+                        Task {
+                            restored = await BetterXCloud.shared.reinstall()
+                            installing = false
+                        }
+                    }
+                } message: { Text("This clears legacy site preferences and patch data at the next legacy launch.") }
+            if let restored {
+                Hint(restored ? "Restored. Changes apply on your next legacy launch." : "Couldn’t reinstall. End any active stream and try again.")
+            } else {
+                Hint(BetterXCloud.shared.bundled ? "Verified copy bundled with Arcveil." : "Restore the installed script if the legacy menu stops opening.")
+            }
+        }
+    }
+}
+
+private struct PicturePreferences: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var stream: StreamCoordinator
+
+    var body: some View {
+        OptionGroup("Enhancements") {
+            Toggle("Arcveil enhancements", isOn: $settings.enhancerEnabled)
+            if settings.enhancerEnabled {
+                Toggle("Prefer H.265 when offered", isOn: $settings.preferHEVC)
+                Hint("Xbox chooses the codec at launch. Check decoder efficiency in the player’s enhancements panel.")
+                if !stream.offeredCodecs.isEmpty { Hint("Server offered \(stream.offeredCodecs)") }
+                if !stream.codecOutcome.isEmpty { Hint(stream.codecOutcome) }
+            }
+        }
+        if settings.enhancerEnabled {
+            OptionGroup("Adjustments") {
+                Level("Sharpness", $settings.sharpness, 0...5, zero: "Off")
+                Level("Brightness", $settings.brightness, 50...150, step: 5, unit: "%")
+                Level("Saturation", $settings.saturation, 50...150, step: 5, unit: "%")
+                Level("Contrast", $settings.contrast, 50...150, step: 5, unit: "%")
+            }
+        }
+    }
+}
+
+private struct ConnectionLabel: View {
+    @ObservedObject private var connection = Connectivity.shared
+    @EnvironmentObject private var settings: AppSettings
+    var body: some View {
+        LabeledContent("Current connection", value: connection.link.title)
+        if settings.isLimitedByConnection { Hint("The mobile data limit applies to your next launch.") }
+    }
+}
+
+private struct ConnectionPreferences: View {
+    @EnvironmentObject private var settings: AppSettings
+    @ObservedObject private var network = NetworkCheck.shared
+    var body: some View {
+        OptionGroup("Servers") {
+            Choice("Stream region", $settings.region, title: \.title)
+            Toggle("Choose server before play", isOn: $settings.pickServerBeforePlay)
+            Toggle("Rejoin dropped sessions", isOn: $settings.autoReconnect)
+        }
+        OptionGroup("Network checks") {
+            ConnectionLabel()
+            Toggle("Check before launch", isOn: $settings.preflightCheck)
+            Toggle("Warn when quality is at risk", isOn: $settings.adaptiveQuality)
+            if let result = network.latest {
+                Hint(result.detail)
+                Text(result.verdict).font(.footnote.bold())
+            }
+            Button(network.isChecking ? "Checking…" : "Test connection") {
+                Task { _ = await network.measure() }
+            }.buttonStyle(.bordered).disabled(network.isChecking)
+        }
+    }
+}
+
+private struct TouchPreferences: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var stream: StreamCoordinator
+
+    var body: some View {
+        OptionGroup("On-screen pad") {
+            Choice("Show controls", $settings.touchControls, title: \.title)
+            if settings.touchControls != .hidden {
+                Toggle("Hide when a controller connects", isOn: $settings.touchAutoOffWithController)
+            }
+            switch settings.touchControls {
+            case .hidden: Hint("Use a physical controller to play.")
+            case .whenOffered: Hint("Xbox shows its layout for supported games.")
+            case .everyGame:
+                Hint("The standard player opens Arcveil’s pad automatically. Better xCloud uses its own layouts.")
+                if !stream.touchInputOutcome.isEmpty { Hint(stream.touchInputOutcome) }
+            }
+        }
+    }
+}
+
+private struct RumblePreferences: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var rumble: ControllerRumble
+    @State private var copied = false
+
+    var body: some View {
+        OptionGroup("Output") {
+            LabeledContent("Device", value: rumble.controllerName ?? "No controller connected")
+            LabeledContent("Output", value: rumble.path.title)
+            Hint(rumble.diagnosis)
+            Toggle("Rumble", isOn: $settings.rumbleEnabled)
+            if settings.rumbleEnabled {
+                Toggle("Use phone vibration as fallback", isOn: $settings.phoneRumbleFallback)
+                LabeledContent("Intensity", value: String(format: "%.1f×", settings.rumbleIntensity))
+                Slider(value: $settings.rumbleIntensity, in: 0.5...2.5, step: 0.1)
+                    .accessibilityLabel("Rumble intensity")
+                    .accessibilityValue(String(format: "%.1f times", settings.rumbleIntensity))
+            }
+        }
+        if settings.rumbleEnabled {
+            OptionGroup("Test") {
+                switch rumble.testPhase {
+                case .waitingForTrigger:
+                    Hint("Pull RT on the controller you want to test.")
+                    Button("Cancel") { rumble.cancelTest() }
+                case .playing: ProgressView("Testing…")
+                case .finished(let message):
+                    Hint(message)
+                    Button("Test again") { rumble.beginGuidedTest() }
+                case .idle:
+                    Button("Test rumble") { rumble.beginGuidedTest() }
+                }
+                Button(copied ? "Report copied" : "Copy controller report") {
+                    UIPasteboard.general.string = rumble.report
+                    copied = true
+                }
+            }.buttonStyle(.bordered)
+            .onDisappear { rumble.cancelTest() }
+        }
+    }
+}
+
+private struct CatalogPreferences: View {
+    @EnvironmentObject private var catalog: Catalog
+    @EnvironmentObject private var settings: AppSettings
+    var body: some View {
+        OptionGroup("Xbox catalog") {
+            Choice("Region", $settings.catalogRegion, title: \.title)
+            Hint(settings.catalogRegion.detail)
+            LabeledContent("Games", value: "\(catalog.games.count)")
+            if let date = catalog.updatedAt {
+                LabeledContent("Refreshed") { Text(date, style: .relative) }
+            }
+            if let error = catalog.errorMessage { Hint(error) }
+            Button(catalog.isLoading ? "Refreshing…" : "Refresh catalog") {
+                Task { await catalog.refresh() }
+            }.buttonStyle(.bordered).disabled(catalog.isLoading)
+        }
+    }
+}
+
+private struct StoragePreferences: View {
+    @EnvironmentObject private var library: LibraryStore
+    @State private var bytes: Int?
+    @State private var activity = false
+    @State private var recents = false
+    @State private var clearing = false
+    var body: some View {
+        OptionGroup("Artwork") {
+            LabeledContent("Cached images", value: bytes.map { Format.bytes($0) } ?? "Measuring…")
+            Button("Clear artwork cache") {
+                clearing = true
+                Task {
+                    await PosterCache.shared.clear()
+                    bytes = await PosterCache.shared.diskUsage()
+                    clearing = false
+                }
+            }.buttonStyle(.bordered).disabled(clearing)
+        }.task { bytes = await PosterCache.shared.diskUsage() }
+        OptionGroup("History") {
+            Button("Clear recently played", role: .destructive) { recents = true }
+                .confirmationDialog("Clear recently played?", isPresented: $recents, titleVisibility: .visible) {
+                    Button("Clear recently played", role: .destructive) { library.clearRecents() }
+                } message: { Text("Your activity and saved games stay on this device.") }
+            Button("Clear activity log", role: .destructive) { activity = true }
+                .confirmationDialog("Clear activity history?", isPresented: $activity, titleVisibility: .visible) {
+                    Button("Clear activity log", role: .destructive) { library.clearActivity() }
+                } message: { Text("This permanently deletes play sessions and Insights history. Recently played and saved games stay.") }
+        }.buttonStyle(.bordered)
+    }
+}
+
+private struct AboutPreferences: View {
+    @EnvironmentObject private var settings: AppSettings
+    @State private var diagnostics = false
+    @State private var crash: String?
+    var body: some View {
+        OptionGroup("Arcveil") {
+            LabeledContent("Version", value: AppInfo.versionLine)
+            LabeledContent("Build", value: "\(AppInfo.channel) · \(AppInfo.commit)")
+            LabeledContent("Device", value: AppInfo.deviceLine)
+        }
+        OptionGroup("Troubleshooting") {
+            Toggle("Keep a log", isOn: $settings.loggingEnabled)
+            Hint("Turning this off clears the existing log and stops recording new entries.")
+            if let crash { Hint("The last session ended in \(crash). View the report in Diagnostics.") }
+            Button("Diagnostics") { diagnostics = true }.buttonStyle(.bordered)
+        }
+        .onAppear { crash = CrashReporter.pendingSummary }
+        .sheet(isPresented: $diagnostics, onDismiss: { crash = CrashReporter.pendingSummary }) {
+            DiagnosticsView()
+        }
     }
 }
 
