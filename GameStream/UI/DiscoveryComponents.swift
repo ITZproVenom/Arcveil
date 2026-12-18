@@ -126,6 +126,7 @@ struct IndexField: View {
                 RoundedRectangle(cornerRadius: 16).fill(Color(uiColor: .secondarySystemBackground))
             }
         }
+        .reloadEntry(.row)
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -193,7 +194,7 @@ struct DiscoveryRow: View {
         .overlay(alignment: .leading) {
             if ink.terminal { Rectangle().fill(ink.paper).frame(width: 2) }
             if ink.comic { Rectangle().stroke(.white, lineWidth: 2) }
-        }.reloadEntry(.row)
+        }.reloadEntry(.row).panelTravel()
     }
 }
 

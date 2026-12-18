@@ -21,7 +21,7 @@ struct GameDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                hero
+                hero.reloadEntry(.tile).panelTravel()
                 actions.reloadEntry(.row, index: 2)
 
                 if !game.tagline.isEmpty {
@@ -35,7 +35,7 @@ struct GameDetailView: View {
                     .padding(.horizontal, Theme.pageInset)
                 }
 
-                facts
+                facts.reloadEntry(.row, index: 2)
 
                 if !related.isEmpty {
                     VStack(alignment: .leading, spacing: 13) {
@@ -53,6 +53,7 @@ struct GameDetailView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .followsDockScroll()
         .background { AuroraBackground() }
+        .onAppear { MenuAudio.shared.play(.panel, ink.theme) }
         .task(id: catalog.index.revision) {
             let snapshot = catalog.index
             let current = game

@@ -34,6 +34,7 @@ struct ThemePicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ReloadPress())
+                .reloadEntry(.tile, index: MenuTheme.allCases.firstIndex(of: theme) ?? 0)
                 .accessibilityLabel(theme.title)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }

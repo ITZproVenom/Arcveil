@@ -267,7 +267,7 @@ struct GameCard: View {
             .frame(width: width ?? defaultWidth)
             .frame(maxHeight: .infinity, alignment: .topLeading)
         }
-        .buttonStyle(ReloadPress())
+        .buttonStyle(ReloadPress()).reloadEntry(.tile)
     }
 }
 

@@ -6,6 +6,7 @@ import Charts
 /// New in 2.0. 1.x recorded sessions and never showed them anywhere, so the
 /// data existed purely to be forgotten.
 struct StatsView: View {
+    @Environment(\.menuInk) private var ink
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var catalog: Catalog
 
@@ -31,20 +32,21 @@ struct StatsView: View {
                             Text("Games").tag(2)
                         }
                         .pickerStyle(.segmented)
+                        .onChange(of: insightMode) { _, _ in MenuAudio.shared.play(.panel, ink.theme) }
                         .padding(.horizontal, Theme.pageInset)
                         if insightMode == 0 {
                             totals
-                            weekChart
+                            weekChart.reloadEntry(.row, index: 2)
                             if let longest = library.longestSession { longestCard(longest) }
                         } else if insightMode == 1 {
                             if library.activity.filter(\.hasPerformance).count >= 2 {
-                                performanceChart
+                                performanceChart.reloadEntry(.row, index: 1)
                             } else {
                                 EmptyNotice(systemImage: "waveform.path", title: "No performance history",
                                             message: "Play more measured sessions to compare stream quality.")
                             }
                         } else {
-                            topGames
+                            topGames.reloadEntry(.row)
                         }
                     }
                 }

@@ -358,7 +358,7 @@ private struct BrowseIndex: View {
                             Label(term, systemImage: "clock.arrow.circlepath")
                                 .lineLimit(1).frame(maxWidth: 220, minHeight: 44).padding(.horizontal, 12)
                                 .background(Color.primary.opacity(0.1), in: Capsule())
-                        }.buttonStyle(ReloadPress())
+                        }.buttonStyle(ReloadPress()).reloadEntry(.row)
                     }
                 }
             }.scrollIndicators(.hidden)
@@ -373,7 +373,7 @@ private struct BrowseIndex: View {
                             .padding(.horizontal, 16).frame(minHeight: 48)
                             .background(reload ? (option == .all ? Color.white : ink.edge) : Color.primary.opacity(0.1),
                                         in: InkCut(inset: ink.alternate ? 0 : 8))
-                    }.buttonStyle(ReloadPress())
+                    }.buttonStyle(ReloadPress()).reloadEntry(.row, index: 1)
                 }
             }
         }.scrollIndicators(.hidden)
@@ -411,7 +411,7 @@ private struct BrowseIndex: View {
                         }
                         }
                     }.buttonStyle(ReloadPress())
-                        .reloadEntry(.tile, index: min(3, position))
+                        .reloadEntry(.tile, index: min(3, position)).panelTravel()
                         .accessibilityLabel("\(genre.id), \(genre.count) games")
                 }
             }

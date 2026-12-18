@@ -305,6 +305,7 @@ private struct HomeShelf: View {
     @Environment(\.reloadStyle) private var reload
     @Environment(\.dynamicTypeSize) private var size
     @EnvironmentObject private var library: LibraryStore
+    @Environment(\.interfaceMotion) private var motion
     @State private var expanded = false
     private var width: CGFloat {
         if ink.comic { return style == .poster ? 166 : 254 }
@@ -343,14 +344,14 @@ private struct HomeShelf: View {
                     }
                     if games.count > 3 {
                         Button {
-                            expanded.toggle()
+                            withAnimation(motion.feedback) { expanded.toggle() }
                         } label: {
                             Text(expanded ? "−  Collapse" : "+  Show \(games.count - 3) more")
                                 .font(.body.monospaced()).frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal, Theme.pageInset)
-            } else { strip }
+            } else { strip.panelTravel() }
         }
     }
 
@@ -442,7 +443,7 @@ private struct WorldHome: View {
                 layout {
                     GameArtwork(url: ink.theme.portrait, cornerRadius: 0)
                         .frame(width: 115, height: 168).border(ink.paper)
-                        .accessibilityHidden(true)
+                        .accessibilityHidden(true).reloadEntry(.tile)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("▸  SESSION").font(.caption.monospaced()).tracking(2)
                         Text(game?.title ?? "Game catalog").font(.headline.monospaced()).lineLimit(type.isAccessibilitySize ? nil : 3)
@@ -458,6 +459,7 @@ private struct WorldHome: View {
                 HStack(spacing: 8) {
                     GameArtwork(url: ink.theme.portrait, cornerRadius: 0)
                         .frame(maxWidth: .infinity).border(.white, width: 3).accessibilityHidden(true)
+                        .reloadEntry(.tile, index: 1)
                     VStack(spacing: 8) {
                         if let game {
                             NavigationLink(value: game) {
@@ -481,6 +483,7 @@ private struct WorldHome: View {
             }
         }
         .buttonStyle(ReloadPress()).padding(.horizontal, Theme.pageInset).padding(.top, 10)
+        .panelTravel()
     }
 
     private var play: some View {
