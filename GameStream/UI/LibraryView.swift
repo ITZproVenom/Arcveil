@@ -228,7 +228,7 @@ struct LibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ReloadPress())
-        .reloadEntry(.tile, index: Shelf.allCases.firstIndex(of: item) ?? 0)
+        .reloadEntry(.tile, index: Shelf.allCases.firstIndex(of: item) ?? 0).panelTravel()
         .accessibilityLabel(item.title)
         .accessibilityValue(collectionCount(item))
     }

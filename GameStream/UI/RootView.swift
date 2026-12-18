@@ -275,7 +275,7 @@ struct RootView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
                         resumeHeight = $0
                     }
-                    .transition(.opacity)
+                    .transition(interfaceMotion == .full ? .move(edge: .bottom).combined(with: .opacity) : .opacity)
             }
             ReloadDock(selected: navigator.tab, compact: compact, resume: hasResumeAccessory) { tab in
                 let repeated = navigator.tab == tab

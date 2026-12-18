@@ -144,7 +144,7 @@ struct SettingsView: View {
                 }.buttonStyle(ReloadPress())
                     .overlay { Rectangle().stroke(ink.comic ? Color.white : .clear, lineWidth: 2).allowsHitTesting(false) }
                     .padding(.leading, ink.comic && index.isMultiple(of: 2) ? 14 : 0)
-                    .reloadEntry(.row, index: index + 1)
+                    .reloadEntry(.row, index: index + 1).panelTravel()
             }
         }.padding(.top, 4)
     }

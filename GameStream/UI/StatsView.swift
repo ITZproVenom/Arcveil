@@ -34,17 +34,17 @@ struct StatsView: View {
                         .padding(.horizontal, Theme.pageInset)
                         if insightMode == 0 {
                             totals
-                            weekChart
+                            weekChart.reloadEntry(.row, index: 2)
                             if let longest = library.longestSession { longestCard(longest) }
                         } else if insightMode == 1 {
                             if library.activity.filter(\.hasPerformance).count >= 2 {
-                                performanceChart
+                                performanceChart.reloadEntry(.row, index: 1)
                             } else {
                                 EmptyNotice(systemImage: "waveform.path", title: "No performance history",
                                             message: "Play more measured sessions to compare stream quality.")
                             }
                         } else {
-                            topGames
+                            topGames.reloadEntry(.row)
                         }
                     }
                 }

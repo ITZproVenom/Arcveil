@@ -71,7 +71,18 @@ private struct Arrival: ViewModifier {
         let entering = !settled && motion == .full
         let tilt: Double = ink.terminal ? 0 : ink.comic ? (index.isMultiple(of: 2) ? -9 : 9) : kind == .stamp ? 14 : kind == .command ? -5 : 0
         let scale: CGFloat = ink.terminal ? 1 : ink.comic ? 1.13 : kind == .stamp ? 1.28 : kind == .tile ? 0.94 : 1
+        let panel = kind == .tile || kind == .row
+        let unfolding = entering && panel && ink.terminal
+        let swinging = entering && panel && ink.comic
         content
+            .overlay {
+                if panel && motion == .full && ink.alternate && !covered {
+                    PanelTrace(ink: ink).id(ink.theme)
+                }
+            }
+            .scaleEffect(x: unfolding ? 0.78 : 1, y: unfolding ? 0.45 : 1, anchor: .topLeading)
+            .rotation3DEffect(.degrees(swinging ? (index.isMultiple(of: 2) ? -38 : 38) : 0),
+                              axis: (x: 0.3, y: 1, z: 0), anchor: .top, perspective: 0.36)
             .opacity(settled || motion == .off ? 1 : motion == .full ? 0.34 : 0.8)
             .scaleEffect(entering ? scale : 1)
             .rotationEffect(.degrees(entering ? tilt : 0))
@@ -82,14 +93,15 @@ private struct Arrival: ViewModifier {
             }
             .onDisappear {
                 // Replay the menu on return. Recycled rows need no exit animation.
-                if kind == .command || kind == .heading || kind == .stamp { settled = false }
+                if ink.alternate || kind == .command || kind == .heading || kind == .stamp { settled = false }
             }
     }
 
     private func enter() {
         guard !settled else { return }
         let duration = kind == .row || kind == .tile ? 0.23 : 0.37
-        let animation = Animation.spring(duration: duration, bounce: kind == .stamp ? 0.32 : 0.15)
+        let animation = ink.terminal ? Animation.easeOut(duration: duration + 0.08)
+            : Animation.spring(duration: ink.comic ? 0.42 : duration, bounce: ink.comic || kind == .stamp ? 0.32 : 0.15)
         withAnimation(motion == .full ? animation.delay(motion.delay(index)) : motion.feedback) {
             settled = true
         }
@@ -97,12 +109,15 @@ private struct Arrival: ViewModifier {
 }
 
 struct ReloadPress: ButtonStyle {
+    @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed
         configuration.label
             .opacity(down && motion == .off ? 0.66 : 1)
             .scaleEffect(down && motion != .off ? (motion == .full ? 0.95 : 0.985) : 1)
+            .rotationEffect(.degrees(down && ink.comic && motion == .full ? -3 : 0))
+            .offset(x: down && ink.terminal && motion == .full ? 4 : 0)
             .brightness(down && motion == .full ? 0.1 : 0)
             .animation(down && motion != .off ? .easeOut(duration: 0.08) : motion.feedback, value: down)
     }
@@ -110,14 +125,16 @@ struct ReloadPress: ButtonStyle {
 
 private struct ShelfMotion: ViewModifier {
     let classic: Bool
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.interfaceMotion) private var motion
     @ViewBuilder func body(content: Content) -> some View {
         if motion == .full {
+            let angle = ink.comic ? 10.0 : ink.terminal ? 0.0 : 2.5
             content.scrollTransition(.interactive, axis: .horizontal) { view, phase in
                 view.scaleEffect(phase.isIdentity ? 1 : 0.94)
-                    .rotationEffect(.degrees(phase.value * 2.5))
+                    .rotationEffect(.degrees(phase.value * angle))
                     .opacity(phase.isIdentity ? 1 : 0.75)
             }
         } else if classic && !reload && !reduceMotion {
@@ -197,5 +214,62 @@ struct InkSweep: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { withAnimation(.easeInOut(duration: 0.36)) { crossed = true } }
+    }
+}
+
+/// Visual effects only. Scroll geometry, focus and the control hierarchy stay intact.
+extension View {
+    func panelTravel() -> some View { modifier(PanelTravel()) }
+}
+
+private struct PanelTravel: ViewModifier {
+    @Environment(\.menuInk) private var ink
+    @Environment(\.interfaceMotion) private var motion
+
+    func body(content: Content) -> some View {
+        let active = motion == .full && ink.alternate
+        let tilt = active && ink.comic ? 3.8 : 0.0
+        let drift: CGFloat = active && ink.terminal ? 10 : 0
+        let edge: CGFloat = active ? 0.965 : 1
+        content.scrollTransition(.interactive, axis: .vertical) { view, phase in
+            view.scaleEffect(phase.isIdentity ? 1 : edge)
+                .rotationEffect(.degrees(phase.value * tilt))
+                .offset(x: CGFloat(phase.value) * drift)
+        }
+    }
+}
+
+/// A one-shot trace, independent of the panel's data and the scroll position.
+private struct PanelTrace: View {
+    let ink: MenuInk
+    @State private var drawn = false
+    @State private var faded = false
+    var body: some View {
+        ZStack {
+            if !faded {
+                if ink.terminal {
+                    GeometryReader { geo in
+                        Rectangle().fill(ink.paper.opacity(0.68))
+                            .frame(height: 1)
+                            .offset(y: drawn ? geo.size.height : 0)
+                    }
+                } else {
+                    Rectangle().trim(from: 0, to: drawn ? 1 : 0)
+                        .stroke(Color.cyan, lineWidth: 3)
+                    Rectangle().trim(from: 0, to: drawn ? 1 : 0)
+                        .stroke(ink.signal, lineWidth: 2).rotationEffect(.degrees(180))
+                }
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .onAppear {
+            drawn = false
+            faded = false
+            withAnimation(.easeOut(duration: 0.43)) { drawn = true }
+        }
+        .task {
+            do { try await Task.sleep(for: .milliseconds(440)) } catch { return }
+            withAnimation(.easeOut(duration: 0.14)) { faded = true }
+        }
     }
 }

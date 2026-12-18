@@ -172,7 +172,8 @@ struct CardSurfaceModifier<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         if reload {
             content
-                .background(ink.panel, in: InkCut(inset: 7))
+                .background(ink.panel, in: InkCut(inset: ink.alternate ? 0 : 7))
+                .panelTravel()
                 .overlay(alignment: .leading) {
                     Rectangle().fill(ink.edge).frame(width: 3).padding(.vertical, 7)
                         .allowsHitTesting(false)
@@ -282,6 +283,7 @@ struct StatChip: View {
 
 /// A selectable capsule, used for genres and library filters.
 struct FilterChip: View {
+    @Environment(\.interfaceMotion) private var motion
     @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     let title: String
@@ -313,6 +315,8 @@ struct FilterChip: View {
                     .overlay(Capsule().stroke(isSelected ? settings.accent.color.opacity(0.7) : Color.primary.opacity(0.08)))
             }
         }
+        .scaleEffect(isSelected && motion == .full ? 1.035 : 1)
+        .animation(motion.feedback, value: isSelected)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
