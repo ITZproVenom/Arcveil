@@ -107,3 +107,23 @@ check('WebKit fallback sends exactly one connect and disconnect with the correct
     events.length === 2 && events[0].type === 'gamepadconnected' && events[0].gamepad?.connected &&
     events[1].type === 'gamepaddisconnected' && events[1].gamepad?.connected === false &&
     events[1].gamepad.index === 1);
+
+// Each right-hand control must work as the first input after an idle frame.
+for (const index of [0, 1, 2, 3, 5, 7, 11]) {
+    bridge(neutral);
+    const buttons = [...neutral.buttons];
+    buttons[index] = 1;
+    bridge({...neutral, buttons, values: [...buttons]});
+    const solo = sandbox.navigator.getGamepads()[1];
+    check('right button ' + index + ' alone', solo.buttons[index].pressed &&
+        solo.buttons[index].value === 1 && solo.axes.every(v => v === 0) &&
+        solo.buttons.filter(b => b.pressed).length === 1);
+    bridge({...neutral, axes: [1, 0, 0, 0], buttons, values: [...buttons]});
+    bridge({...neutral, axes: [1, 0, 0, 0]});
+    const left = sandbox.navigator.getGamepads()[1];
+    check('release ' + index + ' keeps movement', !left.buttons[index].pressed && left.axes[0] === 1);
+}
+bridge({...neutral, axes: [0, 0, 0.75, -1]});
+const aim = sandbox.navigator.getGamepads()[1];
+check('aim alone', aim.axes[2] === 0.75 && aim.axes[3] === -1 && !aim.axes[0] && !aim.axes[1]);
+bridge(neutral);

@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-/// Independent gestures let both thumbs, triggers and face buttons work at
+/// Independent touch targets let both thumbs, triggers and face buttons work at
 /// once. Only the controls consume touches outside layout editing.
 @MainActor
 struct StreamTouchControls: View {
@@ -96,10 +97,10 @@ struct StreamTouchControls: View {
         case .directions: PadCross { bridge.setDirections(x: $0.x, y: $0.y) }
         case .actions:
             ZStack {
-                key("Y", 3, color: .yellow).offset(y: -45)
-                key("X", 2, color: .cyan).offset(x: -45)
-                key("B", 1, color: .red).offset(x: 45)
-                key("A", 0, color: .green).offset(y: 45)
+                key("Y", 3, color: .yellow).position(x: 68, y: 23)
+                key("X", 2, color: .cyan).position(x: 23, y: 68)
+                key("B", 1, color: .red).position(x: 113, y: 68)
+                key("A", 0, color: .green).position(x: 68, y: 113)
             }
         case .menu:
             HStack(spacing: 12) { key("View", 8); key("Menu", 9) }
@@ -116,7 +117,7 @@ private struct PadKey: View {
     let width: CGFloat
     let color: Color
     let send: (Bool) -> Void
-    @GestureState private var down = false
+    @State private var down = false
 
     var body: some View {
         Capsule()
@@ -133,11 +134,14 @@ private struct PadKey: View {
             }
             .frame(width: width, height: 46)
             .contentShape(Capsule())
-            .gesture(DragGesture(minimumDistance: 0)
-                .updating($down) { _, state, _ in state = true }
-                .onChanged { _ in send(true) }
-                .onEnded { _ in send(false) })
-            .onChange(of: down) { _, pressed in if !pressed { send(false) } }
+            .overlay {
+                PadContact(rounded: true) { point in
+                    let pressed = point != nil
+                    // The bridge filters repeated values during movement.
+                    down = pressed
+                    send(pressed)
+                }
+            }
             .accessibilityLabel(text)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
@@ -153,7 +157,7 @@ private struct PadKey: View {
 private struct PadStick: View {
     let label: String
     let send: (CGPoint) -> Void
-    @GestureState private var vector = CGPoint.zero
+    @State private var vector = CGPoint.zero
 
     var body: some View {
         Circle().fill(.black.opacity(0.36))
@@ -164,16 +168,21 @@ private struct PadStick: View {
                     .offset(x: vector.x * 40, y: vector.y * 40)
             }
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .updating($vector) { event, value, _ in value = TouchPadLayout.stick(event.location) })
-            .onChange(of: vector) { _, next in send(next) }
+            .overlay {
+                PadContact(rounded: true) { point in
+                    let next = point.map(TouchPadLayout.stick) ?? .zero
+                    guard next != vector else { return }
+                    vector = next
+                    send(next)
+                }
+            }
             .accessibilityLabel(label)
     }
 }
 
 private struct PadCross: View {
     let send: (CGPoint) -> Void
-    @GestureState private var vector = CGPoint.zero
+    @State private var vector = CGPoint.zero
 
     var body: some View {
         ZStack {
@@ -191,9 +200,14 @@ private struct PadCross: View {
             }
         }
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0)
-            .updating($vector) { event, value, _ in value = TouchPadLayout.direction(event.location) })
-        .onChange(of: vector) { _, next in send(next) }
+        .overlay {
+            PadContact(rounded: false) { point in
+                let next = point.map(TouchPadLayout.direction) ?? .zero
+                guard next != vector else { return }
+                vector = next
+                send(next)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Directional pad")
         .accessibilityAction(named: "Up") { press(0, -1) }
@@ -213,6 +227,57 @@ private struct PadCross: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(85))
             send(.zero)
+        }
+    }
+}
+
+/// Each control owns its first contact until lift or cancellation. Deliver
+/// changes directly, even when SwiftUI hasn't drawn a frame between events.
+private struct PadContact: UIViewRepresentable {
+    let rounded: Bool
+    let report: (CGPoint?) -> Void
+
+    func makeUIView(context: Context) -> Target {
+        let view = Target()
+        view.isMultipleTouchEnabled = true
+        view.isExclusiveTouch = false
+        return view
+    }
+
+    func updateUIView(_ view: Target, context: Context) {
+        view.rounded = rounded
+        view.report = report
+    }
+
+    final class Target: UIView {
+        var rounded = false
+        var report: ((CGPoint?) -> Void)?
+        private var owner: UITouch?
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            guard rounded else { return super.point(inside: point, with: event) }
+            return UIBezierPath(roundedRect: bounds, cornerRadius: bounds.height / 2).contains(point)
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard owner == nil, let touch = touches.first else { return }
+            owner = touch
+            report?(touch.location(in: self))
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let owner, touches.contains(owner) else { return }
+            report?(owner.location(in: self))
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let owner, touches.contains(owner) else { return }
+            self.owner = nil
+            report?(nil)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            touchesEnded(touches, with: event)
         }
     }
 }
