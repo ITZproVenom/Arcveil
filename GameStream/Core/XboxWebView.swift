@@ -48,6 +48,13 @@ struct XboxWebView: UIViewRepresentable {
             }
         }
 
+        static func playerStyle(_ prefs: AppSettings) -> String {
+            guard prefs.matchStreamStyle else { return "" }
+            let animate = !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
+                && (UserDefaults.standard.string(forKey: "appearance.interfaceMotion") ?? "full") == "full"
+            return MenuTheme.selected().playerCSS(accentRGB: prefs.accent.rgbTriple, animated: animate)
+        }
+
         func togglePlayerSettings(session: Int, stats: StreamStats?, showingStats: Bool) async -> String? {
             guard let view = streamView, view.url?.scheme == "https", view.url?.host == "play.xbox.com",
                   let source = BetterXCloud.shared.cachedScript,
@@ -55,6 +62,7 @@ struct XboxWebView: UIViewRepresentable {
             let prefs = AppSettings.shared
             let config: [String: Any] = [
                 "session": session, "enabled": prefs.enhancerEnabled,
+                "menuCSS": Self.playerStyle(prefs),
                 "video.processing.sharpness": prefs.sharpness, "video.contrast": prefs.contrast,
                 "video.saturation": prefs.saturation, "video.brightness": prefs.brightness,
                 "touch": GamepadBridge.shared.virtualControlsEnabled,
@@ -413,11 +421,9 @@ struct XboxWebView: UIViewRepresentable {
             controller.addUserScript(WKUserScript(source: WebScripts.arcveilBxBridgeJS,
                 injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
-        if StreamCoordinator.shared.usesLegacyBetterXCloud && settings.matchStreamStyle {
+        if (usePlay || StreamCoordinator.shared.usesLegacyBetterXCloud) && settings.matchStreamStyle {
             controller.addUserScript(WKUserScript(
-                source: WebScripts.betterXCloudSkinJS(
-                    accentRGB: AppSettings.shared.accent.rgbTriple
-                ),
+                source: WebScripts.betterXCloudSkinJS(css: Registry.playerStyle(settings)),
                 injectionTime: .atDocumentEnd,
                 forMainFrameOnly: true))
         }

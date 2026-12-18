@@ -194,7 +194,7 @@ struct DiscoveryRow: View {
         .overlay(alignment: .leading) {
             if ink.terminal { Rectangle().fill(ink.paper).frame(width: 2) }
             if ink.comic { Rectangle().stroke(.white, lineWidth: 2) }
-        }.reloadEntry(.row).panelTravel()
+        }.overlay { if ink.terminal { LiveMenuArt(surface: .panel) } }.reloadEntry(.row).panelTravel()
     }
 }
 

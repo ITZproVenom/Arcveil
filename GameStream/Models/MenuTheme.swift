@@ -34,17 +34,14 @@ enum MenuTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .reload: URL(string: "https://p3re.jp/en/")
         case .persona5: URL(string: "https://persona.atlus.com/p5r/")
-        case .nier: URL(string: "https://www.jp.square-enix.com/nierautomata/")
-        case .spider: URL(string: "https://www.sonypictures.com/movies/spidermanacrossthespiderverse")
-        case .classic: nil
+        case .nier, .spider, .classic: nil
         }
     }
 
     /// These are publisher-hosted static promotional stills, loaded via PosterCache.
     var portrait: URL? {
         switch self {
-        case .nier: artworkPage?.appendingPathComponent("assets/img/home/intro_image_sp.jpg")
-        case .spider: URL(string: "https://www.sonypictures.com/sites/default/files/title-key-art/spidermanacrossthespiderverse_onesheet_1400x2100_2026.jpg")
+        case .nier, .spider: nil
         case .reload:
             artworkPage?.appendingPathComponent(
                 "resources/img/top/character_modal/img_character1_f234d553552dd807c323dfecb0663805.webp")

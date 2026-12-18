@@ -395,6 +395,7 @@ private struct AppearancePreferences: View {
     @State private var preview = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var soundNote: String?
     @AppStorage("appearance.audio") private var audio = true
     @AppStorage("appearance.audioVolume") private var volume = 0.6
     @AppStorage("appearance.interfaceMotion") private var animationLevel = InterfaceMotion.full
@@ -411,7 +412,7 @@ private struct AppearancePreferences: View {
                     if let url = ink.theme.portrait { _ = await PosterCache.shared.image(for: url) }
                 }
             if let page = ink.theme.artworkPage {
-                Link(ink.terminal ? "NieR:Automata · SQUARE ENIX" : ink.comic ? "Across the Spider-Verse · Sony Pictures" : ink.phantom ? "Persona 5 Royal artwork · © ATLUS / SEGA" : "Persona 3 Reload artwork · © ATLUS / SEGA",
+                Link(ink.phantom ? "Persona 5 Royal artwork · © ATLUS / SEGA" : "Persona 3 Reload artwork · © ATLUS / SEGA",
                      destination: page).font(.footnote)
                 Hint("The artwork loads from \(page.host ?? "ATLUS") and is cached on this device.")
             }
@@ -427,17 +428,23 @@ private struct AppearancePreferences: View {
                             reduced: reduceMotion || voiceOver, playing: false))
                 }
             Toggle("Menu sounds", isOn: $audio)
-                .onChange(of: audio) { _, enabled in if !enabled { MenuAudio.shared.stop() } }
+                .onChange(of: audio) { _, enabled in if !enabled { MenuAudio.shared.suspend(); soundNote = nil } }
             if audio {
                 Slider(value: $volume, in: 0...1, step: 0.05) { Text("Menu volume") }
                     minimumValueLabel: { Image(systemName: "speaker.fill") }
                     maximumValueLabel: { Image(systemName: "speaker.wave.3.fill") }
-                Hint("Theme sounds play on opening, navigation and connection. Gameplay and ordinary taps stay free of menu sounds.")
+                Button {
+                    MenuAudio.shared.play(.tab, ink.theme) { soundNote = $0 }
+                } label: {
+                    Label("Test tab sound", systemImage: "speaker.wave.2.fill")
+                }
+                if let soundNote { Hint(soundNote) }
+                Hint("Uses media volume, even in Silent Mode. Opening, tab changes, menus and connection have sounds. Gameplay and ordinary taps stay free of menu sounds.")
             }
             Choice("Interface motion", $animationLevel, title: \.title)
             if reload {
                 Choice("Background motion", $motion, title: \.title)
-                Hint("Full adds animated menus, transitions and launch effects. Subtle keeps short fades and tap feedback. Motion pauses during play, in Low Power Mode and with Reduce Motion.")
+                Hint("Full keeps the background, home artwork and panel accents moving. Choose Flowing for faster motion. Subtle keeps short fades and tap feedback. Motion pauses during play, in Low Power Mode and with Reduce Motion.")
             }
         }
         if !reload {

@@ -411,6 +411,7 @@ private struct BrowseIndex: View {
                         }
                         }
                     }.buttonStyle(ReloadPress())
+                        .overlay { if ink.alternate { LiveMenuArt(surface: .panel) } }
                         .reloadEntry(.tile, index: min(3, position)).panelTravel()
                         .accessibilityLabel("\(genre.id), \(genre.count) games")
                 }

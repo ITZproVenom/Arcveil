@@ -217,28 +217,6 @@ struct WorldTexture: View {
     }
 }
 
-struct WorldDrift: View {
-    @Environment(\.interfaceMotion) private var motion
-    let ink: MenuInk
-    let duration: Double
-    @State private var end = false
-    var body: some View {
-        if duration > 0 && motion == .full {
-            GeometryReader { geo in
-                LinearGradient(colors: [.clear, (ink.terminal ? ink.paper : Color.cyan).opacity(0.12), .clear],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 90)
-                    .rotationEffect(.degrees(ink.comic ? -26 : 0))
-                    .offset(y: end ? geo.size.height + 180 : -260)
-                    .onAppear {
-                        end = false
-                        withAnimation(.linear(duration: max(5, duration / 2)).repeatForever(autoreverses: false)) { end = true }
-                    }
-            }
-        }
-    }
-}
-
 struct WorldTransition: View {
     let ink: MenuInk
     let phase: CGFloat

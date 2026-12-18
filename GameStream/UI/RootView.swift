@@ -139,7 +139,7 @@ struct RootView: View {
         }
         .environment(\.menuInk, ink)
         .onChange(of: scenePhase) { _, state in
-            if state != .active { MenuAudio.shared.stop() }
+            if state != .active { MenuAudio.shared.suspend() }
         }
         .onChange(of: stream.phase == .playing, initial: true) { _, playing in
             MenuAudio.shared.setStreaming(playing)
@@ -346,7 +346,7 @@ struct RootView: View {
             .allowsHitTesting(false)
         }
         .onChange(of: navigator.tab) { _, tab in
-            if !stream.phase.isActive && !showingIntro { MenuAudio.shared.play(.panel, theme) }
+            if !stream.phase.isActive && !showingIntro { MenuAudio.shared.play(.tab, theme) }
             if tab != .settings { settingsTapCount = 0; lastSettingsTap = 0 }
         }
         .onChange(of: settingsPath) { _, _ in

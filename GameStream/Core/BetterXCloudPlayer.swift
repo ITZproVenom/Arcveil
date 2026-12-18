@@ -167,6 +167,7 @@ enum BetterXCloudPlayer {
         "button{border:0;border-radius:10px;background:#ffffff15;min-height:40px}button:active{background:#206b4b}.reset{margin-top:15px;padding:0 14px}" +
         ".bx-number-stepper{width:min(100%,190px)}.bx-number-stepper>div{display:flex;align-items:center;justify-content:space-between}.bx-number-stepper button{font-size:21px;min-width:44px}.bx-inactive{opacity:.4}" +
         "input{accent-color:#78e5a8}input[type=range]{width:100%;margin:0;height:30px;touch-action:none}input[type=checkbox]{width:24px;height:24px}p{color:#c7cedb;line-height:1.5}");
+    if (config.menuCSS) style.textContent += config.menuCSS;
     const dismiss = CE("button",{class:"dismiss",type:"button","aria-label":"Dismiss settings"});
     dismiss.addEventListener("click", hide);
     dialog.$container.setAttribute("role","dialog");

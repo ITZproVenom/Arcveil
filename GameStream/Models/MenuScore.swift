@@ -2,12 +2,13 @@ import Foundation
 
 /// Short original motifs. Mono PCM, no files, network, timer or persistent engine.
 enum MenuCue: Int, CaseIterable, Sendable {
-    case opening, panel, change, connecting
+    case opening, panel, change, connecting, tab
 
     private var length: Double {
         switch self {
         case .opening: 1.65
-        case .panel: 0.17
+        case .panel: 0.21
+        case .tab: 0.28
         case .change: 0.68
         case .connecting: 0.32
         }
@@ -26,13 +27,14 @@ enum MenuCue: Int, CaseIterable, Sendable {
         }
         let rate = 24000
         let frames = Int(length * Double(rate))
-        let voices = self == .opening ? 4 : self == .change ? 3 : 2
+        let voices = self == .opening ? 4 : (self == .change || self == .tab) ? 3 : 2
         var samples = [Double](repeating: 0, count: frames)
         for i in 0..<voices {
             let start = Int(Double(frames) * Double(i) * (self == .opening ? 0.135 : 0.2))
-            let hz = root * intervals[i] * (self == .panel ? 1.5 : 1)
+            let note = self == .tab ? [0, 2, 3][i] : i
+            let hz = root * intervals[note] * (self == .panel ? 1.5 : self == .tab ? 1.25 : 1)
             let bend = theme == .spider ? 0.28 : theme == .persona5 ? -0.14 : 0.015
-            let span = Double(frames - start) / Double(rate)
+            let span = Double(frames - start - 1) / Double(rate)
             for n in start..<frames {
                 let t = Double(n - start) / Double(rate)
                 let phase = 2 * Double.pi * hz * (t + bend * t * exp(-28 * t))
@@ -52,7 +54,10 @@ enum MenuCue: Int, CaseIterable, Sendable {
         number(UInt32(rate)); number(UInt32(rate * 2)); number(UInt16(2)); number(UInt16(16))
         bytes.append(contentsOf: "data".utf8)
         number(UInt32(frames * 2))
-        for sample in samples { number(Int16(clamping: Int(sample * 5200))) }
+        // Match the five instruments at a common peak, leaving 3 dB headroom.
+        let peak = samples.reduce(0.0) { max($0, abs($1)) }
+        let scale = 23000 / max(peak, 0.001)
+        for sample in samples { number(Int16(clamping: Int(sample * scale))) }
         return bytes
     }
 }
