@@ -394,10 +394,9 @@ struct StreamView: View {
                             .tint(.white)
                         if stream.needsSignIn {
                             Menu("Sign in") {
-                                Button("Use a passkey") { signInRoute = .passkey }
-                                Button("Sign in with a code") { signInRoute = .code }
-                                Button("Microsoft account") { signInRoute = .microsoft }
-                                Button("Xbox sign-in") { signInRoute = .xbox }
+                                ForEach(XboxSignInRoute.allCases) { route in
+                                    Button(route.title) { signInRoute = route }
+                                }
                             }
                                 .buttonStyle(.glassProminent)
                                 .buttonBorderShape(.capsule)

@@ -345,6 +345,11 @@ struct XboxWebView: UIViewRepresentable {
         // The rumble bridge must wrap createDataChannel before the page opens
         // its WebRTC session, so it has to run at document start.
         let settings = AppSettings.shared
+        if settings.muteLaunchAds {
+            controller.addUserScript(WKUserScript(source: WebScripts.launchAudioJS,
+                                                  injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true))
+        }
         // The page has to be able to find a gamepad, and WKWebView cannot
         // show it the real one, so the bridge goes in before anything else
         // looks for a pad.

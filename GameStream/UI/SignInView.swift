@@ -3,21 +3,20 @@ import SafariServices
 
 /// Xbox owns the session. Arcveil only observes readiness on the Play origin.
 enum XboxSignInRoute: String, CaseIterable, Identifiable {
-    case xbox, microsoft, code, passkey
+    case xbox, microsoft, code
     var id: String { rawValue }
     @MainActor var url: URL {
         switch self {
         case .xbox: XboxAuth.playURL
         case .microsoft: XboxSessionPolicy.microsoft
-        case .code, .passkey: XboxSessionPolicy.pairing
+        case .code: XboxSessionPolicy.pairing
         }
     }
     var title: String {
         switch self {
         case .xbox: "Xbox sign-in"
         case .microsoft: "Microsoft account"
-        case .code: "Sign in with a code"
-        case .passkey: "Microsoft passkey"
+        case .code: "Xbox code or passkey"
         }
     }
 }
@@ -105,8 +104,7 @@ struct SignInView: View {
             HStack(spacing: 10) {
                 if auth.isChecking && route != .microsoft { ProgressView().controlSize(.small) }
                 else { Image(systemName: route == .code ? "qrcode" : "person.badge.key") }
-                Text(route == .passkey ? "Remember the code Xbox shows above. Enter it in Safari, then choose your Microsoft passkey if offered." :
-                    route == .code ? "On another device, visit xbox.com/tvsetup and enter the code shown by Xbox." :
+                Text(route == .code ? "Only approve the code shown above. On another device, scan the QR code or visit xbox.com/tvsetup." :
                     route == .microsoft ? "Sign in with Microsoft, then continue to Xbox." :
                     verified ? "Cloud gaming is ready." : "Finish sign-in on Xbox. Arcveil checks automatically.")
                     .font(.footnote).fixedSize(horizontal: false, vertical: true)
@@ -116,19 +114,22 @@ struct SignInView: View {
                         .disabled(auth.isChecking)
                 }
             }
-            if route == .passkey {
+            if route == .code {
                 Button {
                     verifying = true
                 } label: {
-                    Label("Verify code in Safari", systemImage: "person.badge.key")
+                    Label("Verify on this iPhone", systemImage: "safari")
                         .frame(maxWidth: .infinity, minHeight: 38)
                 }
                 .buttonStyle(.borderedProminent)
+                Text("Enter the code in Safari. For a passkey, choose Sign-in options if Microsoft offers it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Button {
                     route = route == .xbox ? .code : .xbox
                 } label: {
-                    Text(route == .xbox ? "Sign in with a code" : "Continue to Xbox")
+                    Text(route == .xbox ? XboxSignInRoute.code.title : "Continue to Xbox")
                         .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 38)
                 }
                 .buttonStyle(.bordered)
@@ -193,7 +194,7 @@ struct WelcomeView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text("Sign in here with your Microsoft account or use another device to approve a code from Xbox.")
+                        Text("Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -215,16 +216,9 @@ struct WelcomeView: View {
                         .reloadEntry(.row, index: 3)
 
                         Button {
-                            method = .passkey
-                        } label: {
-                            Label("Use a passkey", systemImage: "person.badge.key")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }.buttonStyle(.bordered)
-
-                        Button {
                             method = .code
                         } label: {
-                            Label("Sign in with a code", systemImage: "qrcode")
+                            Label(XboxSignInRoute.code.title, systemImage: "qrcode")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.bordered)
                         if auth.isChecking {

@@ -49,7 +49,7 @@ enum SystemPage: String, CaseIterable, Identifiable {
         case .controller: "sticks invert dpad overlay view button gamepad"
         case .haptics: "vibration intensity phone fallback haptics test report controller"
         case .catalog: "market catalogue country region games refresh"
-        case .session: "start launch xbox page loading statistics fps panel awake battery timer time limit"
+        case .session: "mute ads audio sound free tier start launch xbox page loading statistics fps panel awake battery timer time limit"
         case .clips: "microphone audio recording quality video duration stop bitrate"
         case .storage: "clear cache artwork history activity recent delete"
         case .about: "diagnostics log report crash version build device"
@@ -247,6 +247,8 @@ private struct PreferenceScreen: View {
             Toggle("Start the game automatically", isOn: $settings.autoStart)
             Toggle("Show Xbox page during launch", isOn: $settings.showSiteWhileConnecting)
             Hint("Enable the Xbox page to answer sign-in and controller prompts during launch.")
+            Toggle("Mute launch ads", isOn: $settings.muteLaunchAds)
+            Hint("Silences separate videos and audio during launch. Ads mixed into the game stream may still play sound.")
         }
         OptionGroup("While playing") {
             Toggle("Show stream statistics", isOn: $settings.showStreamStats)
