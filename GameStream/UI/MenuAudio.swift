@@ -6,7 +6,10 @@ final class MenuAudio {
     static let shared = MenuAudio()
     private var player: AVAudioPlayer?
     private var pending: Task<Void, Never>?
-    private var cache = [String: Data]()
+    private var cache = [MenuCue: Data]()
+    private var cachedTheme: MenuTheme?
+    private var outgoing: AVAudioPlayer?
+    private var fadeTask: Task<Void, Never>?
     private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var last = -1.0
     private var streaming = false
@@ -20,14 +23,39 @@ final class MenuAudio {
     func stop() {
         pending?.cancel()
         pending = nil
-        player?.stop()
+        fadeCurrent()
+    }
+
+    /// Let the outgoing attack settle. Keep at most two voices, even if
+    /// the user flies across the dock faster than a sample can finish.
+    private func fadeCurrent() {
+        guard let current = player else { return }
         player = nil
+        guard current.isPlaying else { return }
+        fadeTask?.cancel()
+        outgoing?.stop()
+        outgoing = current
+        current.setVolume(0, fadeDuration: 0.045)
+        fadeTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(55)) }
+            catch { return }
+            self?.outgoing?.stop()
+            self?.outgoing = nil
+        }
     }
 
     /// Only restore a session that is still in our menu configuration.
     /// Never deactivate WebKit's audio session or replace a controller's moviePlayback mode.
     func suspend() {
-        stop()
+        pending?.cancel()
+        pending = nil
+        fadeTask?.cancel()
+        fadeTask = nil
+        outgoing?.stop()
+        outgoing = nil
+        player?.stop()
+        player = nil
+        cache.removeAll()
         let session = AVAudioSession.sharedInstance()
         defer { previous = nil }
         guard let previous, session.category == .playback, session.mode == .default,
@@ -51,20 +79,32 @@ final class MenuAudio {
     func play(_ cue: MenuCue, _ theme: MenuTheme, test: ((String) -> Void)? = nil) {
         guard enabled, !streaming, test != nil || !UIAccessibility.isVoiceOverRunning else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        // Coalesce incidental page appearances only. Every real tab change gets a note.
-        guard cue != .panel || now - last >= 0.16 else { return }
+        // A panel can appear in the same frame as a tab or a theme switch.
+        if test == nil, cue == .panel || cue == .back, now - last < 0.16 { return }
         last = now
-        stop()
-        let key = "\(theme.rawValue)/\(cue.rawValue)"
+        pending?.cancel()
+        if cachedTheme != theme {
+            cache.removeAll()
+            cachedTheme = theme
+        }
         pending = Task { [weak self] in
-            guard let self else { return }
-            if self.cache[key] == nil {
-                let bytes = await Task.detached(priority: .userInitiated) { cue.render(theme) }.value
-                self.cache[key] = bytes
+            guard let self, !Task.isCancelled else { return }
+            if self.cache[cue] == nil {
+                let bytes = await Task.detached(priority: .userInitiated) { () -> Data? in
+                    guard let url = cue.url(theme) else { return nil }
+                    return try? Data(contentsOf: url, options: .mappedIfSafe)
+                }.value
+                guard !Task.isCancelled else { return }
+                guard let bytes else {
+                    AppLog.shared.warn("menu", "Missing audio asset: \(cue.assetName(theme))")
+                    test?("This sound is unavailable.")
+                    return
+                }
+                self.cache[cue] = bytes
             }
             guard !Task.isCancelled, self.enabled, !self.streaming,
                   UIApplication.shared.applicationState == .active,
-                  let data = self.cache[key] else { return }
+                  let data = self.cache[cue] else { return }
             let level = UserDefaults.standard.object(forKey: "appearance.audioVolume") as? Double ?? 0.6
             guard level > 0 else { test?("Raise Menu volume to hear this sound."); return }
             let session = AVAudioSession.sharedInstance()
@@ -72,7 +112,9 @@ final class MenuAudio {
                 try self.prepare(session)
                 let next = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue)
                 next.volume = Float(min(1, level))
-                guard next.prepareToPlay(), next.play() else {
+                next.prepareToPlay()
+                self.fadeCurrent()
+                guard next.play() else {
                     AppLog.shared.warn("menu", "Menu sound playback did not start")
                     test?("Playback did not start. Check the audio output and try again.")
                     return

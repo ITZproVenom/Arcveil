@@ -398,6 +398,7 @@ private struct AppearancePreferences: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var soundNote: String?
+    @State private var previewCue: MenuCue = .opening
     @AppStorage("appearance.audio") private var audio = true
     @AppStorage("appearance.audioVolume") private var volume = 0.6
     @AppStorage("appearance.interfaceMotion") private var animationLevel = InterfaceMotion.full
@@ -435,13 +436,34 @@ private struct AppearancePreferences: View {
                 Slider(value: $volume, in: 0...1, step: 0.05) { Text("Menu volume") }
                     minimumValueLabel: { Image(systemName: "speaker.fill") }
                     maximumValueLabel: { Image(systemName: "speaker.wave.3.fill") }
-                Button {
-                    MenuAudio.shared.play(.tab, ink.theme) { soundNote = $0 }
-                } label: {
-                    Label("Test tab sound", systemImage: "speaker.wave.2.fill")
+                HStack {
+                    Menu {
+                        ForEach(MenuCue.allCases, id: \.self) { cue in
+                            Button {
+                                previewCue = cue
+                                MenuAudio.shared.play(cue, ink.theme) { soundNote = $0 }
+                            } label: {
+                                if cue == previewCue { Label(cue.title, systemImage: "checkmark") }
+                                else { Text(cue.title) }
+                            }
+                        }
+                    } label: {
+                        Label(previewCue.title, systemImage: "waveform")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("Choose a sound to preview")
+                    .accessibilityValue(previewCue.title)
+                    Spacer()
+                    Button {
+                        MenuAudio.shared.play(previewCue, ink.theme) { soundNote = $0 }
+                    } label: {
+                        Label("Preview", systemImage: "play.fill")
+                            .frame(minHeight: 44)
+                    }
                 }
+                .buttonStyle(.borderless)
                 if let soundNote { Hint(soundNote) }
-                Hint("Uses media volume, even in Silent Mode. Opening, tab changes, menus and connection have sounds. Gameplay and ordinary taps stay free of menu sounds.")
+                Hint("Choose a sound to hear it in this theme. Menu sounds use media volume, even in Silent Mode, and stop during gameplay.")
             }
             Choice("Interface motion", $animationLevel, title: \.title)
             if reload {
