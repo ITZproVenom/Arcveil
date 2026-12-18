@@ -1,0 +1,104 @@
+name: Promote verified Arcveil 3.0.31 (1045)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+    paths: [.github/workflows/promote-3.0.31-once.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  SOURCE: f495bf5dadb7122a22df1c7c807fc3f47b2ada7f
+  PREVIOUS: 7d093fd581a9bea93c7a19df3d8d199918924b59
+  BETA: ios-beta-20261218-1719-f495bf5
+  IPA: Arcveil-unsigned.ipa
+  SHA256: 18b08e111cfc83247af9f1b32784b4c6d6daa2fbbdd39be9853e30e3a5500c36
+  OLD_SHA256: 9ea2e836c10b4df30beffd96994aaa4df5c07224e517b9b0012f7469802ba63d
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'ITZproVenom/Arcveil' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'release/stable-1045' &&
+      (github.event.action != 'closed' || github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the merged app source, beta archive and previous stable
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/actions/runs/50344147310" | jq -e '.conclusion=="success" and .head_sha==env.SOURCE and .run_number==1045' >/dev/null
+          test "$(gh api "$api/git/ref/tags/latest-ios" --jq .object.sha)" = "$PREVIOUS"
+          for tag in ios-3.0.23 latest-ios; do
+            test "$(gh api "$api/releases/tags/$tag" --jq '.assets[] | select(.name=="Arcveil-unsigned.ipa") | .digest')" = "sha256:$OLD_SHA256"
+          done
+          gh release download "$BETA" -R "$GITHUB_REPOSITORY" -p "$IPA"
+          echo "$SHA256  $IPA" | sha256sum -c -
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          with zipfile.ZipFile(os.environ["IPA"]) as z:
+              assert z.testzip() is None
+              p = plistlib.loads(z.read("Payload/GameStream.app/Info.plist"))
+              assert (p["CFBundleIdentifier"], p["GSChannel"], p["GSCommit"]) == ("com.arcveil.app", "beta", "f495bf5")
+              assert (p["CFBundleShortVersionString"], p["CFBundleVersion"]) == ("3.0.31", "1045")
+              assert "Payload/GameStream.app/Assets.car" in z.namelist()
+          PY
+
+  publish:
+    needs: verify
+    if: github.event.action == 'closed' && github.event.pull_request.merged && github.event.pull_request.changed_files == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    concurrency: ios-stable
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish the exact verified build once and retain the 3.0.23 rollback
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "$api/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "$SOURCE"
+          test "$(gh api "$api/git/ref/tags/latest-ios" --jq .object.sha)" = "$PREVIOUS"
+          test "$(gh api "$api/releases/tags/latest-ios" --jq .id)" = 487186935
+          gh release download "$BETA" -p "$IPA"
+          echo "$SHA256  $IPA" | sha256sum -c -
+          cat > notes.md <<'NOTES'
+          ## Arcveil 3.0.31 · iOS build 1045
+
+          - Use A, B, X, Y, RB, RT, R3 and the right stick independently while your left thumb is off the screen.
+          - Each control tracks its own finger and releases when the touch ends or is cancelled.
+          - Explore the new themes and updated menu audio.
+
+          Sideload **Arcveil-unsigned.ipa**. This is the identical 1045 beta binary, including its internal beta label.
+
+          [Previous stable 3.0.23](https://github.com/ITZproVenom/Arcveil/releases/tag/ios-3.0.23)
+          NOTES
+          gh release create ios-3.0.31 "$IPA" --target "$SOURCE" --title 'Arcveil 3.0.31 stable' --notes-file notes.md --latest
+          check_release() {
+            test "$(gh api "$api/releases/tags/$1" --jq '.assets[] | select(.name=="Arcveil-unsigned.ipa") | .digest')" = "sha256:$SHA256"
+          }
+          check_release ios-3.0.31
+          stage="ios-staging-$GITHUB_RUN_ID"
+          gh release create "$stage" "$IPA" --draft --target "$SOURCE" --title 'iOS stable download • Arcveil 3.0.31' --notes-file notes.md
+          id=$(gh api "$api/releases?per_page=100" --jq ".[] | select(.draft and .tag_name==\"$stage\") | .id")
+          test "$(gh api "$api/releases/$id" --jq '.assets[0].digest')" = "sha256:$SHA256"
+          test "$(gh api "$api/releases/tags/latest-ios" --jq .id)" = 487186935
+          gh api -X PATCH "$api/git/refs/tags/latest-ios" -f sha="$SOURCE" -F force=false --silent
+          gh api -X PATCH "$api/releases/487186935" -F draft=true --silent
+          if ! gh api -X PATCH "$api/releases/$id" -f tag_name=latest-ios -F draft=false -f make_latest=false --silent; then
+            gh api -X PATCH "$api/releases/487186935" -F draft=false -f make_latest=false --silent
+            exit 1
+          fi
+          gh api -X PATCH "$api/releases/487186935" -f tag_name=archive-ios-487186935 -F draft=true --silent
+          check_release latest-ios
