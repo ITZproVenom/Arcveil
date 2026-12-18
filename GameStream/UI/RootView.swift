@@ -42,7 +42,19 @@ struct RootView: View {
 
     /// Named MainTab, not Tab: SwiftUI's own `Tab` view is used below, and a
     /// nested type with the same name shadows it.
-    enum MainTab: Hashable, CaseIterable { case home, library, search, stats, settings }
+    enum MainTab: Hashable, CaseIterable {
+        case home, library, search, stats, settings
+
+        var sound: MenuCue {
+            switch self {
+            case .home: .home
+            case .library: .library
+            case .search: .search
+            case .stats: .stats
+            case .settings: .settings
+            }
+        }
+    }
 
     /// Where the app goes when something outside it asks — a Shortcut, a
     /// Spotlight result, a `gamestream://` link. Keeping one object means
@@ -351,11 +363,13 @@ struct RootView: View {
             .allowsHitTesting(false)
         }
         .onChange(of: navigator.tab) { _, tab in
-            if !stream.phase.isActive && !showingIntro { MenuAudio.shared.play(.tab, theme) }
+            if !stream.phase.isActive && !showingIntro { MenuAudio.shared.play(tab.sound, theme) }
             if tab != .settings { settingsTapCount = 0; lastSettingsTap = 0 }
         }
-        .onChange(of: settingsPath) { _, _ in
-            if !stream.phase.isActive && themeChange == nil { MenuAudio.shared.play(.panel, theme) }
+        .onChange(of: settingsPath) { old, new in
+            if !stream.phase.isActive && themeChange == nil && navigator.tab == .settings {
+                MenuAudio.shared.play(new.count < old.count ? .back : .panel, theme)
+            }
         }
         .sheet(isPresented: $showingBetaDebug, onDismiss: presentPendingLaunch) { BetaDebugMenu() }
         // The player covers everything, and dismissing it always ends the

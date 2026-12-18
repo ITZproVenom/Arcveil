@@ -2,6 +2,35 @@ import Foundation
 
 @main
 struct MenuThemeChecks {
+    static func checkAudio(_ data: Data, cue: MenuCue) {
+        precondition(data.prefix(4) == Data("RIFF".utf8) && data[8..<16] == Data("WAVEfmt ".utf8))
+        precondition(data[20..<24] == Data([1, 0, 2, 0]) && data[24..<28] == Data([128, 187, 0, 0]))
+        precondition(data[34..<36] == Data([16, 0]) && data[36..<40] == Data("data".utf8))
+        let samples = data.dropFirst(44)
+        precondition(samples.count % 4 == 0 && samples.prefix(4) == Data(count: 4) && samples.suffix(4) == Data(count: 4))
+        let duration = Double(samples.count) / (48000 * 4)
+        switch cue {
+        case .opening: precondition((1.5...1.74).contains(duration))
+        case .change: precondition((0.52...0.825).contains(duration))
+        case .connecting: precondition((0.3...0.8).contains(duration))
+        default: precondition((0.1...0.4).contains(duration))
+        }
+        samples.withUnsafeBytes { raw in
+            let pcm = raw.bindMemory(to: Int16.self)
+            var peak = 0, energy = 0, mono = 0, side = 0
+            for i in stride(from: 0, to: pcm.count, by: 2) {
+                let left = Int(pcm[i]), right = Int(pcm[i + 1])
+                peak = max(peak, abs(left), abs(right))
+                energy += left * left + right * right
+                mono += (left + right) * (left + right)
+                side += (left - right) * (left - right)
+            }
+            precondition((7000...25560).contains(peak))
+            precondition(energy / pcm.count > 1200 * 1200)
+            precondition(mono > energy && side > energy / 100)
+        }
+    }
+
     static func main() {
         precondition(MenuTheme.saved("", legacyReload: true) == .reload)
         precondition(MenuTheme.saved("", legacyReload: false) == .classic)
@@ -15,6 +44,9 @@ struct MenuThemeChecks {
             precondition(theme.portrait == nil && theme.artworkPage == nil)
         }
         precondition(MenuTheme.allCases.filter(\.usesCustomMenu).count == 4)
+        let audio = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("GameStream/Resources/MenuAudio")
         var sounds = Set<Data>()
         var styles = Set<String>()
         for theme in MenuTheme.allCases {
@@ -24,19 +56,15 @@ struct MenuThemeChecks {
             precondition(!theme.playerCSS(accentRGB: "1,2,3", animated: false).contains("@keyframes"))
             styles.insert(css)
             for cue in MenuCue.allCases {
-                let data = cue.render(theme)
-                precondition(data.prefix(4) == Data("RIFF".utf8) && data.suffix(2) == Data([0,0]))
-                let samples = data.dropFirst(44)
-                let peak = samples.withUnsafeBytes { buffer in
-                    buffer.bindMemory(to: Int16.self).reduce(0) { max($0, abs(Int($1))) }
-                }
-                precondition((22999...23000).contains(peak))
+                let file = audio.appendingPathComponent(cue.assetName(theme) + ".wav")
+                let data = try! Data(contentsOf: file)
+                checkAudio(data, cue: cue)
                 sounds.insert(data)
             }
         }
         precondition(styles.count == MenuTheme.allCases.count)
         precondition(sounds.count == MenuTheme.allCases.count * MenuCue.allCases.count)
-        print("Verified \(styles.count) player styles and \(sounds.count) distinct, peak-matched menu sounds")
+        print("Verified \(styles.count) player styles and \(sounds.count) stereo sounds with headroom and mono compatibility")
         for source in MenuTheme.allCases {
             precondition(MenuTheme.saved(source.rawValue, legacyReload: true) == source)
             precondition(MenuTheme.saved(source.rawValue, legacyReload: false) == source)
