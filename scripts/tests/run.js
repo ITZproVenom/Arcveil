@@ -151,6 +151,10 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 try {
+    const session = path.join(outdir, 'xbox-session');
+    run('swiftc', [path.join(root, 'GameStream', 'Models', 'XboxSessionPolicy.swift'),
+                   path.join(root, 'scripts', 'tests', 'xbox_session.swift'), '-o', session]);
+    console.log(run(session, []).trim());
     const theme = path.join(outdir, 'theme-checks');
     run('swiftc', [path.join(root, 'GameStream', 'Models', 'MenuTheme.swift'),
                    path.join(root, 'GameStream', 'Models', 'MenuScore.swift'),

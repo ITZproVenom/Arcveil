@@ -25,6 +25,7 @@ struct StreamView: View {
     @EnvironmentObject private var stream: StreamCoordinator
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: AppSettings
+    @State private var signInRoute: XboxSignInRoute?
     @State private var showingControls = false
     @State private var editingPad = false
     @State private var showingEnhancements = false
@@ -46,21 +47,23 @@ struct StreamView: View {
         // It is also shown when the app is not allowed to press Play for
         // the player: then the page's own Play button is the way to start.
         let showSite = (revealPage || settings.showSiteWhileConnecting || !settings.autoStart || stream.usesLegacyBetterXCloud)
-            && stream.phase.isConnecting
+            && stream.phase.isConnecting && !stream.checkingSession
 
         ZStack {
             Color.black.ignoresSafeArea()
 
-            XboxWebView(role: .stream, url: stream.launchURL,
-                        reloadToken: stream.reloadToken)
-                .id(stream.reloadToken)
-                .ignoresSafeArea()
-                .opacity(stream.phase == .playing || showSite ? 1 : 0.001)
-                // Invisible is not the same as inert. While connecting, the
-                // page is still there at one thousandth opacity and was
-                // still taking touches, so a stray tap pressed something
-                // nobody could see.
-                .allowsHitTesting(stream.phase == .playing || showSite)
+            if !stream.checkingSession && !stream.needsSignIn {
+                XboxWebView(role: .stream, url: stream.launchURL,
+                            reloadToken: stream.reloadToken)
+                    .id(stream.reloadToken)
+                    .ignoresSafeArea()
+                    .opacity(stream.phase == .playing || showSite ? 1 : 0.001)
+                    // Invisible is not the same as inert. While connecting, the
+                    // page is still there at one thousandth opacity and was
+                    // still taking touches, so a stray tap pressed something
+                    // nobody could see.
+                    .allowsHitTesting(stream.phase == .playing || showSite)
+            }
 
             switch stream.phase {
             case .connecting(let detail):
@@ -204,6 +207,9 @@ struct StreamView: View {
         .onChange(of: stream.phase.isConnecting, initial: true) { _, connecting in
             if connecting { MenuAudio.shared.play(.connecting, ink.theme) }
             else { MenuAudio.shared.stop() }
+        }
+        .fullScreenCover(item: $signInRoute, onDismiss: { stream.resumeAfterSignIn() }) { method in
+            SignInView(route: method, recovery: true).environmentObject(XboxAuth.shared)
         }
         .statusBarHidden(stream.phase == .playing)
         .persistentSystemOverlays(stream.phase == .playing ? .hidden : .automatic)
@@ -355,6 +361,7 @@ struct StreamView: View {
     }
 
     private var stageMessage: String {
+        if stream.checkingSession { return "Restoring your Xbox session" }
         switch stream.connectStage {
         case .launching: return "Preparing your session…"
         case .connecting: return "Connecting to Xbox Cloud Gaming…"
@@ -371,7 +378,7 @@ struct StreamView: View {
                         .foregroundStyle(.orange)
                         .accessibilityHidden(true)
                         .reloadEntry(.stamp)
-                    Text("The stream stopped")
+                    Text(stream.needsSignIn ? "Sign in to continue" : "The stream stopped")
                         .font(.title3.weight(.bold))
                         .foregroundStyle(.white)
                     Text(message)
@@ -386,14 +393,11 @@ struct StreamView: View {
                             .buttonBorderShape(.capsule)
                             .tint(.white)
                         if stream.needsSignIn {
-                            // Trying again cannot fix a session that is not
-                            // there, so the button says what can. Ending
-                            // the session takes the player back to the
-                            // sign-in screen, which is where the session
-                            // can be replaced.
-                            Button("Sign in") {
-                                stream.exit()
-                                Task { await XboxAuth.shared.signOut() }
+                            Menu("Sign in") {
+                                Button("Use a passkey") { signInRoute = .passkey }
+                                Button("Sign in with a code") { signInRoute = .code }
+                                Button("Microsoft account") { signInRoute = .microsoft }
+                                Button("Xbox sign-in") { signInRoute = .xbox }
                             }
                                 .buttonStyle(.glassProminent)
                                 .buttonBorderShape(.capsule)

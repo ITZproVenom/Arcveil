@@ -94,7 +94,39 @@ final class XboxAuth: NSObject, ObservableObject {
     private var refreshTask: Task<State, Never>?
     /// Invalidates work that finishes after a user signs out.
     private var authGeneration = 0
+    /// A rejected cached result must not dismiss the repair sheet immediately.
+    @Published private(set) var renewalRequired = false
+    private var rejectedExpiry = ""
+    private var loginReturned = false
     private var signingOut = false
+
+    var shouldCheckBeforePlay: Bool {
+        renewalRequired || isChecking ||
+            XboxSessionPolicy.checkBeforePlay(lastCheck: lastCheck, expires: tokenExpires)
+    }
+
+    func requireRenewal() {
+        guard !signingOut else { return }
+        renewalRequired = true
+        rejectedExpiry = tokenExpires
+        loginReturned = false
+        lastRedirectNote = nil
+        authGeneration &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        isChecking = false
+        probeView?.stopLoading()
+        finishProbeLoad(success: false, detail: "retry with Xbox")
+        probeLoaded = false
+        probeIndex = 1
+    }
+
+    /// Only an Xbox callback in the dedicated login view can signal a return.
+    /// A positive Xbox cloud-session check is still required afterwards.
+    func signInReturned() {
+        loginReturned = true
+        noteAuthRedirect()
+    }
     private var watchTask: Task<Void, Never>?
     private var lastRedirectNote: Date?
     private let log = AppLog.shared
@@ -157,10 +189,18 @@ final class XboxAuth: NSObject, ObservableObject {
     }
 
     private func performRefresh(reason: String, generation: Int) async -> State {
+        guard generation == authGeneration, !Task.isCancelled else { return state }
         isChecking = true
         defer { if generation == authGeneration { isChecking = false } }
         log.debug("auth", "checking (\(reason))")
 
+        // A loaded Play document can be days old. Let the official site use
+        // its persistent sign-in state before deciding the session is gone.
+        if (reason == "foreground" || reason == "before play") && lastCheck != nil &&
+            XboxSessionPolicy.checkBeforePlay(lastCheck: lastCheck, expires: tokenExpires) {
+            probeIndex = 1
+            probeLoaded = false
+        }
         await ensureProbeLoaded()
         guard generation == authGeneration, !Task.isCancelled else { return state }
         // A document that never loaded cannot be asked anything, so move to
@@ -195,6 +235,7 @@ final class XboxAuth: NSObject, ObservableObject {
             probeError != nil
                 || initialPayload == nil
                 || initialPayload?["signedIn"] as? Bool != true
+                || (XboxSessionPolicy.expiry(initialPayload?["expires"] as? String ?? "")?.timeIntervalSinceNow ?? 3600) < 180
         )
         if needsFullPageProbe, advanceProbeCandidate() {
             await ensureProbeLoaded()
@@ -231,9 +272,15 @@ final class XboxAuth: NSObject, ObservableObject {
 
         // Only a successful read of Xbox storage can establish signed-out
         // state. A failed retry must not reuse a prior empty response.
-        if payload["signedIn"] as? Bool == false {
-            let tries = reason == "launch" ? 5 : 2
-            let wait = reason == "launch" ? 3.0 : 1.5
+        func usable(_ data: [String: Any]) -> Bool {
+            guard data["signedIn"] as? Bool == true else { return false }
+            if !renewalRequired || loginReturned { return true }
+            guard let expiry = XboxSessionPolicy.expiry(data["expires"] as? String ?? "") else { return false }
+            return expiry != XboxSessionPolicy.expiry(rejectedExpiry)
+        }
+        if !usable(payload) {
+            let tries = reason == "launch" || reason == "recover player" ? 6 : 2
+            let wait = reason == "launch" ? 1.5 : 0.8
             for _ in 0..<tries {
                 try? await Task.sleep(for: .seconds(wait))
                 guard generation == authGeneration, !Task.isCancelled else { return state }
@@ -241,18 +288,29 @@ final class XboxAuth: NSObject, ObservableObject {
                 guard generation == authGeneration, !Task.isCancelled else { return state }
                 guard let next = authPayload(from: again) else { return inconclusiveCheck() }
                 payload = next
-                if next["signedIn"] as? Bool == true { break }
+                if usable(next) { break }
             }
         }
         guard probeLoaded, probeView === self.probeView,
               probeView.url?.scheme == "https", probeView.url?.host == "play.xbox.com",
-              let signedIn = payload["signedIn"] as? Bool,
+              payload["signedIn"] is Bool,
               (payload["error"] as? String)?.isEmpty == true else {
             return inconclusiveCheck()
         }
+        let signedIn = usable(payload)
         if !signedIn, state.isSignedIn, StreamCoordinator.shared.phase.isActive {
-            // A foreground check must never dismiss the live player.
+            // Keep the selected game and the repair sheet alive.
+            if StreamCoordinator.shared.phase.isConnecting && !renewalRequired {
+                renewalRequired = true
+                rejectedExpiry = tokenExpires
+                loginReturned = false
+            }
             return state
+        }
+        if signedIn {
+            renewalRequired = false
+            rejectedExpiry = ""
+            loginReturned = false
         }
         let gamertag = (payload["gamertag"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         tokenSource = payload["source"] as? String ?? ""
@@ -276,7 +334,7 @@ final class XboxAuth: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled else { return }
                 let state = await self.refresh(reason: "watch")
-                if state.isSignedIn { return }
+                if state.isSignedIn && !self.renewalRequired { return }
             }
         }
     }
@@ -303,6 +361,9 @@ final class XboxAuth: NSObject, ObservableObject {
     func signOut() async {
         guard !signingOut else { return }
         signingOut = true
+        renewalRequired = false
+        rejectedExpiry = ""
+        loginReturned = false
         isChecking = true
         defer { signingOut = false; isChecking = false }
         log.info("auth", "signing out")
@@ -425,7 +486,8 @@ final class XboxAuth: NSObject, ObservableObject {
             probeLoading = true
             probeLoadGeneration += 1
             let generation = probeLoadGeneration
-            let navigation = probeView.load(URLRequest(url: probeURL))
+            let request = URLRequest(url: probeURL, cachePolicy: .reloadIgnoringLocalCacheData)
+            let navigation = probeView.load(request)
             probeNavigationID = navigation.map { ObjectIdentifier($0) }
             guard navigation != nil else {
                 finishProbeLoad(success: false, detail: "navigation did not start",

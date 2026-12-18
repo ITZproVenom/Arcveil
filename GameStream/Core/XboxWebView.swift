@@ -33,6 +33,7 @@ struct XboxWebView: UIViewRepresentable {
     var onSearchResults: ((URL, [Game], String, String) -> Void)? = nil
     /// Receives the titles Xbox's own cloud pages list.
     var onCloudCatalogue: (([Game]) -> Void)? = nil
+    var onMicrosoftLanding: (() -> Void)? = nil
 
     @MainActor
     final class Registry {
@@ -175,7 +176,8 @@ struct XboxWebView: UIViewRepresentable {
         }
 
         let configuration = XboxAuth.makeConfiguration()
-        if role != .stream {
+        context.coordinator.onMicrosoftLanding = onMicrosoftLanding
+        if role != .stream && role != .signIn {
             install(scripts: context.coordinator, into: configuration.userContentController)
         }
 
@@ -221,6 +223,7 @@ struct XboxWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.onMicrosoftLanding = onMicrosoftLanding
         context.coordinator.onSearchResults = onSearchResults
         context.coordinator.onCloudCatalogue = onCloudCatalogue
         let addressChanged = context.coordinator.loadedURL != url
@@ -460,6 +463,7 @@ struct XboxWebView: UIViewRepresentable {
         let role: Role
         var onSearchResults: ((URL, [Game], String, String) -> Void)?
         var onCloudCatalogue: (([Game]) -> Void)?
+        var onMicrosoftLanding: (() -> Void)?
         var loadedURL: URL?
         var reloadToken = 0
         var legacyRoute = LegacyXboxRoute()
@@ -827,8 +831,14 @@ struct XboxWebView: UIViewRepresentable {
                 }
             }
             if role == .stream { StreamCoordinator.shared.loadingChanged(false) }
-            if webView.url?.path.lowercased().contains("/auth/msa") == true {
-                XboxAuth.shared.noteAuthRedirect()
+            if role == .signIn, let url = webView.url, XboxSessionPolicy.accountLanding(url) {
+                onMicrosoftLanding?()
+            }
+            if let url = webView.url, url.scheme == "https",
+               url.host == "play.xbox.com" || url.host == "www.xbox.com",
+               url.path.lowercased().hasSuffix("/auth/msa") {
+                if role == .signIn { XboxAuth.shared.signInReturned() }
+                else { XboxAuth.shared.noteAuthRedirect() }
             }
         }
 

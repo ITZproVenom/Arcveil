@@ -62,11 +62,17 @@ enum WebScripts {
     (function() {
         var out = { signedIn: false, gamertag: "", source: "", expires: "", error: "" };
 
+        if (typeof location === "undefined" || location.origin !== "https://play.xbox.com") {
+            out.error = "Unexpected origin";
+            return JSON.stringify(out);
+        }
+
         function usable(data) {
             if (!data || typeof data.token !== "string" || data.token.length <= 20) return false;
             if (data.expiration == null || data.expiration === "") return true;
-            var expiry = typeof data.expiration === "number" ? data.expiration : Date.parse(data.expiration);
-            if (typeof data.expiration === "number" && expiry < 1e12) expiry *= 1000;
+            var numeric = typeof data.expiration === "number" || /^\d+(?:\.\d+)?$/.test(data.expiration);
+            var expiry = numeric ? Number(data.expiration) : Date.parse(data.expiration);
+            if (numeric && expiry < 1e12) expiry *= 1000;
             return Number.isFinite(expiry) && expiry > Date.now();
         }
 
@@ -116,7 +122,7 @@ enum WebScripts {
                     if (usable(direct)) {
                         out.signedIn = true;
                         out.source = "xboxcom_xbl_user_info";
-                        out.expires = direct.expiration || "";
+                        out.expires = String(direct.expiration || "");
                         if (!out.gamertag) out.gamertag = fromClaims(direct);
                     }
                 }
@@ -140,7 +146,7 @@ enum WebScripts {
 
                         out.signedIn = true;
                         out.source = "Auth.User";
-                        out.expires = data.expiration || "";
+                        out.expires = String(data.expiration || "");
                         out.gamertag = fromClaims(data) || fromClaims(entry) || readGamertag(user);
                         break;
                     }
@@ -340,12 +346,19 @@ enum WebScripts {
             try {
                 checkConnection();
                 if (document.hidden) return;
-                var nodes = document.querySelectorAll('[class*="ErrorScreen"], [class*="error-screen"], [data-testid*="error"]');
+                var errors = '[class*="ErrorScreen"], [class*="error-screen"], [data-testid*="error"]';
+                var nodes = document.querySelectorAll(window.__gsGamePlaying ? errors :
+                    errors + ',[role="dialog"],[role="alertdialog"],[role="alert"],[aria-modal="true"],[class*="Dialog"],dialog[open]');
                 var node = Array.from(nodes).find(function(candidate) {
                     if (candidate.hidden || !candidate.getClientRects().length) return false;
                     var style = getComputedStyle(candidate);
-                    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0"
-                        && (candidate.innerText || "").trim().length > 4;
+                    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+                    var label = (candidate.innerText || "").trim();
+                    // Normal Xbox dialogs, such as controller selection, are not launch failures.
+                    if (candidate.matches && !candidate.matches(errors)) {
+                        return /sign\s+in\s+required|sign\s+in\s+again\s+to\s+continue\s+streaming/i.test(label);
+                    }
+                    return label.length > 4;
                 });
                 if (!node) {
                     lastErrorNode = null;
