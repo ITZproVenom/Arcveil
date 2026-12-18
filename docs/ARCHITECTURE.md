@@ -56,9 +56,11 @@ The WebView is intentionally retained for the pieces that depend on the Xbox web
 
 This boundary keeps the native UI independent from the cloud site's catalog UI while preserving the actual streaming stack.
 
-### Passkeys
+### Passkeys and Xbox pairing
 
-Microsoft sign-in can use passkeys (WebAuthn). iOS only lets a WKWebView create or use a passkey when the relying-party ID is listed in the app's associated-domains entitlement **with the `webcredentials:` service type** (`GameStream/GameStream.entitlements`, wired through `CODE_SIGN_ENTITLEMENTS` in `project.yml`) — `applinks:` alone does not enable WebAuthn. Sign-in `target=_blank` popups are kept as separate top-level webviews sharing the default website data store, so the WebAuthn context and the resulting session both survive. CI ad-hoc-signs the unsigned archive with the same entitlements file before packaging the beta IPA and verifies the packaged binary carries it, because sideloading tools preserve an existing signature's entitlements.
+Arcveil loads Xbox’s device-code page in the same persistent WebKit data store as the player. Users can approve the code on another device. For a passkey on the same iPhone, the user opens Xbox’s verification site in a Safari sheet and enters the displayed code. Microsoft decides which credentials it can offer. This flow does not rely on Arcveil being authorized to use Microsoft’s passkeys directly.
+
+The app never copies a code or imports a Safari session. Closing Safari or returning from the Microsoft account site does not establish streaming access. Arcveil checks for a usable cloud gaming session on the Play origin. After a launch rejection, the player tries one refresh and then offers sign-in with the selected game retained. Only explicit sign-out clears website data.
 
 ## Controller rumble
 

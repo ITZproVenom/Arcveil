@@ -88,6 +88,8 @@ final class StreamCoordinator: ObservableObject {
     /// nothing at all, and the player had no way to sign in from the screen
     /// that told them to.
     @Published private(set) var needsSignIn = false
+    @Published private(set) var checkingSession = false
+    private var attemptedRecovery = false
 
     /// Where in the launch sequence the player currently is, so the loading
     /// screen can show real progress instead of one spinner for everything.
@@ -253,6 +255,8 @@ final class StreamCoordinator: ObservableObject {
         // Automatic selection must clear a previous explicit choice.
         CloudServers.shared.chosen = server?.name ?? ""
         if let server { log.info("servers", "playing on \(server.shortName)") }
+        checkingSession = false
+        attemptedRecovery = false
         guard XboxAuth.shared.state.isSignedIn else {
             log.warn("stream", "refused to launch \(game.title): not signed in")
             needsSignIn = true
@@ -282,7 +286,11 @@ final class StreamCoordinator: ObservableObject {
         resetSessionMetrics()
         GamepadBridge.shared.beginSession()
         SessionGuard.shared.begin()
-        startWatchdog()
+        if XboxAuth.shared.shouldCheckBeforePlay {
+            checkSession(rejected: XboxAuth.shared.renewalRequired)
+        } else {
+            startWatchdog()
+        }
 
         // Measuring afterwards would be pointless; this runs alongside the
         // launch and only speaks up when the answer is bad.
@@ -295,6 +303,57 @@ final class StreamCoordinator: ObservableObject {
                 self.show(notice: reading.verdict)
             }
         }
+    }
+
+    /// One fresh Xbox page load per rejected launch. Never remove the user's
+    /// Microsoft cookies and never retry an expired session in a loop.
+    private func checkSession(rejected: Bool) {
+        guard phase.isConnecting, !checkingSession else { return }
+        let auth = XboxAuth.shared
+        if rejected {
+            auth.requireRenewal()
+            guard !attemptedRecovery else { requestSignIn(); return }
+            attemptedRecovery = true
+        }
+        watchdog?.cancel()
+        watchdog = nil
+        checkingSession = true
+        phase = .connecting("Checking Xbox session…")
+        if rejected { XboxWebView.Registry.shared.release() }
+        let generation = sessionGeneration
+        Task { [weak self] in
+            let result = await auth.refresh(reason: rejected ? "recover player" : "before play")
+            guard let self, self.sessionGeneration == generation,
+                  self.phase.isConnecting, self.checkingSession else { return }
+            self.checkingSession = false
+            guard result.isSignedIn, !auth.renewalRequired else {
+                self.requestSignIn()
+                return
+            }
+            if rejected { self.reloadToken &+= 1 }
+            self.launchRequestedAt = Date()
+            self.phase = .connecting("Starting \(self.game?.title ?? "game")")
+            self.startWatchdog()
+        }
+    }
+
+    private func requestSignIn() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        watchdog?.cancel()
+        watchdog = nil
+        checkingSession = false
+        needsSignIn = true
+        phase = .failed("Reconnect your Microsoft account to continue this game.")
+        XboxWebView.Registry.shared.release()
+    }
+
+    func resumeAfterSignIn() {
+        guard needsSignIn, case .failed = phase, game != nil,
+              XboxAuth.shared.state.isSignedIn, !XboxAuth.shared.renewalRequired else { return }
+        needsSignIn = false
+        attemptedRecovery = false
+        retry()
     }
 
     /// Reloads the launch page for the game that is already selected.
@@ -311,6 +370,7 @@ final class StreamCoordinator: ObservableObject {
         pausePlayClock()
         launchRequestedAt = Date()
         log.info("stream", "retrying \(game.title)")
+        checkingSession = false
         if resettingBudget { reconnectAttempts = 0 }
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -357,6 +417,8 @@ final class StreamCoordinator: ObservableObject {
         launchRequestedAt = nil
         accumulatedPlaytime = 0
         game = nil
+        checkingSession = false
+        needsSignIn = false
         resolution = ""
         stats = nil
         // Leaving with the enhancement menu open used to carry that belief
@@ -555,14 +617,8 @@ final class StreamCoordinator: ObservableObject {
         // Being bounced back to the store or sign-in page means the launch did
         // not take. Saying so beats leaving a spinner on screen.
         if kind == "login", case .connecting = phase {
-            needsSignIn = true
-            reconnectTask?.cancel()
-            reconnectTask = nil
-            watchdog?.cancel()
-            watchdog = nil
-            phase = .failed("Xbox asked for a sign-in. Your session may have expired.")
-            // Let the player choose Sign in. Clearing all website data here
-            // destroys the session even for a temporary login redirect.
+            checkSession(rejected: true)
+            return
         }
         // A launch URL that settles on the store page (/play/games, /products)
         // or the /play home never starts a stream by itself; the auto-start
@@ -827,7 +883,11 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func streamFailed(message: String) {
-        guard !clipTransitionPending else { return }
+        guard !clipTransitionPending, !checkingSession else { return }
+        if phase.isConnecting && reconnectTask == nil && XboxSessionPolicy.asksForLogin(message) {
+            checkSession(rejected: true)
+            return
+        }
         // Losing a stream that was running is a disconnection, not a failed
         // launch, and it is the case worth rejoining automatically.
         if phase == .playing {

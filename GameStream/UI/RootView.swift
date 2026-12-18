@@ -25,6 +25,7 @@ struct RootView: View {
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showingBrowser = false
+    @State private var showSignInOptions = false
     /// Whether the player is on screen.
     ///
     /// Not read straight from the coordinator, because a game can be started
@@ -104,14 +105,16 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Group {
-                switch auth.state {
-                case .unknown:
-                    startup
-                case .signedOut:
-                    WelcomeView()
-                case .signedIn:
+                if auth.state.isSignedIn {
                     shell
+                } else if auth.state == .signedOut || showSignInOptions {
+                    WelcomeView()
+                } else {
+                    startup
                 }
+            }
+            .onChange(of: auth.state.isSignedIn) { _, ready in
+                if ready { showSignInOptions = false }
             }
             .allowsHitTesting(themeChange == nil)
             .tint(reload ? ink.accent : settings.accent.color)
@@ -193,6 +196,8 @@ struct RootView: View {
                             Task { await auth.refresh(reason: "retry") }
                         }
                         .buttonStyle(.borderedProminent)
+                        Button("Show sign-in options") { showSignInOptions = true }
+                            .buttonStyle(.bordered)
                     }
                 }
             }
