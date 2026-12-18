@@ -1,0 +1,1 @@
+- A, B, X, Y, RB, RT, R3 and the aiming stick now track touches independently, even when your left thumb is off the screen.
