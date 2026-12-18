@@ -46,6 +46,7 @@ const suites = [
     ['clip.test.js', 'clipJS.js'],
     ['auth_probe.test.js', 'authProbeJS.js'],
     ['navigation.test.js', 'navigationBridgeJS.js'],
+    ['launch_audio.test.js', 'launchAudioJS.js'],
     ['stream_lifecycle.test.js', 'streamStateJS.js'],
     ['stream_stats.test.js', 'streamStatsJS.js'],
     ['session.test.js', 'touchInputJS.js'],

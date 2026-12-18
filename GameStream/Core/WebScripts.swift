@@ -219,6 +219,60 @@ enum WebScripts {
     })();
     """#
 
+    /// Only separate launch media can be silenced safely. Leave the WebRTC
+    /// tracks, device volume, page controls and ad timing to Xbox.
+    static let launchAudioJS = #"""
+    (function () {
+        if (window.__arcveilLaunchAudio || window.__gsGamePlaying ||
+            !["https://play.xbox.com", "https://www.xbox.com"].includes(location.origin)) return;
+
+        const changed = new Set();
+        const events = ["loadedmetadata", "play", "playing", "emptied", "ended", "error"];
+        let finished = false;
+        function onLaunchPage() {
+            return /^\/(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){1,2}\/)?(?:play\/launch|stream)(?:\/|$)/i.test(location.pathname);
+        }
+        function restore(media) {
+            if (changed.delete(media) && media.muted) media.muted = false;
+        }
+        function detach() {
+            for (const event of events) document.removeEventListener(event, update, true);
+            window.removeEventListener("pagehide", reset);
+            delete window.__arcveilLaunchAudio;
+        }
+        function reset() {
+            changed.forEach(restore);
+            if (finished) detach();
+        }
+        function update(event) {
+            const media = event.target;
+            if (!media || (media.tagName !== "VIDEO" && media.tagName !== "AUDIO")) return;
+            if (media.srcObject && typeof media.srcObject.getTracks === "function" ||
+                event.type === "ended" || event.type === "emptied" || event.type === "error" ||
+                !onLaunchPage()) {
+                restore(media);
+                if (finished && !changed.size) detach();
+                return;
+            }
+            if (finished || event.type === "loadedmetadata" || media.muted) return;
+            media.muted = true;
+            changed.add(media);
+        }
+        window.__arcveilLaunchAudio = function (game) {
+            finished = true;
+            for (const media of changed) {
+                // Restore a reused element before the first game frame, but
+                // keep a separate ad quiet while its last frame fades out.
+                if (media === game || media.isConnected === false || media.ended || media.paused ||
+                    (media.srcObject && typeof media.srcObject.getTracks === "function")) restore(media);
+            }
+            if (!changed.size) detach();
+        };
+        for (const event of events) document.addEventListener(event, update, true);
+        window.addEventListener("pagehide", reset);
+    })();
+    """#
+
     /// Reports when the stream's <video> element actually starts playing.
     ///
     /// This is the only trustworthy "the game is on screen" signal. 1.x hid its
@@ -255,6 +309,9 @@ enum WebScripts {
             playingVideo = video;
             window.__gsGamePlaying = true;
             announced = true;
+            try {
+                if (typeof window.__arcveilLaunchAudio === "function") window.__arcveilLaunchAudio(video);
+            } catch (e) {}
             post("streamPlaying", {width: video.videoWidth, height: video.videoHeight});
         }
 

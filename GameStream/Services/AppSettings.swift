@@ -240,6 +240,7 @@ final class AppSettings: ObservableObject {
         static let region = "settings.region"
         static let rumbleEnabled = "settings.rumbleEnabled"
         static let rumbleIntensity = "settings.rumbleIntensity"
+        static let muteLaunchAds = "settings.muteLaunchAds"
         static let autoStart = "settings.autoStart"
         static let showSiteWhileConnecting = "settings.showSiteWhileConnecting"
         static let showStats = "settings.showStats"
@@ -294,6 +295,7 @@ final class AppSettings: ObservableObject {
             applyRumbleToLiveStream()
         }
     }
+    @Published var muteLaunchAds: Bool { didSet { store(muteLaunchAds, Key.muteLaunchAds) } }
     @Published var autoStart: Bool { didSet { store(autoStart, Key.autoStart) } }
 
     /// Show Xbox's own page while the session is starting, instead of the
@@ -484,6 +486,7 @@ final class AppSettings: ObservableObject {
         region = Region(rawValue: defaults.string(forKey: Key.region) ?? "") ?? .auto
         rumbleEnabled = defaults.object(forKey: Key.rumbleEnabled) as? Bool ?? true
         rumbleIntensity = Float(defaults.object(forKey: Key.rumbleIntensity) as? Double ?? 1.6)
+        muteLaunchAds = defaults.object(forKey: Key.muteLaunchAds) as? Bool ?? true
         autoStart = defaults.object(forKey: Key.autoStart) as? Bool ?? true
         showSiteWhileConnecting = defaults.object(forKey: Key.showSiteWhileConnecting) as? Bool ?? false
         showStreamStats = defaults.object(forKey: Key.showStats) as? Bool ?? false
