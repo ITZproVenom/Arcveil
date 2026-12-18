@@ -40,7 +40,7 @@ enum SystemPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .account: "sign out login session profile microsoft xbox browser gamertag"
-        case .appearance: "nier automata spider verse comic terminal reload persona 3 5 phantom royal classic themes intro opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
+        case .appearance: "sound audio volume nier automata spider verse comic terminal reload persona 3 5 phantom royal classic themes intro opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
         case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
         case .player: "bx player native controls legacy standard reinstall menus style restore"
         case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
@@ -392,6 +392,11 @@ private struct AccountPreferences: View {
 }
 
 private struct AppearancePreferences: View {
+    @State private var preview = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @AppStorage("appearance.audio") private var audio = true
+    @AppStorage("appearance.audioVolume") private var volume = 0.6
     @AppStorage("appearance.interfaceMotion") private var animationLevel = InterfaceMotion.full
     @AppStorage("appearance.reloadMotion") private var motion = AppSettings.BackgroundMotion.gentle
     @Environment(\.menuInk) private var ink
@@ -413,6 +418,22 @@ private struct AppearancePreferences: View {
         }
         OptionGroup("Interface") {
             Toggle("Opening animation", isOn: $settings.launchIntro)
+            Button("Preview opening") { preview = true }
+                .fullScreenCover(isPresented: $preview) {
+                    IntroView(accent: reload ? ink.accent : settings.accent.color) { preview = false }
+                        .environment(\.menuInk, ink)
+                        .environment(\.interfaceMotion, animationLevel.resolved(
+                            reload: true, active: true, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                            reduced: reduceMotion || voiceOver, playing: false))
+                }
+            Toggle("Menu sounds", isOn: $audio)
+                .onChange(of: audio) { _, enabled in if !enabled { MenuAudio.shared.stop() } }
+            if audio {
+                Slider(value: $volume, in: 0...1, step: 0.05) { Text("Menu volume") }
+                    minimumValueLabel: { Image(systemName: "speaker.fill") }
+                    maximumValueLabel: { Image(systemName: "speaker.wave.3.fill") }
+                Hint("Theme sounds play on opening, navigation and connection. Gameplay and ordinary taps stay free of menu sounds.")
+            }
             Choice("Interface motion", $animationLevel, title: \.title)
             if reload {
                 Choice("Background motion", $motion, title: \.title)

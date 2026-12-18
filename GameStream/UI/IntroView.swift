@@ -1,156 +1,154 @@
 import SwiftUI
 
-/// The short animation that plays when the app is launched cold.
-///
-/// Drawn in SwiftUI with no video or audio.
-/// It covers the session check that is happening
-/// behind it, which means the first thing a player sees is the app rather
-/// than a spinner.
-///
-/// Three things keep it from becoming the kind of intro people resent:
-/// it runs once per cold launch and never again until the app is relaunched,
-/// a tap anywhere skips it immediately, and it can be turned off in Settings.
-/// With Reduce Motion on it is a plain fade, because a sweeping wordmark is
-/// exactly what that setting exists to avoid.
+/// A single skippable cold-start sequence. No video decoding or persistent timer.
 struct IntroView: View {
     @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
-    @Environment(\.reloadStyle) private var reload
+    @Environment(\.scenePhase) private var scene
     let accent: Color
     let onFinished: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var sweep: CGFloat = -1.1
-    @State private var wordmarkIn = false
-    @State private var glow: CGFloat = 0
-    @State private var scale: CGFloat = 1.06
     @State private var finished = false
-
-    private let title = "ARCVEIL"
+    @State private var open = false
+    @State private var title = false
+    @State private var resolve = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if reload {
-                Tide(bright: true, moving: true).ignoresSafeArea()
-                if motion == .full {
-                    GeometryReader { geo in
-                        let diameter = min(geo.size.width, geo.size.height) * 0.86
-                        ReloadDial(size: diameter)
-                            .scaleEffect(wordmarkIn ? 1 : 0.48)
-                            .opacity(wordmarkIn ? 0.85 : 0)
-                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                    }
-                    if !ink.alternate { InkSweep() }
-                }
+            if motion == .full {
+                GeometryReader { geo in
+                    let side = min(geo.size.width, geo.size.height)
+                    backdrop(side)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                }.ignoresSafeArea()
+                signature
+                    .frame(maxWidth: 540)
+                    .padding(.horizontal, 20)
+                    .scaleEffect(resolve ? 1.025 : 1)
             } else {
-                ArcveilArt(name: "ArcveilPortal").opacity(0.65).ignoresSafeArea()
+                Text("ARCVEIL").font(.largeTitle.bold()).tracking(5)
+                    .foregroundStyle(accent).opacity(title ? 1 : 0)
             }
-
-            // A faint pool of accent light behind the letters, so the sweep
-            // has something to come out of rather than appearing on nothing.
-            RadialGradient(
-                colors: [accent.opacity(0.32 * glow), .clear],
-                center: .center,
-                startRadius: 1,
-                endRadius: 420
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-
-            wordmark
-                .background {
-                    if reload && !ink.alternate {
-                        InkCut(inset: 21).fill(ink.deep)
-                            .shadow(color: ink.signal, radius: 0, x: 5, y: 4)
-                            .opacity(wordmarkIn ? 1 : 0)
-                    }
-                }
-                .rotationEffect(.degrees(reload && !ink.terminal ? -10 : 0))
-                .scaleEffect(scale)
         }
         .contentShape(Rectangle())
         .onTapGesture { finish() }
-        .accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Arcveil")
-        .accessibilityHint("Double tap to skip the opening animation")
-        .onAppear { run() }
-    }
-
-    private var wordmark: some View {
-        Text(title)
-            .font(reload ? ink.type(58) : .system(size: 42, weight: .heavy, design: .default))
-            .kerning(reload ? 0 : 6)
-            .foregroundStyle(.white.opacity(wordmarkIn ? 0.92 : 0))
-            .overlay {
-                // The sweep is a bright band travelling across the letters,
-                // masked to the text itself. Masking to the glyphs rather
-                // than drawing a rectangle over them is what makes it read
-                // as the wordmark lighting up instead of a bar passing by.
-                if !reduceMotion && (!reload || motion == .full) {
-                    LinearGradient(
-                        colors: [.clear, accent, .white, accent, .clear],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: 220)
-                    .offset(x: sweep * 300)
-                    .blendMode(.screen)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Double tap to skip")
+        .onDisappear { if !finished { MenuAudio.shared.stop() } }
+        .task(id: scene) {
+            guard scene == .active, !finished else { return }
+            MenuAudio.shared.play(.opening, ink.theme)
+            do {
+                guard motion == .full else {
+                    withAnimation(motion.feedback) { title = true }
+                    try await Task.sleep(for: .milliseconds(860))
+                    finish()
+                    return
                 }
-            }
-            .mask {
-                Text(title)
-                    .font(reload ? ink.type(58) : .system(size: 42, weight: .heavy, design: .default))
-                    .kerning(reload ? 0 : 6)
-            }
-            .shadow(color: accent.opacity(0.55 * glow), radius: 22)
-            .padding(.horizontal, 24)
-            .minimumScaleFactor(0.6)
-            .lineLimit(1)
-    }
-
-    private func run() {
-        guard !reduceMotion && (!reload || motion == .full) else {
-            withAnimation(.easeOut(duration: 0.35)) {
-                wordmarkIn = true
-                glow = 1
-                scale = 1
-            }
-            schedule(after: 0.9)
-            return
-        }
-
-        withAnimation(.easeOut(duration: 0.5)) {
-            wordmarkIn = true
-            scale = 1
-        }
-        withAnimation(.easeInOut(duration: 0.9).delay(0.15)) {
-            sweep = 1.1
-        }
-        withAnimation(.easeInOut(duration: 0.55).delay(0.5)) {
-            glow = 1
-        }
-        // A small settle at the end, so it finishes on a held frame rather
-        // than cutting away mid-movement.
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.7).delay(1.15)) {
-            scale = 1.02
-        }
-        schedule(after: 1.75)
-    }
-
-    private func schedule(after seconds: Double) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(seconds))
-            finish()
+                withAnimation(.easeOut(duration: 0.84)) { open = true }
+                try await Task.sleep(for: .milliseconds(310))
+                withAnimation(.spring(duration: 0.52, bounce: ink.comic ? 0.33 : 0.09)) { title = true }
+                try await Task.sleep(for: .milliseconds(400))
+                withAnimation(.easeInOut(duration: 0.87)) { resolve = true }
+                try await Task.sleep(for: .milliseconds(1030))
+                finish()
+            } catch { return }
         }
     }
 
-    /// Safe to call more than once: a tap during the animation and the timer
-    /// that follows it would otherwise both try to dismiss.
+    @ViewBuilder private func backdrop(_ side: CGFloat) -> some View {
+        switch ink.theme {
+        case .nier:
+            ZStack {
+                WorldTexture(ink: ink)
+                ForEach(0..<12, id: \.self) { i in
+                    Rectangle().stroke(ink.paper.opacity(0.3), lineWidth: 1)
+                        .frame(width: side * 0.7, height: side * 0.7)
+                        .scaleEffect(open ? 0.55 + CGFloat(i) * 0.18 : 0.1)
+                        .rotationEffect(.degrees(resolve ? 45 : Double(i) * 4))
+                }
+                Rectangle().fill(ink.paper).frame(height: 2)
+                    .offset(y: open ? side * 0.42 : -side * 0.42)
+            }
+        case .spider:
+            ZStack {
+                WorldTexture(ink: ink)
+                ForEach(0..<9, id: \.self) { i in
+                    WorldHex().stroke([Color.cyan, ink.signal, Color.yellow][i % 3], lineWidth: 5)
+                        .frame(width: side, height: side)
+                        .rotationEffect(.degrees(open ? Double(i * 11) : -55))
+                        .scaleEffect(open ? 0.34 + CGFloat(i) * 0.26 : 0.02)
+                }
+                .scaleEffect(resolve ? 2.4 : 1)
+            }
+        case .reload:
+            ZStack {
+                Tide(bright: true)
+                ForEach(0..<5, id: \.self) { i in
+                    Circle().stroke(.white.opacity(0.48), lineWidth: 1)
+                        .frame(width: side, height: side)
+                        .scaleEffect(open ? 0.5 + CGFloat(i) * 0.34 : 0.04)
+                }
+                ReloadDial(size: side * 0.85).rotationEffect(.degrees(open ? 0 : -150))
+            }.scaleEffect(resolve ? 1.18 : 1)
+        case .persona5:
+            ZStack {
+                PhantomBackdrop(bright: true)
+                ForEach(0..<5, id: \.self) { i in
+                    CutStar().fill(i.isMultiple(of: 2) ? Color.black : Color.white)
+                        .frame(width: side, height: side)
+                        .scaleEffect(open ? 1.55 - CGFloat(i) * 0.27 : 0.02)
+                        .rotationEffect(.degrees(open ? Double(i * 9) : -96))
+                }
+            }.rotationEffect(.degrees(resolve ? -14 : 0))
+        case .classic:
+            ArcveilArt(name: "ArcveilPortal").opacity(open ? 0.7 : 0)
+                .scaleEffect(resolve ? 1.12 : 1)
+        }
+    }
+
+    @ViewBuilder private var signature: some View {
+        switch ink.theme {
+        case .nier:
+            VStack(alignment: .leading, spacing: 7) {
+                Text(resolve ? "■  SYSTEM ONLINE" : "□  INITIALIZING").font(.caption.monospaced())
+                Text("A R C V E I L").font(.system(size: 34, weight: .medium, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                Rectangle().frame(height: 2).scaleEffect(x: resolve ? 1 : 0.12, anchor: .leading)
+            }.foregroundStyle(ink.deep).padding(18).background(ink.paper)
+                .mask { Rectangle().scaleEffect(x: title ? 1 : 0, anchor: .leading) }
+        case .spider:
+            HStack(spacing: 1) {
+                ForEach(Array("ARCVEIL".enumerated()), id: \.offset) { i, letter in
+                    Text(String(letter)).font(ink.type(48)).minimumScaleFactor(0.4).lineLimit(1)
+                        .foregroundStyle(i.isMultiple(of: 2) ? Color.black : Color.white)
+                        .padding(.horizontal, 3).background(i.isMultiple(of: 2) ? Color.yellow : ink.signal)
+                        .rotationEffect(.degrees(i.isMultiple(of: 2) ? -5 : 6))
+                        .offset(y: title ? 0 : i.isMultiple(of: 2) ? -180 : 180)
+                        .opacity(title ? 1 : 0)
+                        .animation(.spring(duration: 0.41, bounce: 0.32).delay(Double(i) * 0.038), value: title)
+                }
+            }.shadow(color: .cyan, radius: 0, x: resolve ? 3 : -5, y: 4).rotationEffect(.degrees(-8))
+        case .persona5:
+            Text("ARCVEIL").font(ink.type(70)).lineLimit(1).minimumScaleFactor(0.55)
+                .foregroundStyle(.white).padding(.horizontal, 22).background(PaperStrip().fill(ink.signal))
+                .rotationEffect(.degrees(title ? -9 : 18)).scaleEffect(title ? 1 : 2.4).opacity(title ? 1 : 0)
+        case .reload, .classic:
+            Text("ARCVEIL").font(ink.theme == .classic ? .largeTitle.bold() : ink.type(72))
+                .tracking(ink.theme == .classic ? 6 : 1).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .shadow(color: accent, radius: resolve ? 18 : 2)
+                .mask { Rectangle().scaleEffect(x: title ? 1 : 0, anchor: .center) }
+        }
+    }
+
     private func finish() {
         guard !finished else { return }
         finished = true
+        MenuAudio.shared.stop()
         onFinished()
     }
 }

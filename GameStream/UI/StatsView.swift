@@ -6,6 +6,7 @@ import Charts
 /// New in 2.0. 1.x recorded sessions and never showed them anywhere, so the
 /// data existed purely to be forgotten.
 struct StatsView: View {
+    @Environment(\.menuInk) private var ink
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var catalog: Catalog
 
@@ -31,6 +32,7 @@ struct StatsView: View {
                             Text("Games").tag(2)
                         }
                         .pickerStyle(.segmented)
+                        .onChange(of: insightMode) { _, _ in MenuAudio.shared.play(.panel, ink.theme) }
                         .padding(.horizontal, Theme.pageInset)
                         if insightMode == 0 {
                             totals

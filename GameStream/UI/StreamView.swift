@@ -19,6 +19,7 @@ private enum HardwareVideo {
 
 /// The player: the Xbox launch page plus an overlay that reports the truth.
 struct StreamView: View {
+    @Environment(\.menuInk) private var ink
     @Environment(\.reloadStyle) private var reload
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var stream: StreamCoordinator
@@ -200,6 +201,10 @@ struct StreamView: View {
             }
         }
         .animation(.smooth(duration: 0.2), value: stream.notice)
+        .onChange(of: stream.phase.isConnecting, initial: true) { _, connecting in
+            if connecting { MenuAudio.shared.play(.connecting, ink.theme) }
+            else { MenuAudio.shared.stop() }
+        }
         .statusBarHidden(stream.phase == .playing)
         .persistentSystemOverlays(stream.phase == .playing ? .hidden : .automatic)
         // There is deliberately no tap gesture over the whole view.

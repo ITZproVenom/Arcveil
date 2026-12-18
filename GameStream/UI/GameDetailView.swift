@@ -53,6 +53,7 @@ struct GameDetailView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .followsDockScroll()
         .background { AuroraBackground() }
+        .onAppear { MenuAudio.shared.play(.panel, ink.theme) }
         .task(id: catalog.index.revision) {
             let snapshot = catalog.index
             let current = game

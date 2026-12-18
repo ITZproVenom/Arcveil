@@ -111,6 +111,7 @@ struct LibraryView: View {
             // Unfavouriting the last racing game used to leave "Racing"
             // selected and invisible, so the shelf looked empty and said
             // there were no favourites at all.
+            .onChange(of: collectionOverview) { _, _ in MenuAudio.shared.play(.panel, ink.theme) }
             .onChange(of: genres) { _, names in
                 if let genre, !names.contains(genre) { self.genre = nil }
             }

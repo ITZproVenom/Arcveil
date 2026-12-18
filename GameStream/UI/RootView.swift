@@ -78,6 +78,7 @@ struct RootView: View {
 
     private func selectTheme(_ destination: MenuTheme) {
         guard themeChange == nil, let change = ThemeChange(from: theme, to: destination, motion: switchMotion) else { return }
+        MenuAudio.shared.play(.change, destination)
         if change.motion == .off {
             savedTheme = destination.rawValue
         } else {
@@ -125,6 +126,7 @@ struct RootView: View {
                     withAnimation(.easeInOut(duration: 0.45)) { showingIntro = false }
                     IntroGate.shared.markPlayed()
                 }
+                .environment(\.interfaceMotion, switchMotion)
                 .transition(.opacity)
                 .zIndex(10)
             }
@@ -136,6 +138,12 @@ struct RootView: View {
             }
         }
         .environment(\.menuInk, ink)
+        .onChange(of: scenePhase) { _, state in
+            if state != .active { MenuAudio.shared.stop() }
+        }
+        .onChange(of: stream.phase == .playing, initial: true) { _, playing in
+            MenuAudio.shared.setStreaming(playing)
+        }
         .environment(\.selectMenuTheme, selectTheme)
         .onChange(of: switchMotion) { _, mode in
             if mode == .off, let change = themeChange { apply(change, finished: true) }
@@ -338,7 +346,11 @@ struct RootView: View {
             .allowsHitTesting(false)
         }
         .onChange(of: navigator.tab) { _, tab in
+            if !stream.phase.isActive && !showingIntro { MenuAudio.shared.play(.panel, theme) }
             if tab != .settings { settingsTapCount = 0; lastSettingsTap = 0 }
+        }
+        .onChange(of: settingsPath) { _, _ in
+            if !stream.phase.isActive && themeChange == nil { MenuAudio.shared.play(.panel, theme) }
         }
         .sheet(isPresented: $showingBetaDebug, onDismiss: presentPendingLaunch) { BetaDebugMenu() }
         // The player covers everything, and dismissing it always ends the
