@@ -403,6 +403,7 @@ private struct HomeShelf: View {
                 }
                 .accessibilityLabel("Play \(game.title)")
             }
+            .overlay { if ink.alternate { LiveMenuArt(surface: .panel) } }
             .border(ink.comic ? Color.white : .clear, width: 3)
             .shadow(color: ink.comic ? .cyan : .clear, radius: 0, x: 3, y: 3)
             Text(game.title).font(ink.comic ? ink.type(18) : .subheadline.bold()).lineLimit(size.isAccessibilitySize ? nil : 2)
@@ -441,7 +442,7 @@ private struct WorldHome: View {
             if ink.terminal {
                 let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
                 layout {
-                    GameArtwork(url: ink.theme.portrait, cornerRadius: 0)
+                    LiveMenuArt(surface: .cover)
                         .frame(width: 115, height: 168).border(ink.paper)
                         .accessibilityHidden(true).reloadEntry(.tile)
                     VStack(alignment: .leading, spacing: 8) {
@@ -456,26 +457,35 @@ private struct WorldHome: View {
                     shortcut("Search", "magnifyingglass", 2)
                 }
             } else {
-                HStack(spacing: 8) {
-                    GameArtwork(url: ink.theme.portrait, cornerRadius: 0)
-                        .frame(maxWidth: .infinity).border(.white, width: 3).accessibilityHidden(true)
-                        .reloadEntry(.tile, index: 1)
-                    VStack(spacing: 8) {
-                        if let game {
-                            NavigationLink(value: game) {
-                                GameCover(game: game, wide: true, cornerRadius: 0)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let game {
+                    NavigationLink(value: game) {
+                        GeometryReader { geo in
+                            let split = min(geo.size.width * 0.41, 200)
+                            ZStack(alignment: .leading) {
+                                GameCover(game: game, wide: true, cornerRadius: 0, thumbnail: false)
+                                    .frame(width: geo.size.width - split + 32, height: geo.size.height)
                                     .overlay(alignment: .bottomLeading) {
-                                        Text(game.title).font(ink.type(19)).lineLimit(3)
-                                            .padding(5).foregroundStyle(.white).background(.black)
+                                        Text(game.title).font(type.isAccessibilitySize ? .headline : ink.type(22))
+                                            .multilineTextAlignment(.leading).lineLimit(3)
+                                            .padding(7).foregroundStyle(.white).background(.black)
+                                            .padding(.leading, 20).padding(.bottom, 8)
                                     }
-                            }.border(.white, width: 3).accessibilityLabel(game.title)
+                                    .offset(x: split - 32)
+                                LiveMenuArt(surface: .cover).frame(width: split)
+                                    .clipShape(ComicSplit())
+                                    .overlay { ComicSplit().stroke(.white, lineWidth: 3) }
+                            }
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
                         }
-                        play
-                    }.frame(maxWidth: .infinity).reloadEntry(.stamp, index: 2)
+                        .frame(height: compactHero ? 166 : 206)
+                        .border(.white, width: 3)
+                        .shadow(color: ink.signal, radius: 0, x: 4, y: 5)
+                    }.accessibilityLabel(game.title).contextMenu { GameCommands(game: game) }
+                        .reloadEntry(.tile, index: 1)
+                } else {
+                    LiveMenuArt(surface: .cover).frame(height: 184).border(.white, width: 3)
                 }
-                .frame(height: 246)
-                .shadow(color: ink.signal, radius: 0, x: 4, y: 5)
+                play
                 HStack {
                     shortcut("Vault", "books.vertical.fill", 1)
                     shortcut("Explore", "magnifyingglass", 2)
@@ -486,12 +496,15 @@ private struct WorldHome: View {
         .panelTravel()
     }
 
+    @Environment(\.verticalSizeClass) private var heroHeight
+    private var compactHero: Bool { heroHeight == .compact && !type.isAccessibilitySize }
+
     private var play: some View {
         Button(action: launch) {
             Label(action.uppercased(), systemImage: "play.fill")
                 .font(ink.type(22)).frame(maxWidth: .infinity, minHeight: 48)
                 .foregroundStyle(.black).background(ink.accent)
-        }.rotationEffect(.degrees(ink.comic ? -4 : 0)).reloadEntry(.command, index: 1)
+        }.rotationEffect(.degrees(ink.comic ? -1 : 0)).reloadEntry(.command, index: 1)
     }
 
     private func shortcut(_ name: String, _ symbol: String, _ index: Int) -> some View {
@@ -504,5 +517,17 @@ private struct WorldHome: View {
                 .foregroundStyle(.white).background(ink.comic ? ink.signal : ink.panel)
                 .border(ink.comic ? Color.white : ink.paper, width: ink.comic ? 3 : 1)
         }.reloadEntry(.command, index: index + 1)
+    }
+}
+
+private struct ComicSplit: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: .zero)
+        p.addLine(to: CGPoint(x: rect.width, y: 0))
+        p.addLine(to: CGPoint(x: rect.width - 28, y: rect.height))
+        p.addLine(to: CGPoint(x: 0, y: rect.height))
+        p.closeSubpath()
+        return p
     }
 }

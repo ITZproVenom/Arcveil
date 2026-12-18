@@ -41,7 +41,7 @@ private struct WaterSurface: View {
         let duration = animate ? motion.duration : 0
         Group {
             if ink.alternate {
-                WorldDrift(ink: ink, duration: duration).id(duration)
+                LiveMenuArt(surface: .field)
             } else if ink.phantom {
                 PhantomDrift(duration: duration, bright: bright).id(duration)
             } else {

@@ -528,13 +528,15 @@ struct StreamView: View {
     }
 
     /// A native settings panel; opening it never depends on the web script.
+    private var themedMenu: Bool { settings.matchStreamStyle && ink.theme.usesCustomMenu }
     private var enhancementPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("STREAM LAB").font(.caption2.weight(.heavy).monospaced()).tracking(2)
-                        .foregroundStyle(Color.accentColor)
-                    Text("Enhancements").font(.headline)
+                        .foregroundStyle(themedMenu ? ink.accent : Color.accentColor)
+                    Text(themedMenu ? "ENHANCEMENTS" : "Enhancements")
+                        .font(themedMenu ? ink.type(23) : .headline)
                 }
                 Spacer()
                 Button {
@@ -622,7 +624,16 @@ struct StreamView: View {
         .frame(maxHeight: heightClass == .compact ? 290 : 470)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
-        .background(Theme.smokeTint, in: RoundedRectangle(cornerRadius: 20))
+        .tint(themedMenu ? ink.accent : .accentColor)
+        .background {
+            if themedMenu {
+                if ink.alternate { WorldTexture(ink: ink).background(ink.deep) }
+                else { ink.panel }
+            } else { RoundedRectangle(cornerRadius: 20).fill(Theme.smokeTint) }
+        }
+        .overlay {
+            if themedMenu { Rectangle().stroke(ink.edge, lineWidth: ink.comic ? 3 : 1).allowsHitTesting(false) }
+        }
         .padding(8)
     }
 

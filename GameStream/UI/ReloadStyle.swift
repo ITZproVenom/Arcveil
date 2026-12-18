@@ -219,6 +219,7 @@ struct ReloadDock: View {
                         else if ink.phantom { PaperStrip().fill(.white) }
                         else { InkCut(inset: compact ? 6 : 8).fill(.white) }
                     }
+                        .overlay { LiveMenuArt(surface: .dock).padding(.horizontal, 12) }
                         .padding(.vertical, compact ? 5 : 0)
                         .matchedGeometryEffect(id: "selection", in: highlight)
                         .shadow(color: ink.signal, radius: 0, x: 3, y: 2)

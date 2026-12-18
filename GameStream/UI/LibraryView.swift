@@ -229,6 +229,7 @@ struct LibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ReloadPress())
+        .overlay { if ink.alternate { LiveMenuArt(surface: .panel) } }
         .reloadEntry(.tile, index: Shelf.allCases.firstIndex(of: item) ?? 0).panelTravel()
         .accessibilityLabel(item.title)
         .accessibilityValue(collectionCount(item))

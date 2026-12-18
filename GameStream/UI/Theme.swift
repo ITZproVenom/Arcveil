@@ -174,6 +174,7 @@ struct CardSurfaceModifier<S: Shape>: ViewModifier {
             content
                 .background(ink.panel, in: InkCut(inset: ink.alternate ? 0 : 7))
                 .panelTravel()
+                .overlay { LiveMenuArt(surface: .panel) }
                 .overlay(alignment: .leading) {
                     Rectangle().fill(ink.edge).frame(width: 3).padding(.vertical, 7)
                         .allowsHitTesting(false)

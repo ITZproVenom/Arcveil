@@ -11,9 +11,32 @@ struct MenuThemeChecks {
         precondition(MenuTheme.persona5.portrait?.host == "persona.atlus.com")
         precondition(MenuTheme.persona5.portrait?.pathExtension == "png")
 
-        precondition(MenuTheme.nier.portrait?.host == "www.jp.square-enix.com")
-        precondition(MenuTheme.spider.portrait?.host == "www.sonypictures.com")
+        for theme in [MenuTheme.nier, .spider] {
+            precondition(theme.portrait == nil && theme.artworkPage == nil)
+        }
         precondition(MenuTheme.allCases.filter(\.usesCustomMenu).count == 4)
+        var sounds = Set<Data>()
+        var styles = Set<String>()
+        for theme in MenuTheme.allCases {
+            let css = theme.playerCSS(accentRGB: "70,170,240", animated: true)
+            precondition(css.contains(".bx-settings-dialog") && css.contains(".bx-settings-tabs svg.bx-active"))
+            precondition(!css.contains("video") && !css.contains("pointer-events") && !css.contains("infinite"))
+            precondition(!theme.playerCSS(accentRGB: "1,2,3", animated: false).contains("@keyframes"))
+            styles.insert(css)
+            for cue in MenuCue.allCases {
+                let data = cue.render(theme)
+                precondition(data.prefix(4) == Data("RIFF".utf8) && data.suffix(2) == Data([0,0]))
+                let samples = data.dropFirst(44)
+                let peak = samples.withUnsafeBytes { buffer in
+                    buffer.bindMemory(to: Int16.self).reduce(0) { max($0, abs(Int($1))) }
+                }
+                precondition((22999...23000).contains(peak))
+                sounds.insert(data)
+            }
+        }
+        precondition(styles.count == MenuTheme.allCases.count)
+        precondition(sounds.count == MenuTheme.allCases.count * MenuCue.allCases.count)
+        print("Verified \(styles.count) player styles and \(sounds.count) distinct, peak-matched menu sounds")
         for source in MenuTheme.allCases {
             precondition(MenuTheme.saved(source.rawValue, legacyReload: true) == source)
             precondition(MenuTheme.saved(source.rawValue, legacyReload: false) == source)
