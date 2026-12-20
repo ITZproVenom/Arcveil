@@ -154,7 +154,7 @@ struct SettingsView: View {
         case .account: return auth.state.gamertag ?? "Xbox session"
         case .appearance: return reload ? ink.theme.title : "Classic · " + settings.theme.title
         case .streaming: return settings.quality.title + " · " + (settings.maxBitrateMbps == 0 ? "Unlimited" : "\(settings.maxBitrateMbps) Mbps")
-        case .player: return settings.legacyBetterXCloud ? "Legacy player" : "Player and menu options"
+        case .player: return XboxAuth.shared.usesNative ? "Native streaming beta" : (settings.legacyBetterXCloud ? "Legacy player" : "Player and menu options")
         case .picture: return settings.enhancerEnabled ? "Codec and image adjustments" : "Enhancements off"
         case .network: return settings.region.title + " · Servers and connection test"
         case .touch: return settings.touchControls.title
@@ -253,7 +253,8 @@ private struct PreferenceScreen: View {
         }
         }
         OptionGroup("While playing") {
-            Toggle("Show stream statistics", isOn: $settings.showStreamStats)
+            if XboxAuth.shared.usesNative { NativeHUDToggle() }
+            else { Toggle("Show stream statistics", isOn: $settings.showStreamStats) }
             Toggle("Keep the screen awake", isOn: $settings.keepAwake)
             Toggle("Warn on low battery", isOn: $settings.batteryGuard)
             Level("Session limit", $settings.sessionLimitMinutes, 0...240, step: 15, unit: " min", zero: "Off")
@@ -563,11 +564,27 @@ private struct PlayerPreferences: View {
     }
 }
 
+private struct NativeHUDToggle: View {
+    @ObservedObject private var prefs = NativePreferences.shared
+    var body: some View { Toggle("Show stream statistics", isOn: $prefs.options.hud) }
+}
+
 private struct PicturePreferences: View {
+    @ObservedObject private var prefs = NativePreferences.shared
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var stream: StreamCoordinator
 
     var body: some View {
+        if XboxAuth.shared.usesNative {
+            OptionGroup("Native picture") {
+                Toggle("Prefer H.265 when offered", isOn: $settings.preferHEVC)
+                Level("Sharpness", $prefs.options.sharpness, 0...10, zero: "Off")
+                Level("Brightness", $prefs.options.brightness, 50...150, step: 5, unit: "%")
+                Level("Saturation", $prefs.options.saturation, 50...150, step: 5, unit: "%")
+                Level("Contrast", $prefs.options.contrast, 50...150, step: 5, unit: "%")
+                NativeVideoCheckButton()
+            }
+        } else {
         OptionGroup("Enhancements") {
             Toggle("Arcveil enhancements", isOn: $settings.enhancerEnabled)
             if settings.enhancerEnabled {
@@ -584,6 +601,7 @@ private struct PicturePreferences: View {
                 Level("Saturation", $settings.saturation, 50...150, step: 5, unit: "%")
                 Level("Contrast", $settings.contrast, 50...150, step: 5, unit: "%")
             }
+        }
         }
     }
 }
@@ -633,9 +651,9 @@ private struct TouchPreferences: View {
             }
             switch settings.touchControls {
             case .hidden: Hint("Use a physical controller to play.")
-            case .whenOffered: Hint("Xbox shows its layout for supported games.")
+            case .whenOffered: Hint(XboxAuth.shared.usesNative ? "Arcveil displays the touch pad when Xbox reports touch support." : "Xbox shows its layout for supported games.")
             case .everyGame:
-                Hint("The standard player opens Arcveil’s pad automatically. Better xCloud uses its own layouts.")
+                Hint(XboxAuth.shared.usesNative ? "Use the stream menu to edit the pad for each orientation." : "The standard player opens Arcveil’s pad automatically. Better xCloud uses its own layouts.")
                 if !stream.touchInputOutcome.isEmpty { Hint(stream.touchInputOutcome) }
             }
         }

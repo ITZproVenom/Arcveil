@@ -144,6 +144,33 @@ final class XboxAuth: NSObject, ObservableObject {
         usesNative = NativeXboxAuth.shared.isConfigured && UserDefaults.standard.bool(forKey: Self.modeKey)
     }
 
+    func importNativePreferences() async -> String {
+        guard !usesNative, state.isSignedIn, probeLoaded, let view = probeView,
+              view.url?.scheme == "https", view.url?.host == "play.xbox.com" else {
+            return "Check the web account in Settings before importing."
+        }
+        let generation = authGeneration
+        let missing = "No compatible Better xCloud settings found on play.xbox.com."
+        do {
+            let result = try await view.callAsyncJavaScript(LegacySettingsReader.script, arguments: [:],
+                                                           in: nil, in: .defaultClient)
+            guard let raw = result as? String, raw.utf8.count <= 1048576, generation == authGeneration,
+                  probeView === view, !usesNative, !Task.isCancelled,
+                  let payload = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String:Any],
+                  ["global","stream","games","presets"].contains(where: {
+                      !(payload[$0] as? [String:Any] ?? [:]).isEmpty
+                  }) else { return missing }
+            let prefs = NativePreferences.shared
+            guard !prefs.config.imported else { return "Already imported." }
+            prefs.config.importLegacy(payload)
+            if let global = payload["global"] as? [String:Any],
+               let opacity = global["touchController.opacity.default"] as? Int {
+                UserDefaults.standard.set(max(0.25,min(1, Double(opacity)/100)), forKey: "pad.opacity")
+            }
+            return "Imported preferences. Choose any custom controller presets in the Controller tab."
+        } catch { return missing }
+    }
+
     func chooseNative(_ enabled: Bool) async {
         guard !StreamCoordinator.shared.phase.isActive, !nativeSignInRunning, !signingOut,
               !enabled || NativeXboxAuth.shared.isConfigured, enabled != usesNative else { return }
@@ -158,6 +185,7 @@ final class XboxAuth: NSObject, ObservableObject {
         finishProbeLoad(success: false, detail: "player switched")
         probeLoaded = false
         NativeXboxAuth.shared.reset()
+        NativeGameCards.shared.reset()
         CloudCatalogue.shared.reset()
         CloudServers.shared.reset()
         NetworkCheck.shared.resetRegion()
@@ -213,6 +241,7 @@ final class XboxAuth: NSObject, ObservableObject {
             let region = try login.region(named: NativePreferences.shared.config.region)
             let titles = try await XboxStreamingAPI.native(login, region).titles()
             guard generation == authGeneration, !Task.isCancelled else { return }
+            NativeGameCards.shared.replace(titles, for: region.name)
             CloudCatalogue.shared.absorb(titles.map { Game(id: $0.productID, title: $0.name) })
         } catch {
             if generation == authGeneration && !Task.isCancelled {
@@ -486,6 +515,7 @@ final class XboxAuth: NSObject, ObservableObject {
                 try NativeXboxAuth.shared.signOut()
                 lastError = nil
             } catch { lastError = "Could not clear the saved account. Unlock the device and retry." }
+            NativeGameCards.shared.reset()
             CloudCatalogue.shared.reset()
             apply(.signedOut)
             return

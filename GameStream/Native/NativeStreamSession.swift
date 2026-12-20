@@ -91,8 +91,14 @@ final class NativeStreamSession: ObservableObject {
         let api = XboxStreamingAPI.native(login, region)
         self.api = api
         status = "Finding \(game.title) in \(region.name)…"
-        guard let title = try await api.titles().first(where: { game.matches(id: $0.productID) }) else {
-            throw CloudFailure.title
+        let title: NativeCloudTitle
+        if let cached = NativeGameCards.shared.title(game, in: region.name) { title = cached }
+        else {
+            let titles = try await api.titles()
+            guard let match = titles.first(where: { game.matches(id: $0.productID) }) else {
+                throw CloudFailure.title
+            }
+            title = match
         }
         try Task.checkCancellation()
         prefs.select(game.id, xbox: title.xboxTitleID)

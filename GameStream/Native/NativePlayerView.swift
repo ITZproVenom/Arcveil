@@ -31,6 +31,11 @@ private struct NativeSessionView: View {
             NativeVideoSurface(renderer: session.renderer).ignoresSafeArea().allowsHitTesting(false)
             if session.hideVideo { Color.black.ignoresSafeArea() }
             if stream.phase == .playing {
+                if prefs.config.gameBar == "Hidden" {
+                    Color.clear.contentShape(Rectangle()).onTapGesture(count: 2) { session.menuOpen = true }
+                        .accessibilityLabel("Open stream menu").accessibilityAddTraits(.isButton)
+                        .accessibilityAction { session.menuOpen = true }
+                }
                 if bridge.virtualControlsEnabled {
                     StreamTouchControls(bridge: bridge, editing: $session.editingPad)
                         .saturation(prefs.options.touchStyle == "Monochrome" ? 0 : 1)
@@ -120,12 +125,15 @@ private struct NativeSessionView: View {
     }
 
     @ViewBuilder private var overlay: some View {
-        let leading = prefs.config.gameBar == "Left"
+        let leading = prefs.config.gameBar.hasSuffix("left")
+        let bottom = prefs.config.gameBar.hasPrefix("Bottom")
         VStack {
+            if bottom { Spacer() }
             HStack {
                 if !leading { Spacer() }
                 if recorder.isRecording { Image(systemName: "record.circle").foregroundStyle(.red) }
                 if session.micOn { Image(systemName: "mic.fill") }
+                if prefs.config.gameBar != "Hidden" {
                 Button { session.menuOpen = true } label: {
                     Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
                         .background(.black.opacity(0.56), in: Circle())
@@ -134,9 +142,10 @@ private struct NativeSessionView: View {
                 .onLongPressGesture(minimumDuration: 0.45, perform: {}, onPressingChanged: {
                     glance = $0 && prefs.options.quickStats
                 })
+                }
                 if leading { Spacer() }
             }
-            Spacer()
+            if !bottom { Spacer() }
         }.padding(8)
         if stream.showsStatistics || glance {
             NativeHUD(options: prefs.options, signal: session.color)

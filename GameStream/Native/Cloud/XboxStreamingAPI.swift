@@ -139,6 +139,14 @@ final class XboxStreamingAPI {
         return results.compactMap(NativeCloudTitle.init)
     }
 
+    func waitTime(_ titleID: String) async throws -> Int? {
+        guard NativeCloudTitle.validID(titleID) else { throw CloudFailure.invalid }
+        let url = root.appendingPathComponent("v1/waittime").appendingPathComponent(titleID)
+        let result = try await request("GET",url)
+        guard let seconds = result["estimatedTotalWaitTimeInSeconds"] as? Int, (0...86400).contains(seconds) else { return nil }
+        return seconds
+    }
+
     func start(titleID: String, locale: String, transfer: () async throws -> String) async throws {
         guard session == nil, NativeCloudTitle.validID(titleID) else { throw CloudFailure.invalid }
         let settings: JSON = ["nanoVersion": "V3;WebrtcTransport.dll", "enableOptionalDataCollection": false,
@@ -162,10 +170,9 @@ final class XboxStreamingAPI {
                 if !queued {
                     queued = true
                     onStage?("Waiting for a cloud console…")
-                    let waitURL = root.appendingPathComponent("v1/waittime").appendingPathComponent(titleID)
-                    let wait = try? await request("GET", waitURL)
-                    let seconds = wait?["estimatedTotalWaitTimeInSeconds"] as? Int
-                    onQueue?(seconds.flatMap { (0...86400).contains($0) ? $0 : nil })
+                    let estimate = try? await waitTime(titleID)
+                    try Task.checkCancellation()
+                    onQueue?(estimate)
                 }
             case "ReadyToConnect":
                 if !connected {

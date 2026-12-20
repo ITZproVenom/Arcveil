@@ -4,6 +4,9 @@ import GameController
 struct NativeBetaControls: View {
     @EnvironmentObject private var auth: XboxAuth
     @State private var menu = false
+    @ObservedObject private var prefs = NativePreferences.shared
+    @State private var importing = false
+    @State private var result = ""
 
     var body: some View {
         Toggle("Native sign-in and playback", isOn: Binding(get: { auth.usesNative }, set: { value in
@@ -16,6 +19,16 @@ struct NativeBetaControls: View {
         Button { menu = true } label: {
             Label("Native stream settings", systemImage: "slider.horizontal.3")
         }.sheet(isPresented: $menu) { NativeStreamMenu() }
+        if !auth.usesNative && !prefs.config.imported {
+            Button(importing ? "Importing…" : "Copy Better xCloud preferences") {
+                importing = true
+                Task {
+                    result = await auth.importNativePreferences()
+                    importing = false
+                }
+            }.disabled(importing || auth.isChecking)
+        }
+        if !result.isEmpty { Text(result).font(.footnote) }
         NativeVideoCheckButton()
     }
 }
@@ -76,8 +89,11 @@ struct NativeStreamMenu: View {
                     Text(prefs.config.region).tag(prefs.config.region)
                 }
             }
+            .onChange(of: prefs.config.region) { _, _ in
+                if XboxAuth.shared.usesNative && session == nil { Task { await XboxAuth.shared.nativeCatalog() } }
+            }
             Toggle("Choose before playing", isOn: $settings.pickServerBeforePlay)
-            choice("Game language", $prefs.config.locale, ["default","ar-SA","cs-CZ","da-DK","de-DE","el-GR","en-AU","en-GB","en-US","es-ES","es-MX","fi-FI","fr-CA","fr-FR","he-IL","hu-HU","it-IT","ja-JP","ko-KR","nb-NO","nl-NL","pl-PL","pt-BR","pt-PT","ru-RU","sk-SK","sv-SE","tr-TR","zh-CN","zh-TW"])
+            choice("Game language", $prefs.config.locale, ["default","ar-SA","bg-BG","cs-CZ","da-DK","de-DE","el-GR","en-AU","en-GB","en-US","es-ES","es-MX","fi-FI","fr-CA","fr-FR","he-IL","hu-HU","it-IT","ja-JP","ko-KR","nb-NO","nl-NL","pl-PL","pt-BR","pt-PT","ro-RO","ru-RU","sk-SK","sv-SE","th-TH","tr-TR","zh-CN","zh-TW"])
             Toggle("Prefer IPv6", isOn: $prefs.config.ipv6)
             Picker("Resolution", selection: $settings.quality) {
                 ForEach(AppSettings.Quality.allCases) { Text($0.title).tag($0) }
@@ -87,14 +103,19 @@ struct NativeStreamMenu: View {
             Toggle("Prefer HEVC when offered", isOn: $settings.preferHEVC)
             Toggle("Re-request resolution after drops", isOn: $prefs.config.maintainResolution)
             Toggle("Automatic reconnect", isOn: $settings.autoReconnect)
+            Toggle("Warn about poor quality", isOn: $settings.adaptiveQuality)
             Toggle("Limit data on cellular", isOn: $settings.limitOnCellular)
             if settings.limitOnCellular {
-                NativeRange("Cellular limit", $settings.cellularBitrateMbps, 1...50, " Mbps")
+                NativeRange("Cellular limit", $settings.cellularBitrateMbps, 2...10, " Mbps")
             }
             Text("Xbox chooses the available codecs, resolution and dynamic range.").font(.footnote)
         }
         Section("Interface") {
-            choice("Menu side", $prefs.config.gameBar, ["Left","Right"])
+            choice("Menu button", $prefs.config.gameBar, ["Top left","Top right","Bottom left","Bottom right","Hidden"])
+            if prefs.config.gameBar == "Hidden" { Text("Double-tap the video to reopen the menu.").font(.footnote) }
+            Toggle("Double-press View to open menu", isOn: $settings.overlayButtonEnabled)
+            Toggle("Wait times on game cards", isOn: $prefs.config.cardWait)
+            Toggle("Full-resolution cover art", isOn: $prefs.config.highResolutionArt)
             Toggle("Compact menu", isOn: $prefs.config.compactMenu)
             Toggle("Controller status", isOn: $prefs.config.controllerLabel)
             Toggle("Game art at launch", isOn: $prefs.config.gameArt)
@@ -270,9 +291,11 @@ struct NativeRange: View {
                 Text(value == 0 ? zero ?? "0\(unit)" : "\(min(value,range.upperBound))\(unit)")
                     .foregroundStyle(.secondary).monospacedDigit()
             }
-            Slider(value: Binding(get: { Double(max(range.lowerBound,min(range.upperBound,value))) }, set: { value = Int($0.rounded()) }),
+            if range.lowerBound != range.upperBound {
+                Slider(value: Binding(get: { Double(max(range.lowerBound,min(range.upperBound,value))) }, set: { value = Int($0.rounded()) }),
                    in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
                 .accessibilityLabel(label)
+            }
         }
     }
 }

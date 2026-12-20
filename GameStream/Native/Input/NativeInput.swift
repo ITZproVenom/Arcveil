@@ -39,7 +39,7 @@ final class NativeInput {
 
     func start() {
         stop()
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard UIApplication.shared.applicationState == .active, StreamCoordinator.shared.nativeSession?.menuOpen != true else { return }
         active = true
         devices = Array(GCController.controllers().filter { $0.extendedGamepad != nil }.prefix(4))
         for device in devices {
@@ -103,7 +103,7 @@ final class NativeInput {
     }
 
     private func releaseKeys() {
-        for code in keys { peer.key(UInt8(clamping: code), false) }
+        if mode == "Native" { for code in keys { peer.key(UInt8(clamping: code), false) } }
         keys.removeAll()
         if mouseButtons != 0 { peer.mouse(0,0,0,0,0) }
         mouseButtons = 0
@@ -137,7 +137,7 @@ final class NativeInput {
             peer.mouse(Int((x*scale).rounded()), Int((y*scale).rounded()), mouseButtons,
                        Int((h * Double(options.scrollX)/100).rounded()), Int((v * Double(options.scrollY)/100).rounded()))
         } else if mode == "Virtual pad" {
-            mouseStick = (max(-1,min(1,x*scale/25)), max(-1,min(1,y*scale/25)))
+            mouseStick = (x*scale, y*scale)
             update()
             resetMouse?.cancel()
             resetMouse = Task { [weak self] in
@@ -180,17 +180,9 @@ final class NativeInput {
                 }
             }
             state.apply(profile)
-            if mode == "Virtual pad", i == prefs.keys.slot {
-                state.connected = true
-                for key in keys {
-                    guard let button = prefs.keys.mapping[key] else { continue }
-                    if state.buttons.indices.contains(button) { state.buttons[button] = 1 }
-                    if button == 17 { state.axes[1] = -1 }
-                    if button == 18 { state.axes[0] = -1 }
-                    if button == 19 { state.axes[1] = 1 }
-                    if button == 20 { state.axes[0] = 1 }
-                }
-                if mouseStick != (0,0) { state.axes[2] = mouseStick.0; state.axes[3] = mouseStick.1 }
+            if mode == "Virtual pad" {
+                prefs.keys.apply(keys, motion: mouseStick, to: &state)
+                prefs.secondaryKeys?.apply(keys, motion: mouseStick, to: &state)
             }
             guard force || last[i] != state else { continue }
             last[i] = state

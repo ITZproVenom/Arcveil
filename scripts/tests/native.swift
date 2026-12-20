@@ -167,7 +167,14 @@ struct NativeTests {
         video()
         rtc()
         var config = NativeConfiguration()
-        config.importLegacy(["stream":["video.brightness":300], "games":["123":["audio.volume":70]]])
+        let preset: [String:Any] = ["id":7,"name":"Keys", "data":["mapping":["100":["KeyW"],"2":["Space"]]]]
+        config.importLegacy(["stream":["video.brightness":300,"mkb.p2.slot":2,"mkb.p2.preset.mappingId":7],
+                             "games":["123":["audio.volume":70]], "presets":["virtual_controllers":[preset]],
+                             "global":["audio.mic.onPlaying":true,"stream.locale":"en-GB"]])
+        precondition(!config.microphone && config.locale == "en-GB")
+        var virtual = NativePadState(slot: 1, connected: false)
+        config.keys[config.options.secondKeyPreset].apply([32,87],motion:(0,0),to:&virtual)
+        precondition(virtual.connected && virtual.buttons[2] == 1 && virtual.axes[1] == -1)
         precondition(config.options.brightness == 150 && config.games["xbox:123"]?.gain == 70)
         config.importLegacy(["stream":["video.brightness":75]])
         let copy = try JSONDecoder().decode(NativeConfiguration.self, from: JSONEncoder().encode(config))

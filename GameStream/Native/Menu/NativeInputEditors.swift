@@ -63,7 +63,9 @@ struct NativeControllerEditor: View {
 
 struct NativeKeyboardSettings: View {
     @ObservedObject private var prefs = NativePreferences.shared
-    private var keys: Binding<NativeKeys> { $prefs.config.keys[prefs.options.keyPreset] }
+    @State private var editingSecond = false
+    private var selected: Binding<Int> { editingSecond ? $prefs.options.secondKeyPreset : $prefs.options.keyPreset }
+    private var keys: Binding<NativeKeys> { $prefs.config.keys[max(0,selected.wrappedValue)] }
     @State private var code = 32
     private static let codes: [Int:String] = {
         var items = [1:"Left click", 2:"Right click", 4:"Middle click", 8:"Backspace", 9:"Tab", 13:"Return",
@@ -76,7 +78,7 @@ struct NativeKeyboardSettings: View {
         }
         return items
     }()
-    private static let targets = NativeOptions.buttons + ["Move up","Move left","Move down","Move right"]
+    private static let targets = NativeOptions.buttons + ["Move up","Move left","Move down","Move right","Look up","Look left","Look down","Look right"]
 
     var body: some View {
         Section("Input") {
@@ -88,21 +90,49 @@ struct NativeKeyboardSettings: View {
             NativeRange("Vertical scroll", $prefs.options.scrollY, 10...300)
         }
         Section("Key bindings") {
-            Picker("Preset", selection: $prefs.options.keyPreset) {
+            Picker("Keyboard layout", selection: $editingSecond) {
+                Text("Primary").tag(false)
+                Text("Second player").tag(true)
+            }.pickerStyle(.segmented)
+            Picker("Preset", selection: selected) {
+                if editingSecond { Text("Off").tag(-1) }
                 ForEach(prefs.config.keys.indices, id: \.self) { i in
                     Text(prefs.config.keys[i].name).tag(i)
                 }
             }
-            Button("Duplicate preset") {
+            Button(selected.wrappedValue < 0 ? "Add second player" : "Duplicate preset") {
                 var copy = keys.wrappedValue
+                if selected.wrappedValue < 0 {
+                    copy.slot = 1
+                    copy.mouseTarget = 0
+                    copy.mapping = [38:17,37:18,40:19,39:20,75:0,76:1,73:2,79:3]
+                }
                 copy.name = "Keyboard \(prefs.config.keys.count+1)"
                 prefs.config.keys.append(copy)
-                prefs.options.keyPreset = prefs.config.keys.count-1
+                selected.wrappedValue = prefs.config.keys.count-1
             }
+        }
+        if selected.wrappedValue >= 0 { bindings }
+    }
+
+    @ViewBuilder private var bindings: some View {
+        Section("Virtual pad") {
             TextField("Name", text: keys.name)
             Picker("Virtual player", selection: keys.slot) {
                 ForEach(0..<4, id: \.self) { Text("Player \($0+1)").tag($0) }
             }
+            Picker("Mouse movement", selection: keys.mouseTarget) {
+                Text("Off").tag(0)
+                Text("Left stick").tag(1)
+                Text("Right stick").tag(2)
+            }
+            if keys.wrappedValue.mouseTarget != 0 {
+                NativeRange("Horizontal speed", keys.mouseX, 1...300)
+                NativeRange("Vertical speed", keys.mouseY, 1...300)
+                NativeRange("Dead zone compensation", keys.counterweight, 0...100)
+            }
+        }
+        Section("Assignments") {
             Picker("Key", selection: $code) {
                 ForEach(Self.codes.keys.sorted(), id: \.self) { k in
                     Text(Self.codes[k] ?? "Key \(k)").tag(k)
@@ -115,10 +145,11 @@ struct NativeKeyboardSettings: View {
                 Text("Unassigned").tag(-1)
                 ForEach(Self.targets.indices, id: \.self) { i in Text(Self.targets[i]).tag(i) }
             }
-            choice("Shortcut", Binding(
+            if !editingSecond { choice("Shortcut", Binding(
                 get: { keys.wrappedValue.shortcuts[code] ?? "None" },
                 set: { keys.wrappedValue.shortcuts[code] = $0 == "None" ? nil : $0 }
             ), ["None"] + NativeOptions.actions)
+            }
             Text("Shortcuts take priority over virtual buttons and game input.").font(.footnote)
             Button("Reset this preset", role: .destructive) { keys.wrappedValue = NativeKeys() }
         }
