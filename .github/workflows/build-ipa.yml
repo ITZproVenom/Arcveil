@@ -173,14 +173,22 @@ jobs:
           echo "All $(find GameStream -name '*.swift' | wc -l | tr -d ' ') Swift files are in the target."
 
       - name: Archive (unsigned)
+        env:
+          ARCVEIL_MICROSOFT_CLIENT_ID: ${{ vars.ARCVEIL_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
+          # Optional public registration. Unconfigured builds retain the web player.
+          if [[ -n "$ARCVEIL_MICROSOFT_CLIENT_ID" && ! "$ARCVEIL_MICROSOFT_CLIENT_ID" =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]; then
+            echo "::error::Expected a Microsoft public client UUID"
+            exit 1
+          fi
           xcodebuild archive \
             -project GameStream.xcodeproj \
             -scheme GameStream \
             -archivePath build/GameStream.xcarchive \
             -destination "generic/platform=iOS" \
             -quiet \
+            ARCVEIL_MICROSOFT_CLIENT_ID="$ARCVEIL_MICROSOFT_CLIENT_ID" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -197,13 +205,17 @@ jobs:
           # entitlements when they re-sign or install.
           APP="build/GameStream.xcarchive/Products/Applications/GameStream.app"
           codesign --remove-signature "$APP" 2>/dev/null || true
-          codesign --sign - --force --deep \
+          # Frameworks must not inherit the app's associated domains.
+          for framework in "$APP"/Frameworks/*.framework; do
+            if [[ -d "$framework" ]]; then codesign --sign - --force "$framework"; fi
+          done
+          codesign --sign - --force \
             --identifier com.arcveil.app \
             --entitlements GameStream/GameStream.entitlements \
             "$APP"
           echo "Embedded entitlements:"
           codesign --display --entitlements - "$APP" | sed -n '1,20p'
-          codesign --verify --verbose "$APP"
+          codesign --verify --verbose --deep --strict "$APP"
 
       - name: Package IPA
         run: |
@@ -228,6 +240,9 @@ jobs:
           import plistlib, sys, zipfile
           archive = zipfile.ZipFile("build/Arcveil-unsigned.ipa")
           names = archive.namelist()
+          for asset in ["Frameworks/WebRTC.framework/WebRTC", "default.metallib", "WebRTC-LICENSE.txt", "iGreenLight-LICENSE.txt"]:
+              if "Payload/GameStream.app/" + asset not in names:
+                  sys.exit(f"Native streaming dependency missing in IPA: {asset}")
           if not any(name.endswith("Assets.car") for name in names):
               sys.exit("IPA has no asset catalog - the app icon would be blank")
           plist = [n for n in names if n.endswith("GameStream.app/Info.plist")]
