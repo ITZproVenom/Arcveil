@@ -873,6 +873,7 @@ final class ControllerRumble: ObservableObject {
     /// tied to the process audio session. Without an active one the engine can
     /// be created and then fail to play with NSCocoaErrorDomain 4097.
     private func prepareAudioSession() {
+        guard GamepadBridge.shared.nativeInput == nil else { return }
         guard !audioSessionReady else { return }
         audioSessionReady = true
         do {
@@ -976,7 +977,25 @@ final class ControllerRumble: ObservableObject {
         updatePath(reason: reason)
     }
 
+    private var nativeTarget: GCController?
+    func nativePulse(_ motors: [Double], duration: Int, controller: GCController?, intensity: Double, phone: String) {
+        guard motors.count == 4, AppSettings.shared.rumbleEnabled else { return }
+        let scale = Float(intensity) * AppSettings.shared.rumbleIntensity
+        let profile = RumbleProfile(weak: min(1, scale * Float(max(motors[1], motors[3]))),
+                                    strong: min(1, scale * Float(max(motors[0], motors[2]))))
+        if profile.isSilent { stop(); return }
+        nativeTarget = controller
+        defer { nativeTarget = nil }
+        let played = controller != nil && playOnController(profile)
+        if phone == "On" || (phone == "Automatic" && !played && AppSettings.shared.phoneRumbleFallback) {
+            if !playOnPhone(profile) { _ = playTaptics(profile, durationMs: Double(duration)) }
+        }
+        stopDeadline = Date().addingTimeInterval(duration == 0 ? 2.5 : min(2.5, Double(duration) / 1000))
+        startStopTimer()
+    }
+
     private func activeController() -> GCController? {
+        if let nativeTarget { return nativeTarget }
         if let preferred = preferredController,
            GCController.controllers().contains(where: { $0 === preferred }) {
             return preferred

@@ -1,5 +1,5 @@
 import AVFoundation
-import Metal
+@preconcurrency import Metal
 import SwiftUI
 import WebRTC
 
@@ -11,17 +11,17 @@ private extension NativeVideoSignal {
         let value = CVBufferCopyAttachment(pixel, kCVImageBufferTransferFunctionKey, nil) as? String
         let transfer: Transfer
         switch value {
-        case kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String: transfer = .pq
-        case kCVImageBufferTransferFunction_ITU_R_2100_HLG as String: transfer = .hlg
+        case (kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String): transfer = .pq
+        case (kCVImageBufferTransferFunction_ITU_R_2100_HLG as String): transfer = .hlg
         case nil: transfer = .unknown
         default: transfer = .sdr
         }
         let name = CVBufferCopyAttachment(pixel, kCVImageBufferColorPrimariesKey, nil) as? String
         let primaries: String
         switch name {
-        case kCVImageBufferColorPrimaries_ITU_R_2020 as String: primaries = "BT.2020"
-        case kCVImageBufferColorPrimaries_P3_D65 as String: primaries = "P3"
-        case kCVImageBufferColorPrimaries_ITU_R_709_2 as String: primaries = "BT.709"
+        case (kCVImageBufferColorPrimaries_ITU_R_2020 as String): primaries = "BT.2020"
+        case (kCVImageBufferColorPrimaries_P3_D65 as String): primaries = "P3"
+        case (kCVImageBufferColorPrimaries_ITU_R_709_2 as String): primaries = "BT.709"
         default: primaries = name ?? "Unknown"
         }
         self.init(depth: ten ? 10 : 8, transfer: transfer, primaries: primaries)
@@ -60,7 +60,7 @@ private extension NativeVideoSignal {
 /// WebRTC callbacks only replace the pending frame. A display tick takes the
 /// newest available frame. Keep at most two GPU submissions outstanding.
 final class NativeVideoRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable {
-    private struct Frame {
+    private struct Frame: @unchecked Sendable {
         let image: CVPixelBuffer
         let rotation: Int
         let timestamp: UInt32

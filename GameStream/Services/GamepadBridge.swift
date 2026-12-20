@@ -64,7 +64,8 @@ final class GamepadBridge: ObservableObject {
         let stream = StreamCoordinator.shared
         guard stream.phase.isActive else { return }
         let settings = AppSettings.shared
-        let automatic = settings.touchControls == .everyGame && !stream.usesLegacyBetterXCloud
+        let useTouch = settings.touchControls == .everyGame || (settings.touchControls == .whenOffered && nativeInput?.supportsTouch == true)
+        let automatic = useTouch && !stream.usesLegacyBetterXCloud
             && !(settings.touchAutoOffWithController && activeController != nil)
         setVirtualControls(manualTouch ?? automatic)
     }
@@ -106,6 +107,25 @@ final class GamepadBridge: ObservableObject {
         inputChanged()
     }
 
+    private(set) var nativeInput: NativeInput?
+    func attachNative(_ input: NativeInput?) {
+        nativeInput?.stop()
+        nativeInput = input
+        if let input {
+            attached = false
+            updatePolling()
+            refreshDevices()
+            syncTouchControls()
+            input.start()
+        }
+    }
+
+    func nativeState(_ pad: GCExtendedGamepad?, slot: Int) -> NativePadState {
+        let state = snapshot(pad, includeTouch: slot == 0)
+        return NativePadState(slot: slot, connected: pad != nil || (slot == 0 && virtualControlsEnabled),
+                              axes: state.axes, buttons: state.values)
+    }
+
     private var attached = false
     private var pendingPush = false
     private var lastPayload = ""
@@ -122,6 +142,7 @@ final class GamepadBridge: ObservableObject {
     private init() {}
 
     func attach() {
+        if let nativeInput { nativeInput.start(); return }
         guard XboxWebView.Registry.shared.streamView != nil else { return }
         attached = true
         refreshDevices()
@@ -153,11 +174,13 @@ final class GamepadBridge: ObservableObject {
     }
 
     func detach() {
+        nativeInput?.stop()
         attached = false
         updatePolling()
     }
 
     func controllerChanged() {
+        if let nativeInput { nativeInput.start() }
         refreshDevices()
         let previouslyEnabled = virtualControlsEnabled
         syncTouchControls()
@@ -190,12 +213,12 @@ final class GamepadBridge: ObservableObject {
     }
 
     /// The current state of the pad, in the page's own terms.
-    private func snapshot(_ pad: GCExtendedGamepad?) -> (axes: [Double], buttons: [Bool], values: [Double]) {
+    private func snapshot(_ pad: GCExtendedGamepad?, includeTouch: Bool = true) -> (axes: [Double], buttons: [Bool], values: [Double]) {
         var buttons = [Bool](repeating: false, count: 17)
         var values = [Double](repeating: 0, count: 17)
         var axes = [Double](repeating: 0, count: 4)
         func mergeTouch() {
-            guard virtualControlsEnabled else { return }
+            guard includeTouch, virtualControlsEnabled else { return }
             let settings = AppSettings.shared
             var touch = touchAxes
             if settings.invertLeftStick { touch[1] = -touch[1] }
@@ -279,6 +302,7 @@ final class GamepadBridge: ObservableObject {
     }
 
     private func push(force: Bool) {
+        if let nativeInput { nativeInput.update(force: force); return }
         guard let page = XboxWebView.Registry.shared.streamView else { return }
         if pendingPush, !force { return }
         pendingPush = true
