@@ -10,6 +10,7 @@ enum LegacySettingsReader {
         'loadingScreen.gameArt.show', 'loadingScreen.waitTime.show', 'ui.controllerStatus.show',
         'ui.streamMenu.simplify', 'ui.gameCard.waitTime.show', 'gameBar.position', 'mkb.enabled',
         'nativeMkb.mode', 'nativeMkb.forcedGames', 'touchController.opacity.default',
+        'touchController.style.custom', 'touchController.style.standard',
         'video.processing.sharpness', 'video.brightness', 'video.contrast', 'video.saturation',
         'video.processing', 'video.processing.mode', 'video.maxFps', 'video.ratio', 'video.position',
         'audio.volume', 'stats.showWhenPlaying', 'stats.quickGlance.enabled', 'stats.opacity.all',

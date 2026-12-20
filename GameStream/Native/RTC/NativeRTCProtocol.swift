@@ -27,12 +27,8 @@ enum NativeSDP {
                 let parts = lines[start].split(separator: " ").map(String.init)
                 guard parts.count > 3 else { continue }
                 var rank: [String: Int] = [:]
-                let match: String
-                switch profile.lowercased() {
-                case "high": match = "64"
-                case "low", "baseline": match = "42"
-                default: match = "4d"
-                }
+                // Better xCloud calls baseline low, constrained baseline normal, and main high.
+                let match = ["low":"420", "normal":"42e", "high":"4d", "high-profile":"64"][profile]
                 for line in lines[scope] where line.hasPrefix("a=rtpmap:") {
                     let fields = line.dropFirst(9).split(separator: " ")
                     guard fields.count == 2 else { continue }
@@ -41,7 +37,7 @@ enum NativeSDP {
                     if name.hasPrefix("H265/") {
                         rank[id] = (preferHEVC ? 0 : 4) + (fmt.contains("profile-id=2") ? 0 : 1)
                     } else if name.hasPrefix("H264/") {
-                        rank[id] = fmt.contains("profile-level-id=\(match)") ? 2 : 3
+                        rank[id] = match.map { fmt.contains("profile-level-id=\($0)") ? 2 : 3 } ?? 2
                     }
                 }
                 let sorted = parts.dropFirst(3).sorted { rank[$0, default: 6] < rank[$1, default: 6] }

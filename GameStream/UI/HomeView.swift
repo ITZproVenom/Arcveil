@@ -7,6 +7,10 @@ struct HomeView: View {
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var library: LibraryStore
     @State private var feed = HomeFeed()
+    @ObservedObject private var native = NativePreferences.shared
+    private func shows(_ id: String) -> Bool {
+        !XboxAuth.shared.usesNative || !native.config.hiddenSections.contains(id.hasPrefix("genre-") ? "genre" : id)
+    }
     @State private var showingActivity = false
     @State private var day = Date.now
     @State private var shuffle = 0
@@ -38,17 +42,17 @@ struct HomeView: View {
                     } else if catalog.isLoading && feed.shelves.isEmpty {
                         ProgressView("Finding games…").padding(.horizontal, Theme.pageInset)
                     }
-                    if !feed.saved.isEmpty {
+                    if !feed.saved.isEmpty && shows("saved") {
                         HomeShelf(title: "My games", caption: "Pinned, queued, recent and favorite",
                                   games: feed.saved, style: .personal, browse: nil)
                     }
                     mixControls.reloadEntry(.row, index: 2)
-                    ForEach(feed.shelves) { shelf in
+                    ForEach(feed.shelves.filter { shows($0.id) }) { shelf in
                         HomeShelf(title: shelf.title, caption: shelf.caption, games: shelf.games,
                                   style: shelf.id == "recent" || shelf.id == "coop" ? .wide : .poster,
                                   browse: destination(for: shelf))
                     }
-                    activity.reloadEntry(.row)
+                    if shows("activity") { activity.reloadEntry(.row) }
                 }
                 .padding(.bottom, 22)
                 .frame(maxWidth: 1100).frame(maxWidth: .infinity)

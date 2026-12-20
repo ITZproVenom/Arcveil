@@ -211,6 +211,7 @@ try {
     console.log(String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''));
 }
 try {
+    console.log(run('node', [path.join(root,'scripts','tests','native_controls.test.js')]).trim());
     const native = path.join(outdir, 'native-player');
     const files = ['Auth/NativeAuthProtocol', 'Cloud/XboxStreamingAPI', 'Input/NativePadState',
                    'RTC/NativeRTCProtocol', 'Video/NativeVideoPolicy', 'Menu/NativePreferences'];

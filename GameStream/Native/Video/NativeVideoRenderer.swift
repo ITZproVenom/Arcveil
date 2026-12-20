@@ -59,11 +59,13 @@ final class NativeVideoRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable
         let image: CVPixelBuffer
         let rotation: Int
         let timestamp: UInt32
+        let arrival = CACurrentMediaTime()
     }
     private let lock = NSLock()
     private var pending: Frame?
     private var last: Frame?
     private var skipped = 0
+    private var lastArrival: Double?
     private let slots = DispatchSemaphore(value: 2)
     private let device = MTLCreateSystemDefaultDevice()
     private var cache: CVMetalTextureCache?
@@ -71,6 +73,12 @@ final class NativeVideoRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable
     private var queue: MTLCommandQueue?
     private let space = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
     private var pacing = NativeFramePacer()
+    private var presentation = NativePresentationTracker()
+    private var previousTransfer: NativeVideoSignal.Transfer?
+    private var previousMastering: Data?
+    private var previousLight: Data?
+
+    @MainActor func report(at now: Double) -> (fps: Int, p95: Int?) { presentation.report(at: now) }
     private var picture = NativePicture()
     private var status = ""
     var onColor: ((String) -> Void)?
@@ -103,7 +111,7 @@ final class NativeVideoRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable
 
     private func enqueue(_ frame: Frame) {
         lock.withLock {
-            if pending != nil { skipped += 1 }
+            if let pending, pending.arrival != lastArrival { skipped += 1 }
             pending = frame
         }
     }
@@ -120,6 +128,7 @@ final class NativeVideoRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable
     }
 
     @MainActor func configure(_ layer: CAMetalLayer) {
+        previousTransfer = nil
         layer.device = device
         layer.pixelFormat = .rgba16Float
         layer.colorspace = space
@@ -176,20 +185,31 @@ final class NativeVideoRenderer: NSObject, RTCVideoRenderer, @unchecked Sendable
         guard let frame = lock.withLock({ let next = pending; pending = nil; return next }) else { slots.signal(); return }
         let signal = NativeVideoSignal(pixel: frame.image)
         let edr = signal.useEDR(capable: capable && CAEDRMetadata.isAvailable)
-        layer.wantsExtendedDynamicRangeContent = edr
-        layer.edrMetadata = edr ? signal.metadata(frame.image) : nil
+        let mastering = edr ? CVBufferCopyAttachment(frame.image, kCVImageBufferMasteringDisplayColorVolumeKey, nil) as? Data : nil
+        let light = edr ? CVBufferCopyAttachment(frame.image, kCVImageBufferContentLightLevelInfoKey, nil) as? Data : nil
+        if layer.wantsExtendedDynamicRangeContent != edr || previousTransfer != signal.transfer ||
+            previousMastering != mastering || previousLight != light {
+            layer.wantsExtendedDynamicRangeContent = edr
+            layer.edrMetadata = edr ? signal.metadata(frame.image) : nil
+            previousTransfer = signal.transfer
+            previousMastering = mastering
+            previousLight = light
+        }
         guard let drawable = layer.nextDrawable(),
               let command = encode(frame, signal, to: drawable.texture, picture: picture, edr: edr) else {
             slots.signal()
             return
         }
         last = frame
+        lock.withLock { lastArrival = frame.arrival }
         let label = signal.label(capable: edr)
         if status != label { status = label; onColor?(label) }
         drawable.addPresentedHandler { [weak self] drawable in
-            guard drawable.presentedTime > 0 else { return }
+            let display = drawable.presentedTime
+            guard display > 0 else { return }
             DispatchQueue.main.async {
-                self?.onPresented?(frame.timestamp, CVPixelBufferGetWidth(frame.image), CVPixelBufferGetHeight(frame.image))
+                guard let self, self.presentation.presented(arrival: frame.arrival, display: display) else { return }
+                self.onPresented?(frame.timestamp, CVPixelBufferGetWidth(frame.image), CVPixelBufferGetHeight(frame.image))
             }
         }
         command.addCompletedHandler { [slots] _ in slots.signal() }

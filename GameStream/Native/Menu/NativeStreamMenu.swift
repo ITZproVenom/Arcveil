@@ -99,7 +99,7 @@ struct NativeStreamMenu: View {
                 ForEach(AppSettings.Quality.allCases) { Text($0.title).tag($0) }
             }
             NativeRange("Bitrate limit", $settings.maxBitrateMbps, 0...50, " Mbps", zero: "Auto")
-            choice("H.264 profile", $prefs.config.profile, ["default","low","normal","high"])
+            choice("H.264 profile", $prefs.config.profile, ["default","low","normal","high","high-profile"])
             Toggle("Prefer HEVC when offered", isOn: $settings.preferHEVC)
             Toggle("Re-request resolution after drops", isOn: $prefs.config.maintainResolution)
             Toggle("Automatic reconnect", isOn: $settings.autoReconnect)
@@ -121,6 +121,19 @@ struct NativeStreamMenu: View {
             Toggle("Game art at launch", isOn: $prefs.config.gameArt)
             Toggle("Queue estimate", isOn: $prefs.config.waitTime)
             Toggle("Loading animation", isOn: $prefs.config.launchAnimation)
+            NavigationLink("Home sections") {
+                Form {
+                    ForEach(NativeConfiguration.sections.indices, id: \.self) { i in
+                        let key = NativeConfiguration.sections[i]
+                        Toggle(NativeConfiguration.sectionLabels[i], isOn: Binding(
+                            get: { !prefs.config.hiddenSections.contains(key) },
+                            set: { visible in
+                                prefs.config.hiddenSections.removeAll { $0 == key }
+                                if !visible { prefs.config.hiddenSections.append(key) }
+                            }))
+                    }
+                }.navigationTitle("Show on Home")
+            }
         }
     }
 
@@ -139,7 +152,7 @@ struct NativeStreamMenu: View {
             NativeRange("Saturation", $prefs.options.saturation, 50...150)
             NativeRange("Contrast", $prefs.options.contrast, 50...150)
             NativeRange("Brightness", $prefs.options.brightness, 50...150)
-            choice("Aspect ratio", $prefs.options.aspect, ["default","fill","stretch","4:3","16:9","16:10","18:9","20:9","21:9","32:9"])
+            choice("Aspect ratio", $prefs.options.aspect, ["default","fill","stretch","3:2","4:3","5:4","16:9","16:10","18:9","20:9","21:9","32:9"])
             choice("Vertical position", $prefs.options.position, ["top","top-half","center","bottom-half","bottom"])
             NativeRange("Frame limit", $prefs.options.fpsLimit, 0...60, " fps", zero: "Display rate")
             Toggle("Apply filters to screenshots", isOn: $prefs.config.filters)
@@ -178,7 +191,8 @@ struct NativeStreamMenu: View {
             }
             Toggle("Hide with physical controller", isOn: $settings.touchAutoOffWithController)
             Toggle("Directional buttons", isOn: $settings.stickAsButtons)
-            choice("Appearance", $prefs.options.touchStyle, ["Classic","High contrast","Monochrome"])
+            choice("Standard layout", $prefs.options.touchStyle, ["Classic","High contrast","White","Muted"])
+            choice("Edited layout", $prefs.options.customTouchStyle, ["Classic","High contrast","White","Muted"])
             LabeledContent("Opacity") { Slider(value: $opacity, in: 0.25...1, step: 0.05) }
         }
     }

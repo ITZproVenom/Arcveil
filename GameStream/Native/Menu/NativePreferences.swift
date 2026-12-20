@@ -54,7 +54,8 @@ struct NativeOptions: Codable, Equatable {
                           "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Xbox"]
     static let actions = ["Menu", "Statistics", "Screenshot", "Volume up", "Volume down", "Mute", "Microphone", "Guide", "Video", "Keyboard"]
     static let metrics = ["Clock", "Play time", "Battery", "Ping", "Jitter", "Resolution", "FPS", "Bitrate",
-                          "Decode", "Packets lost", "Frames lost", "Received", "Sent", "Codec", "Dynamic range"]
+                          "Decode", "Packets lost", "Frames lost", "Received", "Sent", "Codec", "Dynamic range",
+                          "Displayed FPS", "Render p95", "Replaced frames"]
     var sharpness = 0, saturation = 100, contrast = 100, brightness = 100
     var cas = false, quality = false
     var aspect = "default", position = "center", fpsLimit = 0
@@ -67,7 +68,7 @@ struct NativeOptions: Codable, Equatable {
     var presetIDs = [0,0,0,0]
     var keyboard = "Automatic", cursorSensitivity = 100, scrollX = 100, scrollY = 100
     var keyPreset = 0, secondKeyPreset = -1
-    var touchStyle = "Classic"
+    var touchStyle = "Classic", customTouchStyle = "Classic"
 
     var picture: NativePicture {
         NativePicture(sharpness: sharpness, saturation: saturation, brightness: brightness, contrast: contrast,
@@ -87,7 +88,7 @@ struct NativeOptions: Codable, Equatable {
         if let v = row["video.processing.mode"] as? String { quality = v == "quality" }
         let limit = number("video.maxFps", 0...60, fpsLimit)
         fpsLimit = limit == 60 ? 0 : limit
-        if let ratio = row["video.ratio"] as? String, ratio.count < 16 { aspect = ratio }
+        if let ratio = row["video.ratio"] as? String, ratio.count < 16 { aspect = ratio == "fill" ? "stretch" : ratio }
         if let value = row["video.position"] as? String, value.count < 20 { position = value }
         gain = number("audio.volume", 0...600, gain)
         hud = row["stats.showWhenPlaying"] as? Bool ?? hud
@@ -120,6 +121,9 @@ struct NativeConfiguration: Codable, Equatable {
     var region = "default", locale = "default", profile = "default"
     var ipv6 = false, maintainResolution = false, booster = false, filters = false, microphone = false
     var gameArt = true, waitTime = true, launchAnimation = true, controllerLabel = true, compactMenu = false
+    static let sections = ["saved","taste","recent","free","coop","rated","genre","mix","activity"]
+    static let sectionLabels = ["My games","For you","Recent releases","Free streams","Team up","Highly rated","Genres","Wild cards","Activity"]
+    var hiddenSections: [String] = []
     var gameBar = "Top right"
     var cardWait = false, highResolutionArt = false
     var imported = false
@@ -131,6 +135,9 @@ struct NativeConfiguration: Codable, Equatable {
             if language.range(of: #"^[a-z]{2}-[A-Z]{2}\z"#, options: .regularExpression) != nil { locale = language }
             if let name = global["server.region"] as? String, !name.isEmpty, name.count <= 64 { region = name }
             gameBar = ["bottom-left":"Bottom left","bottom-right":"Bottom right","off":"Hidden"][global["gameBar.position"] as? String ?? ""] ?? gameBar
+            let styles = ["default":"Classic","muted":"Muted","white":"White"]
+            options.touchStyle = styles[global["touchController.style.standard"] as? String ?? ""] ?? options.touchStyle
+            options.customTouchStyle = styles[global["touchController.style.custom"] as? String ?? ""] ?? options.customTouchStyle
             cardWait = global["ui.gameCard.waitTime.show"] as? Bool ?? cardWait
             if global["mkb.enabled"] as? Bool == true { options.keyboard = "Virtual pad" }
             else { options.keyboard = ["on":"Native","off":"Off"][global["nativeMkb.mode"] as? String ?? ""] ?? options.keyboard }

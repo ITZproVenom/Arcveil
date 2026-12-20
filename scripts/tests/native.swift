@@ -130,6 +130,15 @@ struct NativeTests {
         }
         var pacer = NativeFramePacer()
         precondition((0..<60).filter { pacer.admit(at: Double($0)/60, limit: 50) }.count == 50)
+        var display = NativePresentationTracker()
+        for i in 0..<20 {
+            let time = Double(i)/20
+            precondition(display.presented(arrival: time, display: time + Double(i)/1000))
+        }
+        precondition(!display.presented(arrival: 0.95, display: 0.99))
+        let report = display.report(at: 1)
+        precondition(report.fps == 20 && report.p95 == 18)
+        precondition(display.report(at: 2).p95 == nil)
         var picture = NativePicture()
         picture.position = "bottom"
         let area = picture.viewport(source: CGSize(width:16,height:9), target: CGSize(width:320,height:240))

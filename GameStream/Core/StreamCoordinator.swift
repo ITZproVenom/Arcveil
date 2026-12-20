@@ -10,6 +10,9 @@ struct StreamStats: Equatable, Sendable {
     var jitterMs = 0
     var packetsLost = 0
     var framesDropped = 0
+    var presentedFPS = 0
+    var renderP95ms: Int?
+    var framesReplaced = 0
     var decodeMs = 0
     var width = 0
     var height = 0

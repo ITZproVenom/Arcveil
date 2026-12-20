@@ -302,7 +302,9 @@ final class NativePeer: NSObject {
             result.fps = Int(number("framesPerSecond").rounded())
             result.jitterMs = Int(number("jitter") * 1000)
             result.packetsLost = Int(number("packetsLost"))
-            result.framesDropped = Int(number("framesDropped")) + renderer.replacedFrames
+            result.framesDropped = Int(number("framesDropped"))
+            result.framesReplaced = renderer.replacedFrames
+            (result.presentedFPS, result.renderP95ms) = renderer.report(at: now)
             let bytes = number("bytesReceived"), frames = number("framesDecoded"), decode = number("totalDecodeTime")
             if let previous = lastStats, now > previous.time {
                 result.sampleSeconds = now - previous.time

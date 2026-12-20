@@ -164,6 +164,7 @@ private struct XboxVerification: UIViewControllerRepresentable {
 
 /// Shown instead of the app when there is no usable Xbox session.
 struct WelcomeView: View {
+    @State private var nativeMenu = false
     @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
@@ -228,7 +229,11 @@ struct WelcomeView: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.bordered)
                         }
-                        NativeVideoCheckButton()
+                        HStack(spacing: 18) {
+                            NativeVideoCheckButton()
+                            Button("Stream settings") { nativeMenu = true }
+                                .sheet(isPresented: $nativeMenu) { NativeStreamMenu() }
+                        }.font(.callout)
                         if NativeXboxAuth.shared.isConfigured {
                             Button(auth.usesNative ? "Use the web player" : "Use native streaming beta") {
                                 Task { await auth.chooseNative(!auth.usesNative) }

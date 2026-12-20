@@ -38,6 +38,8 @@
 
 ### iOS
 
+For the opt-in development build, see [Native streaming and SDR/HDR testing](docs/NATIVE-PLAYER.md).
+
 Download the IPA, sign and install using a compatible sideloading method (such as AltStore or Sideloadly), then sign in to Xbox. The iOS beta requires iOS 26 or later. GitHub Actions artifacts are ZIP archives; the release links above provide the actual IPA.
 
 ### Android

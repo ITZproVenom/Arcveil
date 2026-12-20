@@ -81,6 +81,32 @@ struct NativeFramePacer {
     }
 }
 
+/// Monotonic time from WebRTC handing off a decoded buffer to Metal's
+/// presentation notification. It excludes network, input and decode time.
+struct NativePresentationTracker {
+    private var delays: [Double] = []
+    private var start: Double?
+    private var lastArrival: Double?
+    mutating func presented(arrival: Double, display: Double) -> Bool {
+        guard display >= arrival, arrival.isFinite, display.isFinite,
+              arrival > (lastArrival ?? -.infinity) else { return false }
+        lastArrival = arrival
+        if start == nil { start = display }
+        if delays.count < 512 { delays.append((display-arrival)*1000) }
+        return true
+    }
+
+    mutating func report(at now: Double) -> (fps: Int, p95: Int?) {
+        let elapsed = now - (start ?? now)
+        guard elapsed > 0.25 else { return (0, nil) }
+        defer { delays.removeAll(keepingCapacity: true); start = now }
+        guard !delays.isEmpty else { return (0,nil) }
+        let sorted = delays.sorted()
+        let index = Int(ceil(Double(sorted.count)*0.95))-1
+        return (Int((Double(delays.count)/elapsed).rounded()), Int(min(60000,sorted[index]).rounded()))
+    }
+}
+
 /// libwebrtc depacketizes HEVC to Annex B. Core Media takes a configuration and
 /// a sample of big-endian length-prefixed NAL units. Keep both kinds of SEI.
 struct NativeHEVCFrame {

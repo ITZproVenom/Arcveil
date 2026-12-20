@@ -37,9 +37,8 @@ private struct NativeSessionView: View {
                         .accessibilityAction { session.menuOpen = true }
                 }
                 if bridge.virtualControlsEnabled {
-                    StreamTouchControls(bridge: bridge, editing: $session.editingPad)
-                        .saturation(prefs.options.touchStyle == "Monochrome" ? 0 : 1)
-                        .contrast(prefs.options.touchStyle == "High contrast" ? 1.5 : 1)
+                    StreamTouchControls(bridge: bridge, editing: $session.editingPad,
+                                        style: prefs.options.touchStyle, editedStyle: prefs.options.customTouchStyle)
                 }
                 if !session.editingPad { overlay }
             } else {
@@ -208,6 +207,9 @@ private struct NativeHUD: View {
         case "Received": return "↓ \(s.bytesReceived/1_000_000) MB"
         case "Sent": return "↑ \(s.bytesSent/1_000_000) MB"
         case "Codec": return s.codec
+        case "Displayed FPS": return "Display \(s.presentedFPS) fps"
+        case "Render p95": return s.renderP95ms.map { "Render p95 \($0) ms" } ?? "Render —"
+        case "Replaced frames": return "Replaced \(s.framesReplaced)"
         default: return signal
         }
     }
