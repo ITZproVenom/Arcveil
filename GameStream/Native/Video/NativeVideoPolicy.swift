@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 struct NativePicture: Equatable, Sendable {
     var sharpness = 0
@@ -32,8 +35,8 @@ struct NativePicture: Equatable, Sendable {
         case "bottom": align = 1
         default: align = 0.5
         }
-        return CGRect(x: (target.width - size.width) / 2, y: (target.height - size.height) * align,
-                      width: size.width, height: size.height)
+        let origin = CGPoint(x: (target.width - size.width) * 0.5, y: (target.height - size.height) * align)
+        return CGRect(origin: origin, size: size)
     }
 }
 
