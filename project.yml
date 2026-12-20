@@ -5,10 +5,17 @@ options:
     iOS: "26.0"
   xcodeVersion: "26"
 
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 159.0.0
+
 targets:
   GameStream:
     type: application
     platform: iOS
+    dependencies:
+      - package: WebRTC
     sources:
       # The whole folder, deliberately. 1.x listed files one by one, which let
       # forty source files drift out of the build while still living in the
@@ -43,7 +50,11 @@ targets:
         NSMicrophoneUsageDescription: "Used for in-game voice chat and for recording your voice over clips."
         NSLocalNetworkUsageDescription: "Used to reach Xbox Cloud Gaming servers on your network."
         NSPhotoLibraryAddUsageDescription: "Used to save screenshots and clips of your stream."
+        ArcveilMicrosoftClientID: "$(ARCVEIL_MICROSOFT_CLIENT_ID)"
         CFBundleURLTypes:
+          - CFBundleURLName: com.arcveil.app.auth
+            CFBundleURLSchemes:
+              - com.arcveil.app.auth
           - CFBundleURLName: com.arcveil.app
             CFBundleURLSchemes:
               - gamestream

@@ -44,3 +44,9 @@ GameStream uses and integrates with open-source projects and platform technologi
 GameStream started as a small cloud-gaming client and has grown through many iterations of UI, streaming, controller, catalog, and stability work.
 
 **Made with ♥ by Bestin.**
+
+## Native iOS player
+
+- [iGreenLight](https://github.com/andreencar/iGreenLight/tree/368b55f145705cddddf900bf67e78dba8738e2b7) by Andre Encarnacao, MIT. The session protocol, channel handling and VideoToolbox decoder adapt this work. See [the bundled notice](GameStream/Resources/iGreenLight-LICENSE.txt).
+- [Starfold](https://github.com/JarvanSun/Starfold/tree/6a72044240a8e47307280651867976297011bc5f) for documentation of the Xbox streaming protocol.
+- [WebRTC](https://webrtc.org/), distributed by [stasel/WebRTC](https://github.com/stasel/WebRTC/releases/tag/159.0.0).

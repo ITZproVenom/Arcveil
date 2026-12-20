@@ -1,6 +1,6 @@
 import Foundation
 
-/// No credentials are persisted by Arcveil. These are public routing and freshness checks.
+/// Public routing and freshness checks for the web account.
 enum XboxSessionPolicy {
     static let microsoft = URL(string: "https://login.live.com/")!
     static let pairing = URL(string: "https://play.xbox.com/auth/device-code")!
