@@ -16,6 +16,8 @@ struct StreamStats: Equatable, Sendable {
     var codec = ""
     var sampleSeconds: Double = 0
     var powerEfficientDecoder: Bool?
+    var bytesReceived: UInt64 = 0
+    var bytesSent: UInt64 = 0
 
     var decoderEfficiency: String {
         guard let powerEfficientDecoder else { return "Not reported" }
