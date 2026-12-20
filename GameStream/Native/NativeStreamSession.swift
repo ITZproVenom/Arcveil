@@ -100,8 +100,8 @@ final class NativeStreamSession: ObservableObject {
         api.onQueue = { [weak self] seconds in
             guard let self, self.open else { return }
             self.queueSeconds = seconds
-            CloudServers.shared.recordWait(seconds: seconds, for: region.name)
-            self.owner.reportQueueWait(seconds: seconds)
+            if let seconds { CloudServers.shared.recordWait(seconds: seconds, for: region.name) }
+            self.owner.reportQueueWait(seconds: seconds ?? 1800)
         }
         status = "Preparing your cloud console…"
         let locale = prefs.config.locale == "default" ? Locale.preferredLanguages.first ?? "en-US" : prefs.config.locale

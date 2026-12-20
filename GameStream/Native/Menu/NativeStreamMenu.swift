@@ -16,6 +16,7 @@ struct NativeBetaControls: View {
         Button { menu = true } label: {
             Label("Native stream settings", systemImage: "slider.horizontal.3")
         }.sheet(isPresented: $menu) { NativeStreamMenu() }
+        NativeVideoCheckButton()
     }
 }
 

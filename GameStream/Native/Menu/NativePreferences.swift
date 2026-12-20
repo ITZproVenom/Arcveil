@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(Combine)
+#if canImport(UIKit)
 import Combine
 #endif
 
@@ -129,7 +129,7 @@ struct NativeConfiguration: Codable, Equatable {
     }
 }
 
-#if canImport(Combine)
+#if canImport(UIKit)
 @MainActor
 final class NativePreferences: ObservableObject {
     static let shared = NativePreferences()

@@ -27,10 +27,14 @@ struct NativeCloudTitle {
     let touch: Bool
     let mouse: Bool
 
+    static func validID(_ value: String) -> Bool {
+        value.utf8.count <= 180 && value.range(of: #"^[a-zA-Z0-9][a-zA-Z0-9_.-]*\z"#, options: .regularExpression) != nil
+    }
+
     init?(_ row: [String: Any]) {
         guard let details = row["details"] as? [String: Any],
               let product = details["productId"] as? String, !product.isEmpty,
-              let id = row["titleId"] as? String, !id.isEmpty else { return nil }
+              let id = row["titleId"] as? String, Self.validID(id) else { return nil }
         productID = product.uppercased()
         titleID = id
         name = details["name"] as? String ?? product
@@ -64,7 +68,7 @@ final class XboxStreamingAPI {
     private var stopped = false
     private var interval = 20
     private var offerIndex = 0
-    var onQueue: ((Int) -> Void)?
+    var onQueue: ((Int?) -> Void)?
     var onStage: ((String) -> Void)?
     private let device: String
 
@@ -81,6 +85,10 @@ final class XboxStreamingAPI {
 
     /// Session identifiers are data. Never follow a service-supplied URL to a different origin.
     static func sessionURL(_ path: String, root: URL) throws -> URL {
+        guard NativeRegion.trustedURL(root.absoluteString) != nil, !path.contains(".."),
+              !path.contains("%"), !path.contains("\\"), !path.contains(where: { $0.isWhitespace }) else {
+            throw CloudFailure.invalid
+        }
         let url = URL(string: path, relativeTo: root)?.absoluteURL
         guard let url, url.scheme == root.scheme, url.host == root.host, url.port == root.port,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
@@ -132,7 +140,7 @@ final class XboxStreamingAPI {
     }
 
     func start(titleID: String, locale: String, transfer: () async throws -> String) async throws {
-        guard session == nil else { throw CloudFailure.invalid }
+        guard session == nil, NativeCloudTitle.validID(titleID) else { throw CloudFailure.invalid }
         let settings: JSON = ["nanoVersion": "V3;WebrtcTransport.dll", "enableOptionalDataCollection": false,
             "enableTextToSpeech": false, "highContrast": 0, "locale": locale, "useIceConnection": false,
             "timezoneOffsetMinutes": TimeZone.current.secondsFromGMT() / 60, "sdkType": "web", "osName": "iOS"]
@@ -156,7 +164,8 @@ final class XboxStreamingAPI {
                     onStage?("Waiting for a cloud console…")
                     let waitURL = root.appendingPathComponent("v1/waittime").appendingPathComponent(titleID)
                     let wait = try? await request("GET", waitURL)
-                    onQueue?(wait?["estimatedTotalWaitTimeInSeconds"] as? Int ?? 1800)
+                    let seconds = wait?["estimatedTotalWaitTimeInSeconds"] as? Int
+                    onQueue?(seconds.flatMap { (0...86400).contains($0) ? $0 : nil })
                 }
             case "ReadyToConnect":
                 if !connected {

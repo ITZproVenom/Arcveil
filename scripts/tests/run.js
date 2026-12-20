@@ -210,6 +210,18 @@ try {
     console.log('FAIL redaction or release swap checks');
     console.log(String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''));
 }
+try {
+    const native = path.join(outdir, 'native-player');
+    const files = ['Auth/NativeAuthProtocol', 'Cloud/XboxStreamingAPI', 'Input/NativePadState',
+                   'RTC/NativeRTCProtocol', 'Video/NativeVideoPolicy', 'Menu/NativePreferences'];
+    run('swiftc', [...files.map(f => path.join(root, 'GameStream', 'Native', f + '.swift')),
+                   path.join(root, 'scripts', 'tests', 'native.swift'), '-o', native]);
+    console.log(run(native, []).trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL native player checks');
+    console.log(String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''));
+}
 fs.rmSync(outdir, { recursive: true, force: true });
 console.log('\n' + (failed ? failed + ' failed' : 'everything passed'));
 process.exit(failed ? 1 : 0);

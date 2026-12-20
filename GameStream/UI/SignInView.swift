@@ -228,6 +228,7 @@ struct WelcomeView: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.bordered)
                         }
+                        NativeVideoCheckButton()
                         if NativeXboxAuth.shared.isConfigured {
                             Button(auth.usesNative ? "Use the web player" : "Use native streaming beta") {
                                 Task { await auth.chooseNative(!auth.usesNative) }
