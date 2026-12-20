@@ -158,7 +158,7 @@ final class NativeXboxAuth: NSObject, ASWebAuthenticationPresentationContextProv
         if !force, let cached, cached.expires.timeIntervalSinceNow > 120 { return cached }
         let id = generation
         let service = try api()
-        let job = Task { () throws -> NativeLogin in
+        pending = Task { () throws -> NativeLogin in
             let tokens = try await service.renew(read())
             guard id == generation else { throw CancellationError() }
             if let replacement = tokens.refresh_token { try save(replacement) }
@@ -167,9 +167,9 @@ final class NativeXboxAuth: NSObject, ASWebAuthenticationPresentationContextProv
             cached = login
             return login
         }
-        pending = job
-        defer { if id == generation { pending = nil } }
-        return try await job.value
+        guard let pending else { throw CancellationError() }
+        defer { if id == generation { self.pending = nil } }
+        return try await pending.value
     }
 
     func transferToken() async throws -> String {

@@ -70,15 +70,16 @@ private struct NativeSessionView: View {
             if value != .playing { session.menuOpen = false }
         }
         .onChange(of: session.menuOpen) { _, visible in
+            guard stream.nativeSession === session else { return }
             recorder.setOverlayVisible(visible)
             if visible {
                 bridge.clearTouchInput()
-                bridge.nativeInput?.stop()
+                bridge.nativeInput?.stop(keepSlots: true)
             } else if phase == .active { bridge.nativeInput?.start() }
         }
         .onChange(of: phase) { _, value in
             if value != .active { bridge.clearTouchInput() }
-            if value == .active && session.menuOpen { bridge.nativeInput?.stop() }
+            if value == .active && session.menuOpen { bridge.nativeInput?.stop(keepSlots: true) }
         }
         .onChange(of: prefs.config) { _, _ in session.apply() }
         .onChange(of: prefs.options.hud) { _, value in stream.showsStatistics = value }

@@ -38,14 +38,17 @@ final class NativeInput {
     }
 
     func start() {
-        stop()
+        stop(keepSlots: true)
         guard UIApplication.shared.applicationState == .active, StreamCoordinator.shared.nativeSession?.menuOpen != true else { return }
         active = true
         devices = Array(GCController.controllers().filter { $0.extendedGamepad != nil }.prefix(4))
         for device in devices {
             device.extendedGamepad?.valueChangedHandler = { [weak self] pad, input in
                 let analog = input === pad.leftThumbstick || input === pad.rightThumbstick
-                Task { @MainActor in self?.changed(analog) }
+                // Read button edges on the event queue before a short press
+                // can be replaced by a release in the same run-loop turn.
+                if Thread.isMainThread { MainActor.assumeIsolated { self?.changed(analog) } }
+                else { Task { @MainActor in self?.changed(analog) } }
             }
         }
         for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect, .GCMouseDidConnect, .GCMouseDidDisconnect] {
@@ -78,7 +81,9 @@ final class NativeInput {
         update(force: true)
     }
 
-    func stop() {
+    /// Opening the menu releases held input without reporting a physical
+    /// disconnect. A reconnect or a real detach still withdraws each slot.
+    func stop(keepSlots: Bool = false) {
         active = false
         pending?.cancel()
         pending = nil
@@ -96,8 +101,13 @@ final class NativeInput {
         mouse?.rightButton?.pressedChangedHandler = nil
         mouse?.middleButton?.pressedChangedHandler = nil
         releaseKeys()
-        for (slot, state) in last where state.connected { peer.sendPad(NativePadState(slot: slot, connected: false)) }
-        last = [:]
+        var retained: [Int: NativePadState] = [:]
+        for (slot, state) in last where state.connected {
+            let neutral = NativePadState(slot: slot, connected: keepSlots)
+            if state != neutral { peer.sendPad(neutral) }
+            if keepSlots { retained[slot] = neutral }
+        }
+        last = retained
         lastButtons = [:]
         devices = []
     }

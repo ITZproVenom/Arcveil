@@ -105,7 +105,9 @@ struct NativeAuthProtocol {
         return code
     }
 
-    struct Tokens: Decodable {
+    struct Tokens: Decodable, CustomStringConvertible, CustomDebugStringConvertible {
+        var description: String { "Microsoft tokens (redacted)" }
+        var debugDescription: String { description }
         let access_token: String
         let refresh_token: String?
     }

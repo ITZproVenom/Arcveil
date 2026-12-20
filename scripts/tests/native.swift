@@ -60,6 +60,7 @@ struct NativeTests {
         let url = try api.authorizationURL(challenge: "s256", state: "a+b")
         precondition(url.absoluteString.contains("code_challenge_method=S256") && url.absoluteString.contains("state=a%2Bb"))
         let token = try await api.exchange(code: code, verifier: "test")
+        precondition(!String(reflecting: token).contains(token.access_token))
         let login = try await api.login(access: token.access_token)
         precondition(login.gamertag == "Fixture" && login.regions.count == 1)
         precondition(!String(reflecting: login).contains(login.token))

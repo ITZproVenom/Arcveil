@@ -82,7 +82,7 @@ struct GameStreamApp: App {
     private var siteCatalog: some View {
         if auth.state.isSignedIn, !stream.phase.isActive {
             if auth.usesNative {
-                Color.clear.frame(width: 1, height: 1)
+                Color.clear.allowsHitTesting(false).accessibilityHidden(true)
                     .task(id: settings.catalogRegion) { await auth.nativeCatalog() }
             } else {
             let region = settings.catalogRegion
