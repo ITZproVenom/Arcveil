@@ -37,6 +37,11 @@ enum StreamCapture {
     }
 
     static func capture() async -> Outcome {
+        if let session = StreamCoordinator.shared.nativeSession {
+            guard let image = await session.renderer.snapshot(filtered: NativePreferences.shared.config.filters),
+                  let data = image.pngData(), let cg = image.cgImage else { return .failed("no decoded frame") }
+            return await save(data, width: cg.width, height: cg.height, method: "Native SDR PNG")
+        }
         guard XboxWebView.Registry.shared.streamView != nil else {
             return .failed("no stream is running")
         }
@@ -54,13 +59,17 @@ enum StreamCapture {
             return .failed("the frame could not be read")
         }
 
+        let width = payload["width"] as? Int ?? Int(image.size.width)
+        let height = payload["height"] as? Int ?? Int(image.size.height)
+
+        return await save(data, width: width, height: height, method: payload["method"] as? String ?? "")
+    }
+
+    private static func save(_ data: Data, width: Int, height: Int, method: String) async -> Outcome {
         let status = await withCheckedContinuation { continuation in
             PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
         }
         guard status == .authorized || status == .limited else { return .denied }
-
-        let width = payload["width"] as? Int ?? Int(image.size.width)
-        let height = payload["height"] as? Int ?? Int(image.size.height)
 
         do {
             try await PHPhotoLibrary.shared().performChanges {
@@ -71,7 +80,7 @@ enum StreamCapture {
             }
             AppLog.shared.info("capture", "saved a \(width)×\(height) frame")
             return .saved(width: width, height: height,
-                          method: payload["method"] as? String ?? "")
+                          method: method)
         } catch {
             return .failed(error.localizedDescription)
         }

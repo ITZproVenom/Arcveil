@@ -201,6 +201,28 @@ final class StreamCoordinator: ObservableObject {
 
     private init() {}
 
+    @Published private(set) var nativeSession: NativeStreamSession?
+    private func startNative(_ game: Game) {
+        let session = NativeStreamSession(game: game, regionName: CloudServers.shared.chosen)
+        nativeSession = session
+        connectStage = .connecting
+        session.start()
+    }
+
+    func nativeNeedsLogin(_ session: NativeStreamSession) {
+        guard nativeSession === session else { return }
+        session.stop()
+        XboxAuth.shared.requireRenewal()
+        requestSignIn()
+    }
+
+    func nativeFailure(_ session: NativeStreamSession, _ detail: String) {
+        guard nativeSession === session else { return }
+        if deferForClip({ [weak self] in self?.nativeFailure(session, detail) }) { return }
+        session.stop()
+        streamFailed(message: detail)
+    }
+
     private(set) var usesLegacyBetterXCloud = false
     private(set) var nativePlayerOnly = false
     var usesFullMenu: Bool { usesLegacyBetterXCloud || !nativePlayerOnly }
@@ -234,6 +256,8 @@ final class StreamCoordinator: ObservableObject {
     /// Starts a game, on the server the player chose.
     func launch(_ game: Game, on server: CloudServer?) {
         if deferForClip({ [weak self] in self?.launch(game, on: server) }) { return }
+        nativeSession?.stop()
+        nativeSession = nil
         if self.game != nil {
             recordFinishedSession()
             SessionGuard.shared.end()
@@ -274,7 +298,7 @@ final class StreamCoordinator: ObservableObject {
         needsSignIn = false
         log.info("stream", "launching \(game.title) (\(game.id))")
         nativePlayerOnly = UserDefaults.standard.bool(forKey: "arcveil.nativePlayerOnly")
-        usesLegacyBetterXCloud = AppSettings.shared.legacyBetterXCloud
+        usesLegacyBetterXCloud = !XboxAuth.shared.usesNative && AppSettings.shared.legacyBetterXCloud
         self.game = game
         resolution = ""
         launchRequestedAt = Date()
@@ -288,7 +312,10 @@ final class StreamCoordinator: ObservableObject {
         resetSessionMetrics()
         GamepadBridge.shared.beginSession()
         SessionGuard.shared.begin()
-        if XboxAuth.shared.shouldCheckBeforePlay {
+        if XboxAuth.shared.usesNative {
+            startWatchdog()
+            startNative(game)
+        } else if XboxAuth.shared.shouldCheckBeforePlay {
             checkSession(rejected: XboxAuth.shared.renewalRequired)
         } else {
             startWatchdog()
@@ -371,6 +398,7 @@ final class StreamCoordinator: ObservableObject {
         guard let game else { return }
         pausePlayClock()
         launchRequestedAt = Date()
+        nativeSession?.stop()
         log.info("stream", "retrying \(game.title)")
         checkingSession = false
         if resettingBudget { reconnectAttempts = 0 }
@@ -389,6 +417,7 @@ final class StreamCoordinator: ObservableObject {
         connectStage = .launching
         reloadToken &+= 1
         startWatchdog()
+        if XboxAuth.shared.usesNative { startNative(game) }
     }
 
     /// Leaves the stream and writes the session into Activity.
@@ -409,6 +438,8 @@ final class StreamCoordinator: ObservableObject {
         // Recording finalization has completed before we release the page.
         // The player webview is kept alive across presentations, so this is
         // the point where the page has to actually be shut down.
+        nativeSession?.stop()
+        nativeSession = nil
         GamepadBridge.shared.endSession()
         XboxWebView.Registry.shared.release()
         UIApplication.shared.isIdleTimerDisabled = AppSettings.shared.keepAwake
@@ -446,6 +477,11 @@ final class StreamCoordinator: ObservableObject {
     /// own quit is the only way to end it deliberately.
     func quitGame() {
         if deferForClip({ [weak self] in self?.quitGame() }) { return }
+        if let nativeSession {
+            nativeSession.stop(quit: true)
+            exit()
+            return
+        }
         log.info("stream", "quitting the game")
         XboxWebView.Registry.shared.run(
             "window.__gsCommand && window.__gsCommand('quit');"
@@ -857,6 +893,7 @@ final class StreamCoordinator: ObservableObject {
 
     /// Presses the site's Xbox guide button.
     func pressGuide() {
+        if let nativeSession { nativeSession.perform("Guide"); return }
         log.info("stream", "pressing the Xbox guide")
         XboxWebView.Registry.shared.run(
             "window.__gsCommand ? '' : 'the command bridge is not installed on this page';"
@@ -886,7 +923,8 @@ final class StreamCoordinator: ObservableObject {
 
     func streamFailed(message: String) {
         guard !clipTransitionPending, !checkingSession else { return }
-        if phase.isConnecting && reconnectTask == nil && XboxSessionPolicy.asksForLogin(message) {
+        nativeSession?.stop()
+        if nativeSession == nil && phase.isConnecting && reconnectTask == nil && XboxSessionPolicy.asksForLogin(message) {
             checkSession(rejected: true)
             return
         }

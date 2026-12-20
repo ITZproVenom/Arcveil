@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchView: View {
     @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
+    @EnvironmentObject private var auth: XboxAuth
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var settings: AppSettings
     @Environment(\.gameStreamSessionActive) private var playing
@@ -231,7 +232,11 @@ struct SearchView: View {
 
     private var liveStatus: some View {
         HStack(spacing: 8) {
-            if live.request != nil {
+            if auth.usesNative {
+                Label("Xbox cloud catalog", systemImage: "icloud")
+                Spacer()
+                Button("Refresh") { Task { await auth.nativeCatalog() } }
+            } else if live.request != nil {
                 ProgressView().controlSize(.small)
                 Text("Checking Xbox…")
                 Spacer()
@@ -247,7 +252,7 @@ struct SearchView: View {
     }
 
     @ViewBuilder private var livePage: some View {
-        if active, let request = live.request, live.term == term {
+        if !auth.usesNative, active, let request = live.request, live.term == term {
             XboxWebView(role: .searchResults, url: request.url, reloadToken: 0,
                         onSearchResults: { url, games, status, message in
                 guard active, live.term == term, live.request?.id == request.id else { return }
@@ -293,7 +298,7 @@ struct SearchView: View {
         guard !value.isEmpty, navigator.tab == .search, !playing else { return }
         SearchHistory.shared.record(value)
         guard directTarget == nil else { live.reset(); return }
-        live.start(value)
+        if !auth.usesNative { live.start(value) }
     }
 
     private func refocus() async {
@@ -327,7 +332,7 @@ struct SearchView: View {
         page = Results(input: key, games: games)
         // Explicit submit always reaches Xbox. Avoid spinning up a WebView
         // for an exact local title or for a user browsing a filtered list.
-        guard key.term.count >= 2, live.term != key.term, !browsing,
+        guard !auth.usesNative, key.term.count >= 2, live.term != key.term, !browsing,
               games.first?.title.caseInsensitiveCompare(key.term) != .orderedSame else { return }
         do { try await Task.sleep(for: .milliseconds(805)) } catch { return }
         guard !Task.isCancelled, work == job, live.term != key.term, active else { return }

@@ -135,8 +135,90 @@ final class XboxAuth: NSObject, ObservableObject {
         Self.probeCandidates[min(probeIndex, Self.probeCandidates.count - 1)]
     }
 
+    @Published private(set) var usesNative = false
+    private var nativeSignInRunning = false
+    private static let modeKey = "arcveil.experimental.nativeStreaming"
+
     private override init() {
         super.init()
+        usesNative = NativeXboxAuth.shared.isConfigured && UserDefaults.standard.bool(forKey: Self.modeKey)
+    }
+
+    func chooseNative(_ enabled: Bool) async {
+        guard !StreamCoordinator.shared.phase.isActive, !nativeSignInRunning, !signingOut,
+              !enabled || NativeXboxAuth.shared.isConfigured, enabled != usesNative else { return }
+        authGeneration &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        endWatching()
+        probeView?.stopLoading()
+        probeView?.navigationDelegate = nil
+        probeView?.removeFromSuperview()
+        probeView = nil
+        finishProbeLoad(success: false, detail: "player switched")
+        probeLoaded = false
+        NativeXboxAuth.shared.reset()
+        CloudCatalogue.shared.reset()
+        CloudServers.shared.reset()
+        NetworkCheck.shared.resetRegion()
+        lastCheck = nil
+        renewalRequired = false
+        tokenSource = ""
+        tokenExpires = ""
+        lastError = nil
+        isChecking = false
+        apply(.unknown)
+        usesNative = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.modeKey)
+        await refresh(reason: "player switched")
+    }
+
+    private func accept(_ login: NativeLogin) {
+        lastCheck = Date()
+        lastError = nil
+        tokenExpires = ISO8601DateFormatter().string(from: login.expires)
+        tokenSource = "Native Xbox cloud"
+        renewalRequired = false
+        let entries: [[String: Any]] = login.regions.map {
+            ["name": $0.name, "baseUri": $0.baseURL.absoluteString, "isDefault": $0.isDefault]
+        }
+        CloudServers.shared.absorb(entries)
+        apply(.signedIn(gamertag: login.gamertag))
+    }
+
+    func nativeSignIn() async {
+        guard usesNative, !isChecking, !nativeSignInRunning else { return }
+        nativeSignInRunning = true
+        isChecking = true
+        lastError = nil
+        defer { isChecking = false; nativeSignInRunning = false }
+        let generation = authGeneration
+        do {
+            let login = try await NativeXboxAuth.shared.signIn()
+            guard generation == authGeneration else { return }
+            accept(login)
+            StreamCoordinator.shared.resumeAfterSignIn()
+        } catch {
+            if generation == authGeneration {
+                lastError = (error as? NativeAuthError)?.errorDescription ?? "Sign-in cancelled."
+            }
+        }
+    }
+
+    func nativeCatalog() async {
+        let generation = authGeneration
+        guard usesNative, state.isSignedIn else { return }
+        do {
+            let login = try await NativeXboxAuth.shared.refresh()
+            let region = try login.region(named: NativePreferences.shared.config.region)
+            let titles = try await XboxStreamingAPI.native(login, region).titles()
+            guard generation == authGeneration, !Task.isCancelled else { return }
+            CloudCatalogue.shared.absorb(titles.map { Game(id: $0.productID, title: $0.name) })
+        } catch {
+            if generation == authGeneration && !Task.isCancelled {
+                log.warn("catalog", "Cloud titles unavailable. Keeping local catalog.")
+            }
+        }
     }
 
     // MARK: - Shared configuration
@@ -172,7 +254,7 @@ final class XboxAuth: NSObject, ObservableObject {
     /// continuation slot collide.
     @discardableResult
     func refresh(reason: String) async -> State {
-        guard !signingOut else { return state }
+        guard !nativeSignInRunning, !signingOut else { return state }
         if let existing = refreshTask {
             log.debug("auth", "joining the check already running (\(reason))")
             return await existing.value
@@ -193,6 +275,20 @@ final class XboxAuth: NSObject, ObservableObject {
         isChecking = true
         defer { if generation == authGeneration { isChecking = false } }
         log.debug("auth", "checking (\(reason))")
+
+        if usesNative {
+            do {
+                let login = try await NativeXboxAuth.shared.refresh()
+                guard generation == authGeneration else { return state }
+                accept(login)
+            } catch {
+                guard generation == authGeneration else { return state }
+                let issue = error as? NativeAuthError
+                lastError = issue == .signInRequired ? nil : issue?.errorDescription
+                if !state.isSignedIn || issue == .signInRequired { apply(.signedOut) }
+            }
+            return state
+        }
 
         // A loaded Play document can be days old. Let the official site use
         // its persistent sign-in state before deciding the session is gone.
@@ -385,6 +481,15 @@ final class XboxAuth: NSObject, ObservableObject {
         tokenSource = ""
         tokenExpires = ""
 
+        if usesNative {
+            do {
+                try NativeXboxAuth.shared.signOut()
+                lastError = nil
+            } catch { lastError = "Could not clear the saved account. Unlock the device and retry." }
+            CloudCatalogue.shared.reset()
+            apply(.signedOut)
+            return
+        }
         let store = WKWebsiteDataStore.default()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await store.dataRecords(ofTypes: types)

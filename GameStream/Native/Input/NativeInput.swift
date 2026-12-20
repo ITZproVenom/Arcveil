@@ -110,12 +110,17 @@ final class NativeInput {
         mouseStick = (0,0)
     }
 
+    func toggleKeyboard() {
+        releaseKeys()
+        enabled.toggle()
+        update(force: true)
+    }
+
     private func key(_ code: Int, _ down: Bool) {
         guard active else { return }
         if let command = prefs.keys.shortcuts[code] {
             if down {
-                if command == "Keyboard" { releaseKeys(); enabled.toggle(); update(force: true) }
-                else { action(command) }
+                action(command)
             }
             return
         }

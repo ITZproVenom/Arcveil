@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Combine)
 import Combine
+#endif
 
 struct NativeKeys: Codable, Equatable {
     var name = "Keyboard"
@@ -69,7 +71,7 @@ struct NativeOptions: Codable, Equatable {
     }
 }
 
-struct NativeConfiguration: Codable {
+struct NativeConfiguration: Codable, Equatable {
     var options = NativeOptions()
     var games: [String: NativeOptions] = [:]
     var pads = [NativePadProfile()]
@@ -127,6 +129,7 @@ struct NativeConfiguration: Codable {
     }
 }
 
+#if canImport(Combine)
 @MainActor
 final class NativePreferences: ObservableObject {
     static let shared = NativePreferences()
@@ -179,3 +182,4 @@ final class NativePreferences: ObservableObject {
     }
     var keys: NativeKeys { config.keys.indices.contains(options.keyPreset) ? config.keys[options.keyPreset] : NativeKeys() }
 }
+#endif

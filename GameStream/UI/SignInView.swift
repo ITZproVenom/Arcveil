@@ -194,13 +194,14 @@ struct WelcomeView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text("Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
+                        Text(auth.usesNative ? "Continue in the iOS Microsoft sign-in sheet to use the native beta." : "Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Button {
-                            method = .xbox
+                            if auth.usesNative { Task { await auth.nativeSignIn() } }
+                            else { method = .xbox }
                         } label: {
                             HStack {
                                 Text("Continue with Microsoft").font(.headline)
@@ -215,12 +216,23 @@ struct WelcomeView: View {
                         .tint(reload ? ink.signal : nil)
                         .reloadEntry(.row, index: 3)
 
+                        .disabled(auth.usesNative && auth.isChecking)
+
+                        if auth.usesNative {
+                            if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
+                        } else {
                         Button {
                             method = .code
                         } label: {
                             Label(XboxSignInRoute.code.title, systemImage: "qrcode")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.bordered)
+                        }
+                        if NativeXboxAuth.shared.isConfigured {
+                            Button(auth.usesNative ? "Use the web player" : "Use native streaming beta") {
+                                Task { await auth.chooseNative(!auth.usesNative) }
+                            }.disabled(auth.isChecking)
+                        }
                         if auth.isChecking {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)

@@ -378,7 +378,10 @@ struct RootView: View {
             get: { showingPlayer },
             set: { presented in if !presented { stream.exit() } }
         )) {
-            StreamView()
+            Group {
+                if auth.usesNative { NativePlayerView() }
+                else { StreamView() }
+            }
                 .environment(\.interfaceMotion, interfaceMotion)
                 .tint(settings.accent.color)
         }

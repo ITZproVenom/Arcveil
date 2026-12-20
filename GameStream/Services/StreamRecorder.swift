@@ -206,6 +206,10 @@ final class StreamRecorder: NSObject, ObservableObject {
     private var recordingViewID: ObjectIdentifier?
 
     private var sourceStillCurrent: Bool {
+        if StreamCoordinator.shared.nativeSession != nil {
+            return recordingViewID == nil && recordingLaunchToken == StreamCoordinator.shared.reloadToken
+                && StreamCoordinator.shared.phase == .playing
+        }
         guard let view = XboxWebView.Registry.shared.streamView else { return false }
         return recordingViewID == ObjectIdentifier(view)
             && recordingLaunchToken == StreamCoordinator.shared.reloadToken
@@ -299,6 +303,11 @@ final class StreamRecorder: NSObject, ObservableObject {
         recordingLaunchToken = StreamCoordinator.shared.reloadToken
         recordingViewID = XboxWebView.Registry.shared.streamView.map { ObjectIdentifier($0) }
         state = .starting
+        if StreamCoordinator.shared.nativeSession != nil {
+            recordingViewID = nil
+            route = .screen
+            return await startScreenCapture()
+        }
         // Mark the route before JavaScript can deliver its first chunk.
         route = .page
         if await startFromPage() {

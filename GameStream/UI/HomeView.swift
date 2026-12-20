@@ -236,10 +236,12 @@ private struct LaunchPanel: View {
                 }
                 .disabled(game == nil)
                 .accessibilityLabel("Play a random game")
+                if !XboxAuth.shared.usesNative {
                 Button(action: browser) {
                     Image(systemName: "safari.fill").frame(width: 48, height: 44)
                 }
                 .accessibilityLabel("Open xbox.com")
+                }
             }
             .foregroundStyle(.white).background(.black.opacity(0.85), in: InkCut(inset: 7))
             .reloadEntry(.row, index: 2)
@@ -432,8 +434,10 @@ private struct WorldHome: View {
                 Spacer()
                 Button(action: random) { Image(systemName: "dice.fill").frame(width: 44, height: 44) }
                     .disabled(game == nil).accessibilityLabel("Play a random game")
+                if !XboxAuth.shared.usesNative {
                 Button(action: browser) { Image(systemName: "safari.fill").frame(width: 44, height: 44) }
                     .accessibilityLabel("Open browser")
+                }
             }
             .padding(.horizontal, 10)
             .foregroundStyle(ink.terminal ? ink.deep : .black)

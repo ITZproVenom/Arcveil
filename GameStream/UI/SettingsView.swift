@@ -216,7 +216,7 @@ private struct PreferenceScreen: View {
     @ViewBuilder private var streaming: some View {
         OptionGroup("Video") {
             Choice("Quality", $settings.quality, title: \.title)
-            Level("Bitrate limit", $settings.maxBitrateMbps, 0...15, unit: " Mbps", zero: "Unlimited")
+            Level("Bitrate limit", $settings.maxBitrateMbps, 0...50, unit: " Mbps", zero: "Unlimited")
             Hint("Quality and bitrate apply when you start your next game.")
         }
         OptionGroup("Mobile data") {
@@ -243,12 +243,14 @@ private struct PreferenceScreen: View {
     }
 
     @ViewBuilder private var session: some View {
+        if !XboxAuth.shared.usesNative {
         OptionGroup("Launch") {
             Toggle("Start the game automatically", isOn: $settings.autoStart)
             Toggle("Show Xbox page during launch", isOn: $settings.showSiteWhileConnecting)
             Hint("Enable the Xbox page to answer sign-in and controller prompts during launch.")
             Toggle("Mute launch ads", isOn: $settings.muteLaunchAds)
             Hint("Silences separate videos and audio during launch. Ads mixed into the game stream may still play sound.")
+        }
         }
         OptionGroup("While playing") {
             Toggle("Show stream statistics", isOn: $settings.showStreamStats)
@@ -381,13 +383,13 @@ private struct AccountPreferences: View {
             Button { Task { await auth.refresh(reason: "settings") } } label: {
                 Label(auth.isChecking ? "Checking…" : "Check session", systemImage: "arrow.clockwise")
             }.disabled(auth.isChecking)
-            Button { showingBrowser = true } label: { Label("Open xbox.com", systemImage: "safari") }
+            if !auth.usesNative { Button { showingBrowser = true } label: { Label("Open xbox.com", systemImage: "safari") } }
             Divider()
             Button("Sign out", role: .destructive) { signOut = true }
                 .confirmationDialog("Sign out of Xbox?", isPresented: $signOut, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
                 } message: {
-                    Text("Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
+                    Text(auth.usesNative ? "Arcveil will remove its native sign-in from Keychain. Your library and activity stay on this device." : "Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
                 }
         }.buttonStyle(.bordered)
     }
@@ -518,6 +520,7 @@ private struct AppearancePreferences: View {
 }
 
 private struct PlayerPreferences: View {
+    @EnvironmentObject private var auth: XboxAuth
     @AppStorage("arcveil.nativePlayerOnly") private var native = false
     @EnvironmentObject private var settings: AppSettings
     @State private var installing = false
@@ -525,6 +528,10 @@ private struct PlayerPreferences: View {
     @State private var confirm = false
 
     var body: some View {
+        OptionGroup("Native streaming beta") {
+            NativeBetaControls()
+        }
+        if !auth.usesNative {
         OptionGroup("Player") {
             Toggle("Legacy Xbox player", isOn: $settings.legacyBetterXCloud)
             Toggle("Use native controls only", isOn: $native).disabled(settings.legacyBetterXCloud)
@@ -551,6 +558,7 @@ private struct PlayerPreferences: View {
             } else {
                 Hint(BetterXCloud.shared.bundled ? "Verified copy bundled with Arcveil." : "Restore the installed script if the legacy menu stops opening.")
             }
+        }
         }
     }
 }
