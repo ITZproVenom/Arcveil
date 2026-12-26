@@ -32,7 +32,7 @@ struct NativeLogin: Sendable, CustomStringConvertible, CustomDebugStringConverti
 
 // Do not propagate raw server replies, callback URLs or NSError.userInfo to the HUD.
 enum NativeAuthError: LocalizedError {
-    case unconfigured, signInRequired, unavailable, invalidCallback, declined
+    case unconfigured, signInRequired, unavailable, invalidCallback, declined, codeExpired
     case microsoft, xbox, offering, transfer, response, network, keychain, storage
 
     var errorDescription: String? {
@@ -41,6 +41,7 @@ enum NativeAuthError: LocalizedError {
         case .signInRequired: return "Sign in to Microsoft again to continue streaming."
         case .unavailable: return "Couldn’t open Microsoft sign-in. Return to Arcveil and try again."
         case .invalidCallback: return "Arcveil couldn’t verify the Microsoft sign-in response."
+        case .codeExpired: return "The code expired. Request a new code to try again."
         case .declined: return "Microsoft sign-in was declined."
         case .microsoft: return "Microsoft did not authorize this app for Xbox sign-in."
         case .xbox: return "Xbox did not authorize cloud gaming. Check your Xbox profile and account permissions."
@@ -111,6 +112,66 @@ struct NativeAuthProtocol {
         var debugDescription: String { description }
         let access_token: String
         let refresh_token: String?
+    }
+
+    // Microsoft identity platform device authorization (RFC 8628).
+    // Only the short user code and verified URL are displayed in SwiftUI.
+    struct DevicePrompt: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+        let code: String
+        let verificationURL: URL
+        let expires: Date
+        var description: String { "Microsoft sign-in code (redacted)" }
+        var debugDescription: String { description }
+    }
+
+    private struct Challenge: Decodable {
+        let user_code: String
+        let device_code: String
+        let verification_uri: String
+        let expires_in: Int
+        let interval: Int?
+    }
+
+    private enum Poll: Error { case pending, slowDown }
+
+    @MainActor
+    func deviceTokens(show: (DevicePrompt) -> Void,
+                      now: () -> Date = Date.init,
+                      sleep: (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async throws -> Tokens {
+        guard Self.configuredID(clientID) != nil else { throw NativeAuthError.unconfigured }
+        let start = now()
+        let challenge: Challenge = try await post(Self.oauth + "devicecode",
+            data: Data(Self.form(["client_id": clientID, "scope": "XboxLive.signin offline_access"]).utf8),
+            failure: .microsoft, form: true)
+        let links = ["https://microsoft.com/devicelogin", "https://www.microsoft.com/devicelogin",
+                     "https://www.microsoft.com/link", "https://microsoft.com/link"]
+        guard links.contains(challenge.verification_uri), let url = URL(string: challenge.verification_uri),
+              !challenge.device_code.isEmpty, (1...3600).contains(challenge.expires_in),
+              (1...300).contains(challenge.interval ?? 5),
+              challenge.user_code.range(of: #"^[A-Za-z0-9-]{4,32}\z"#, options: .regularExpression) != nil
+        else { throw NativeAuthError.response }
+
+        let expiry = start.addingTimeInterval(TimeInterval(challenge.expires_in))
+        var delay = challenge.interval ?? 5
+        guard now() < expiry else { throw NativeAuthError.codeExpired }
+        show(DevicePrompt(code: challenge.user_code, verificationURL: url, expires: expiry))
+        let fields = ["client_id": clientID, "device_code": challenge.device_code,
+                      "grant_type": "urn:ietf:params:oauth:grant-type:device_code"]
+        let data = Data(Self.form(fields).utf8)
+        while now() < expiry {
+            let remaining = Int(ceil(expiry.timeIntervalSince(now())))
+            try await sleep(max(0, min(delay, remaining)))
+            try Task.checkCancellation()
+            guard now() < expiry else { break }
+            do {
+                let tokens: Tokens = try await post(Self.oauth + "token", data: data,
+                                                      failure: .microsoft, form: true, polling: true)
+                guard !tokens.access_token.isEmpty else { throw NativeAuthError.response }
+                return tokens
+            } catch Poll.pending { continue }
+            catch Poll.slowDown { delay += 5 }
+        }
+        throw NativeAuthError.codeExpired
     }
 
     func exchange(code: String, verifier: String) async throws -> Tokens {
@@ -248,7 +309,7 @@ struct NativeAuthProtocol {
     }
 
     private func post<T: Decodable>(_ endpoint: String, data: Data, failure: NativeAuthError,
-                                    form: Bool = false) async throws -> T {
+                                    form: Bool = false, polling: Bool = false) async throws -> T {
         try Task.checkCancellation()
         guard let url = URL(string: endpoint) else { throw NativeAuthError.unconfigured }
         var request = URLRequest(url: url)
@@ -269,6 +330,15 @@ struct NativeAuthProtocol {
         guard (200...299).contains(status) else {
             if status >= 500 || status == 429 { throw NativeAuthError.network }
             let details = try? JSONDecoder().decode(Failure.self, from: body)
+            if polling && status == 400 {
+                switch details?.error {
+                case "authorization_pending": throw Poll.pending
+                case "slow_down": throw Poll.slowDown
+                case "authorization_declined", "access_denied": throw NativeAuthError.declined
+                case "expired_token", "code_expired": throw NativeAuthError.codeExpired
+                default: break
+                }
+            }
             if form && details?.error == "invalid_grant" { throw NativeAuthError.signInRequired }
             if failure == .offering && !(status == 403 && details?.code == "OfferingAccessDenied") {
                 throw NativeAuthError.xbox

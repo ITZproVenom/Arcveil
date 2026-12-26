@@ -134,16 +134,23 @@ final class NativeXboxAuth: NSObject, ASWebAuthenticationPresentationContextProv
         return NativeAuthProtocol(clientID: clientID, send: CloudHTTPS.send)
     }
 
-    func signIn() async throws -> NativeLogin {
+    func signIn(showCode: ((NativeAuthProtocol.DevicePrompt) -> Void)? = nil) async throws -> NativeLogin {
         reset()
         let id = generation
         let service = try api()
-        let verifier = try random(), state = try random()
-        let challenge = encoded(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let url = try service.authorizationURL(challenge: challenge, state: state)
-        let response = try await open(url, generation: id)
-        let code = try NativeAuthProtocol.code(from: response, state: state)
-        let tokens = try await service.exchange(code: code, verifier: verifier)
+        let tokens: NativeAuthProtocol.Tokens
+        if let showCode {
+            tokens = try await service.deviceTokens(show: showCode)
+        } else {
+            let verifier = try random(), state = try random()
+            let challenge = encoded(Data(SHA256.hash(data: Data(verifier.utf8))))
+            let url = try service.authorizationURL(challenge: challenge, state: state)
+            let response = try await open(url, generation: id)
+            let code = try NativeAuthProtocol.code(from: response, state: state)
+            tokens = try await service.exchange(code: code, verifier: verifier)
+        }
+        try Task.checkCancellation()
+        guard id == generation else { throw CancellationError() }
         let login = try await service.login(access: tokens.access_token)
         try Task.checkCancellation()
         guard id == generation else { throw CancellationError() }

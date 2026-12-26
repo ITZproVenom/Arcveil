@@ -3,13 +3,14 @@ import SafariServices
 
 /// Xbox owns the session. Arcveil only observes readiness on the Play origin.
 enum XboxSignInRoute: String, CaseIterable, Identifiable {
-    case xbox, microsoft, code
+    case xbox, microsoft, code, privatePairing
+    var isPairing: Bool { self == .code || self == .privatePairing }
     var id: String { rawValue }
     @MainActor var url: URL {
         switch self {
         case .xbox: XboxAuth.playURL
         case .microsoft: XboxSessionPolicy.microsoft
-        case .code: XboxSessionPolicy.pairing
+        case .code, .privatePairing: XboxSessionPolicy.pairing
         }
     }
     var title: String {
@@ -17,6 +18,7 @@ enum XboxSignInRoute: String, CaseIterable, Identifiable {
         case .xbox: "Xbox sign-in"
         case .microsoft: "Microsoft account"
         case .code: "Xbox code or passkey"
+        case .privatePairing: "Private sign-in"
         }
     }
 }
@@ -102,8 +104,9 @@ struct SignInView: View {
         VStack(spacing: 7) {
             HStack(spacing: 10) {
                 if auth.isChecking && route != .microsoft { ProgressView().controlSize(.small) }
-                else { Image(systemName: route == .code ? "qrcode" : "person.badge.key") }
-                Text(route == .code ? "Only approve the code shown above. On another device, scan the QR code or visit xbox.com/tvsetup." :
+                else { Image(systemName: route.isPairing ? "qrcode" : "person.badge.key") }
+                Text(route == .privatePairing ? "Use the code above at xbox.com/tvsetup. This session won’t replace your saved Xbox login." :
+                    route.isPairing ? "Only approve the code shown above. On another device, scan the QR code or visit xbox.com/tvsetup." :
                     route == .microsoft ? "Sign in with Microsoft, then continue to Xbox." :
                     verified ? "Cloud gaming is ready." :
                     auth.lastError != nil ? "Check again after signing in." : "Finish sign-in on Xbox. Arcveil checks automatically.")
@@ -115,7 +118,7 @@ struct SignInView: View {
                 }
             }
             if let error = auth.lastError { Text(error).font(.footnote).foregroundStyle(.orange) }
-            if route == .code {
+            if route.isPairing {
                 Button {
                     verifying = true
                 } label: {
@@ -166,6 +169,7 @@ private struct XboxVerification: UIViewControllerRepresentable {
 /// Shown instead of the app when there is no usable Xbox session.
 struct WelcomeView: View {
     @State private var nativeMenu = false
+    @State private var deviceLogin = false
     @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
@@ -221,13 +225,22 @@ struct WelcomeView: View {
                         .disabled(auth.usesSystemSignIn && auth.isChecking)
 
                         if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
-                        if !auth.usesSystemSignIn {
-                        Button {
-                            method = .code
-                        } label: {
-                            Label(XboxSignInRoute.code.title, systemImage: "qrcode")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }.buttonStyle(.bordered)
+                        if auth.usesSystemSignIn {
+                            Button { deviceLogin = true } label: {
+                                Label("Use a Microsoft device code", systemImage: "number.square")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }.buttonStyle(.bordered).disabled(auth.isChecking)
+                        } else {
+                            Button { method = .code } label: {
+                                Label(XboxSignInRoute.code.title, systemImage: "qrcode")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }.buttonStyle(.bordered)
+                            Button { method = .privatePairing } label: {
+                                Label("Private sign-in", systemImage: "person.badge.shield.checkmark")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            Text("Pair once without using or changing the Xbox login saved in Arcveil.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                         HStack(spacing: 18) {
                             NativeVideoCheckButton()
@@ -261,8 +274,57 @@ struct WelcomeView: View {
         .task {
             withAnimation(reload ? motion.feedback : .smooth(duration: 0.5)) { appear = true }
         }
+        .sheet(isPresented: $deviceLogin) { MicrosoftDeviceSignIn() }
         .fullScreenCover(item: $method) { selection in
             SignInView(route: selection).environmentObject(auth)
+        }
+    }
+}
+
+/// Microsoft issues both codes. Only the short verification code is shown.
+struct MicrosoftDeviceSignIn: View {
+    @EnvironmentObject private var auth: XboxAuth
+    @Environment(\.dismiss) private var dismiss
+    @State private var prompt: NativeAuthProtocol.DevicePrompt?
+    @State private var attempt = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    if let prompt {
+                        Text("Enter this code on Microsoft’s site. Only approve a request for Arcveil that you started.")
+                        Text(prompt.code).font(.largeTitle.monospaced().bold())
+                            .minimumScaleFactor(0.6).lineLimit(1).privacySensitive()
+                        Text(timerInterval: Date.distantPast...prompt.expires, countsDown: true)
+                            .font(.headline.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(prompt.verificationURL.absoluteString).font(.callout)
+                        Link("Open Microsoft on this device", destination: prompt.verificationURL)
+                            .buttonStyle(.borderedProminent)
+                        Text("You can also use another device. Leave this sheet open until the account is verified.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if let error = auth.lastError {
+                        Text(error)
+                        Button("Get a new code") { attempt += 1 }.disabled(auth.isChecking)
+                    } else {
+                        ProgressView("Requesting a code from Microsoft…")
+                    }
+                }
+                .multilineTextAlignment(.center).padding(24)
+            }
+            .navigationTitle("Microsoft device code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .task(id: attempt) {
+                await auth.nativeSignIn { prompt = $0 }
+                guard !Task.isCancelled else { return }
+                prompt = nil
+                if auth.state.isSignedIn && !auth.renewalRequired { dismiss() }
+            }
         }
     }
 }

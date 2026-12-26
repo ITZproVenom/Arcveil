@@ -191,7 +191,62 @@ struct NativeTests {
         precondition(NativeInputPacket.Vibration(Data()) == nil)
     }
 
+    @MainActor
+    static func deviceSignIn() async throws {
+        let id = UUID().uuidString
+        let challenge = #"{"verification_uri":"https://microsoft.com/devicelogin","device_code":"private-value","user_code":"TEST1234","expires_in":60,"interval":2}"#
+        var time = Date(timeIntervalSince1970: 1000)
+        var waits = [Int](), count = 0, shown = 0
+        let api = NativeAuthProtocol(clientID: id) { request in
+            precondition(request.url?.host == "login.microsoftonline.com" && request.httpMethod == "POST")
+            let body = String(decoding: request.httpBody!, as: UTF8.self)
+            precondition(body.contains("client_id=" + id))
+            if request.url?.lastPathComponent == "devicecode" {
+                precondition(body.contains("XboxLive.signin"))
+                return (data(challenge), 200)
+            }
+            precondition(body.contains("device_code=private-value") && !body.contains("TEST1234"))
+            count += 1
+            if count == 1 { return (data(#"{"error":"authorization_pending"}"#), 400) }
+            if count == 2 { return (data(#"{"error":"slow_down"}"#), 400) }
+            return (data(#"{"access_token":"success","refresh_token":"refresh"}"#), 200)
+        }
+        let tokens = try await api.deviceTokens(show: { prompt in
+            shown += 1
+            precondition(prompt.code == "TEST1234" && !String(reflecting: prompt).contains(prompt.code))
+            precondition(prompt.expires.timeIntervalSince(time) == 60)
+        }, now: { time }, sleep: { time.addTimeInterval(Double($0)); waits.append($0) })
+        precondition(shown == 1 && waits == [2,2,7] && tokens.access_token == "success")
+        let rejected = NativeAuthProtocol(clientID: id) { request in
+            if request.url?.lastPathComponent == "devicecode" { return (data(challenge), 200) }
+            return (data(#"{"error":"authorization_declined"}"#), 400)
+        }
+        do {
+            _ = try await rejected.deviceTokens(show: { _ in }, sleep: { _ in })
+            fatalError("accepted denied pairing")
+        } catch NativeAuthError.declined {}
+        do {
+            _ = try await rejected.deviceTokens(show: { _ in }, now: { time }, sleep: { _ in time.addTimeInterval(60) })
+            fatalError("polled after expiry")
+        } catch NativeAuthError.codeExpired {}
+        do {
+            _ = try await rejected.deviceTokens(show: { _ in }, sleep: { _ in throw CancellationError() })
+            fatalError("ignored cancellation")
+        } catch is CancellationError {}
+        for (client, expected) in [(id, NativeAuthError.response), ("", .unconfigured)] {
+            let invalid = NativeAuthProtocol(clientID: client) { _ in
+                precondition(!client.isEmpty)
+                return (data(challenge.replacingOccurrences(of: "microsoft.com", with: "example.org")), 200)
+            }
+            do {
+                _ = try await invalid.deviceTokens(show: { _ in fatalError("displayed invalid challenge") })
+                fatalError("accepted invalid pairing")
+            } catch let error as NativeAuthError { precondition(error == expected) }
+        }
+    }
+
     static func main() async throws {
+        try await deviceSignIn()
         let login = try await auth()
         try await cloud(login)
         video()

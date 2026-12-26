@@ -162,6 +162,8 @@ final class XboxAuth: NSObject, ObservableObject {
     // A login method never selects a player. Only the sign-in code may
     // open WebKit. Catalog, queue status and gameplay use this same API.
     private var webLogin: NativeLogin?
+    @Published private(set) var privateSession = false
+    private var skipSavedLogin = false
 
     func streamingLogin(force: Bool = false) async throws -> NativeLogin {
         guard !signingOut, state.isSignedIn, !renewalRequired else { throw NativeAuthError.signInRequired }
@@ -218,6 +220,8 @@ final class XboxAuth: NSObject, ObservableObject {
         lastError = nil
         isChecking = false
         apply(.unknown)
+        privateSession = false
+        skipSavedLogin = false
         usesSystemSignIn = enabled
         UserDefaults.standard.set(enabled, forKey: Self.modeKey)
         await refresh(reason: "login method changed")
@@ -227,7 +231,8 @@ final class XboxAuth: NSObject, ObservableObject {
         lastCheck = Date()
         lastError = nil
         tokenExpires = ISO8601DateFormatter().string(from: login.expires)
-        tokenSource = usesSystemSignIn ? "Xbox cloud · System sign-in" : "Xbox cloud · Web sign-in"
+        tokenSource = privateSession ? "Xbox cloud · Private pairing" :
+            usesSystemSignIn ? "Xbox cloud · Microsoft" : "Xbox cloud · Web sign-in"
         renewalRequired = false
         let entries: [[String: Any]] = login.regions.map {
             ["name": $0.name, "baseUri": $0.baseURL.absoluteString, "isDefault": $0.isDefault]
@@ -236,7 +241,7 @@ final class XboxAuth: NSObject, ObservableObject {
         apply(.signedIn(gamertag: login.gamertag))
     }
 
-    func nativeSignIn() async {
+    func nativeSignIn(showCode: ((NativeAuthProtocol.DevicePrompt) -> Void)? = nil) async {
         guard usesSystemSignIn, !isChecking, !nativeSignInRunning else { return }
         nativeSignInRunning = true
         isChecking = true
@@ -244,12 +249,12 @@ final class XboxAuth: NSObject, ObservableObject {
         defer { isChecking = false; nativeSignInRunning = false }
         let generation = authGeneration
         do {
-            let login = try await NativeXboxAuth.shared.signIn()
+            let login = try await NativeXboxAuth.shared.signIn(showCode: showCode)
             guard generation == authGeneration else { return }
             accept(login)
             StreamCoordinator.shared.resumeAfterSignIn()
         } catch {
-            if generation == authGeneration {
+            if generation == authGeneration && !Task.isCancelled {
                 lastError = (error as? NativeAuthError)?.errorDescription ?? "Sign-in cancelled."
             }
         }
@@ -275,9 +280,9 @@ final class XboxAuth: NSObject, ObservableObject {
     // MARK: - Shared configuration
 
     /// Only the Microsoft/Xbox sign-in sheet and its login check share storage.
-    static func makeConfiguration() -> WKWebViewConfiguration {
+    static func makeConfiguration(isPrivate: Bool = false) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = isPrivate ? .nonPersistent() : .default()
         configuration.allowsInlineMediaPlayback = false
         configuration.allowsPictureInPictureMediaPlayback = false
         configuration.mediaTypesRequiringUserActionForPlayback = .all
@@ -357,7 +362,9 @@ final class XboxAuth: NSObject, ObservableObject {
             }
             return await checkDocument(view, visible: true, generation: generation, reason: reason)
         }
-        guard watchTask == nil else { return state }
+        // A temporary login must never silently turn into the saved account
+        // after an expiry, foreground transition or explicit private sign-out.
+        guard watchTask == nil, !skipSavedLogin else { return state }
         await ensureProbeLoaded()
         guard generation == authGeneration, !Task.isCancelled, loginView == nil else { return state }
         guard probeLoaded, let view = probeView, XboxSessionPolicy.isPlayOrigin(view.url) else {
@@ -373,7 +380,7 @@ final class XboxAuth: NSObject, ObservableObject {
                 return false
             }
             if visible { return loginView === view && loginDocumentReady && watchTask != nil }
-            return loginView == nil && probeView === view && probeLoaded
+            return watchTask == nil && !skipSavedLogin && loginView == nil && probeView === view && probeLoaded
         }
         // Poll the visible page once per turn of the watcher. Never occupy
         // the Check button through a second page load or a long retry loop.
@@ -393,6 +400,8 @@ final class XboxAuth: NSObject, ObservableObject {
                     }
                     continue
                 }
+                privateSession = !view.configuration.websiteDataStore.isPersistent
+                skipSavedLogin = privateSession
                 webLogin = login
                 closeProbe()
                 accept(login)
@@ -464,6 +473,12 @@ final class XboxAuth: NSObject, ObservableObject {
         tokenSource = ""
         tokenExpires = ""
 
+        if privateSession {
+            privateSession = false
+            lastError = nil
+            apply(.signedOut)
+            return
+        }
         if usesSystemSignIn {
             do {
                 try NativeXboxAuth.shared.signOut()

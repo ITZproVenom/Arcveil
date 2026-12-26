@@ -377,7 +377,8 @@ private struct AccountPreferences: View {
                 .confirmationDialog("Sign out of Xbox?", isPresented: $signOut, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
                 } message: {
-                    Text(auth.usesSystemSignIn ? "Arcveil will remove its native sign-in from Keychain. Your library and activity stay on this device." : "Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
+                    Text(auth.privateSession ? "This ends private pairing. Your saved Xbox login, library and activity stay on this device." :
+                         auth.usesSystemSignIn ? "Arcveil will remove its native sign-in from Keychain. Your library and activity stay on this device." : "Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
                 }
         }.buttonStyle(.bordered)
     }

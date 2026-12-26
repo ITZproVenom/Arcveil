@@ -24,6 +24,7 @@ private struct NativeSessionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var glance = false
     @State private var renew = false
+    @State private var deviceLogin = false
 
     var body: some View {
         ZStack {
@@ -55,8 +56,9 @@ private struct NativeSessionView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .fullScreenCover(isPresented: $renew, onDismiss: { stream.resumeAfterSignIn() }) {
-            SignInView(recovery: true).environmentObject(auth)
+            SignInView(route: auth.privateSession ? .privatePairing : .xbox, recovery: true).environmentObject(auth)
         }
+        .sheet(isPresented: $deviceLogin) { MicrosoftDeviceSignIn() }
         .sheet(isPresented: $session.menuOpen) {
             NativeStreamMenu(session: session).preferredColorScheme(.dark)
         }
@@ -112,6 +114,9 @@ private struct NativeSessionView: View {
                             else { renew = true }
                         }
                             .disabled(auth.isChecking).buttonStyle(.borderedProminent)
+                        if auth.usesSystemSignIn {
+                            Button("Use a Microsoft device code") { deviceLogin = true }.disabled(auth.isChecking)
+                        }
                     } else {
                         Button("Try again") { stream.retry() }.buttonStyle(.borderedProminent)
                     }

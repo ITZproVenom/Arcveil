@@ -44,3 +44,8 @@ assert.match(auth, /verifyLogin\(in: view\)\s+guard isCurrent\(\)/);
 assert.doesNotMatch(auth, /robots\.txt|Xbox session data was unavailable/);
 console.log("ok   the presented login page supersedes background restoration");
 assert.match(auth, /if loginView != nil && needsManualCheck[\s\S]*?reason == "manual check"/);
+assert.match(signIn, /isPrivate: route == \.privatePairing/);
+assert.match(auth, /isPrivate \? \.nonPersistent\(\) : \.default\(\)/);
+assert.match(auth, /skipSavedLogin = privateSession/);
+assert.match(auth, /guard watchTask == nil, !skipSavedLogin/);
+assert.match(auth, /if privateSession \{[\s\S]*?return\s*\}[\s\S]*?let store = WKWebsiteDataStore.default/);

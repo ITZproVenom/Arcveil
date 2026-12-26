@@ -11,7 +11,7 @@ struct XboxSignInWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero, configuration: XboxAuth.makeConfiguration())
+        let view = WKWebView(frame: .zero, configuration: XboxAuth.makeConfiguration(isPrivate: route == .privatePairing))
         view.customUserAgent = XboxAuth.userAgent
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
