@@ -46,11 +46,43 @@ enum NativeAuthError: LocalizedError {
         case .microsoft: return "Microsoft did not authorize this app for Xbox sign-in."
         case .xbox: return "Xbox did not authorize cloud gaming. Check your Xbox profile and account permissions."
         case .offering: return "Xbox Cloud Gaming is unavailable for this account or region."
-        case .transfer: return "Xbox requires a separate console transfer grant for this session. It needs an authorized Microsoft app registration and system sign-in."
+        case .transfer: return "Microsoft didn’t grant this app permission to connect to the cloud console."
         case .response: return "Xbox returned an incomplete sign-in response."
         case .storage: return "This Xbox page couldn’t access sign-in data. Reload it or try Xbox code or passkey."
         case .network: return "Couldn’t reach Xbox or Microsoft. Check your connection and try again."
         case .keychain: return "Couldn’t access the iOS Keychain. Unlock your device and try again."
+        }
+    }
+}
+
+/// A cloud login can browse the catalogue. Only ReadyToConnect needs a
+/// separate, purpose-scoped Microsoft grant. Never send a cloud login in its place.
+enum ConsoleAuthorizationError: LocalizedError, Equatable {
+    case notConfigured, systemSignInRequired, denied
+
+    var errorDescription: String? {
+        switch self {
+        case .notConfigured:
+            return "Your Xbox sign-in worked. This build can’t authorize the cloud console for this game. A build with Microsoft support is required."
+        case .systemSignInRequired:
+            return "This game needs extra Xbox authorization. System sign-in saves the selected account on this device and restarts the game."
+        case .denied:
+            return "Microsoft or Xbox declined the cloud console connection for this app and account."
+        }
+    }
+
+    @MainActor
+    static func grant(configured: Bool, systemSignIn: Bool,
+                      request: () async throws -> String) async throws -> String {
+        try Task.checkCancellation()
+        guard configured else { throw Self.notConfigured }
+        guard systemSignIn else { throw Self.systemSignInRequired }
+        do {
+            let grant = try await request()
+            try Task.checkCancellation()
+            return grant
+        } catch NativeAuthError.transfer {
+            throw Self.denied
         }
     }
 }

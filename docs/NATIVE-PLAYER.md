@@ -12,7 +12,11 @@ Keep the pairing page open while approving. Xbox must confirm cloud access befor
 
 **More options → Private sign-in** opens Xbox code pairing in a temporary sign-in window. Approve only the code on your screen at xbox.com/tvsetup. The app keeps this session in memory and leaves the saved Xbox login intact. Sign out or quit to end the private session. On relaunch the saved account may be restored.
 
-Xbox may request separate console transfer authorization. Web login alone cannot supply it. If the service requests that grant, use a build configured for authorized system sign-in as described below. The beta reports an access error if the grant is unavailable. It has no web playback fallback. Keep stable releases separate pending live access, [control parity](NATIVE-CONTROLS.md) and device verification. Android and home-console Remote Play are outside this change.
+Some Xbox sessions return **ReadyToConnect** before streaming. This state requires a separate Microsoft grant to connect the cloud console. Web sign-in and passkey pairing give Arcveil catalogue access but cannot supply that grant. A build without a Microsoft client ID cannot start these sessions. Repeating web sign-in or changing your subscription won’t add that capability.
+
+When the build has a registered Microsoft client, choose **Use Microsoft system sign-in** in the player. Arcveil releases the previous reservation before offering this action. Cancelling keeps your web login. On success Arcveil starts a new session for the selected game with the Microsoft account you chose. Microsoft must authorize the app for Xbox transfer. Sessions that go straight to **Provisioned** skip this step. There is no web playback fallback.
+
+Keep stable releases separate pending live access, [control parity](NATIVE-CONTROLS.md) and device verification. Android and home-console Remote Play are outside this change.
 
 ## Try the display without a Microsoft registration
 

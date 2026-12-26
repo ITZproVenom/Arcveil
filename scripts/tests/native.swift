@@ -131,6 +131,82 @@ struct NativeTests {
         do { _ = try await api.titles(); preconditionFailure() } catch is CancellationError {}
     }
 
+    @MainActor static func consoleAccess(_ login: NativeLogin) async throws {
+        typealias Issue = ConsoleAuthorizationError
+        let region = try login.region(named: "default")
+        for (configured, system, expected) in [(false, false, Issue.notConfigured), (true, false, .systemSignInRequired),
+                                                (true, true, .denied)] {
+            var events = [String]()
+            let api = XboxStreamingAPI(login: login, region: region, device: "fixture", send: { req in
+                let step = req.httpMethod! + " " + req.url!.lastPathComponent
+                events.append(step)
+                switch step {
+                case "POST play": return (data(#"{"sessionPath":"/v5/sessions/cloud/slot"}"#),201)
+                case "GET state": return (data(#"{"state":"ReadyToConnect"}"#),200)
+                case "DELETE slot": return (Data(),204)
+                default: fatalError("Unexpected request while authorization unavailable")
+                }
+            }, pause: { _ in fatalError("Retried a blocked transfer") })
+            do {
+                try await api.start(titleID: "Game", locale: "en-US") {
+                    try await Issue.grant(configured: configured, systemSignIn: system) {
+                        precondition(configured && system)
+                        throw NativeAuthError.transfer
+                    }
+                }
+                fatalError("Expected a blocked console")
+            } catch let issue as Issue { precondition(issue == expected) }
+            precondition(events == ["POST play", "GET state", "DELETE slot"])
+            await api.stop()
+            precondition(events.count == 3)
+        }
+
+        // A client with a registered Microsoft login must send the transfer
+        // grant in /connect and the cloud grant only in the Authorization header.
+        let client = UUID().uuidString
+        let auth = NativeAuthProtocol(clientID: client) { request in
+            precondition(request.url?.absoluteString == "https://login.live.com/oauth20_token.srf")
+            let body = String(decoding: request.httpBody!, as: UTF8.self)
+            precondition(body.contains("client_id=" + client) && body.contains("refresh_token=refresh"))
+            precondition(body.contains("PURPOSE_XBOX_CLOUD_CONSOLE_TRANSFER_TOKEN"))
+            return (data(#"{"access_token":"console-only"}"#),200)
+        }
+        for value in ["direct", "ok", "refused", "empty", "wrong"] {
+            var connected = false, stopped = false
+            let api = XboxStreamingAPI(login: login, region: region, device: "fixture", send: { req in
+                precondition(req.value(forHTTPHeaderField: "Authorization") == "Bearer " + login.token)
+                switch req.url!.lastPathComponent {
+                case "play": return (data(#"{"sessionPath":"/v5/sessions/cloud/slot"}"#),201)
+                case "state":
+                    return (data(connected || value == "direct" ? #"{"state":"Provisioned"}"# : #"{"state":"ReadyToConnect"}"#),200)
+                case "connect":
+                    let body = try JSONDecoder().decode([String:String].self, from: req.httpBody!)
+                    precondition(body == ["userToken":"console-only"] && !connected)
+                    connected = true
+                    return (Data(),value == "refused" ? 403 : 204)
+                case "configuration": return (Data(),204)
+                case "slot": precondition(req.httpMethod == "DELETE" && !stopped); stopped = true; return (Data(),204)
+                default: fatalError("Unexpected endpoint")
+                }
+            }, pause: { _ in })
+            do {
+                try await api.start(titleID: "Game", locale: "en-US") {
+                    precondition(value != "direct")
+                    if value == "empty" { return "" }
+                    if value == "wrong" { return login.token }
+                    return try await Issue.grant(configured: true, systemSignIn: true) {
+                        try await auth.transfer("refresh")
+                    }
+                }
+                precondition(!stopped && (value == "direct" || value == "ok" && connected))
+            } catch Issue.denied { precondition(stopped && connected && value == "refused") }
+            catch CloudFailure.invalid { precondition(stopped && !connected && (value == "empty" || value == "wrong")) }
+            await api.stop()
+            precondition(stopped)
+        }
+        print("ok   Xbox console authorization, direct provisioning and cleanup")
+    }
+
     static func video() {
         for depth in [8,10] {
             for kind in [NativeVideoSignal.Transfer.sdr,.unknown,.pq,.hlg] {
@@ -249,6 +325,7 @@ struct NativeTests {
         try await deviceSignIn()
         let login = try await auth()
         try await cloud(login)
+        try await consoleAccess(login)
         video()
         rtc()
         var config = NativeConfiguration()

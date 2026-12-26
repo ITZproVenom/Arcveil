@@ -10,7 +10,7 @@ enum CloudFailure: LocalizedError {
         switch self {
         case .unauthorized: return "Xbox needs a new sign-in."
         case .denied: return "Xbox denied cloud access. Check the account, title and region."
-        case .unavailable: return "Xbox couldn't start this game. Check the subscription and try again."
+        case .unavailable: return "Xbox couldn’t start this session. Try again in a moment."
         case .invalid: return "Xbox returned an unsupported session response."
         case .timedOut: return "Xbox did not finish preparing this stream."
         case .interrupted: return "The connection to Xbox was interrupted."
@@ -158,10 +158,18 @@ final class XboxStreamingAPI {
         guard let path = reply["sessionPath"] as? String else { throw CloudFailure.invalid }
         let url = try Self.sessionURL(path, root: root)
         session = url
-        if stopped || Task.isCancelled {
+        do {
+            guard !stopped else { throw CancellationError() }
+            try await provision(url, titleID: titleID, transfer: transfer)
+        } catch {
+            // Release an allocated slot before publishing a failure or retry.
+            // A cancelled launch must not also cancel the DELETE.
             await Task { await self.stop() }.value
-            throw CancellationError()
+            throw error
         }
+    }
+
+    private func provision(_ url: URL, titleID: String, transfer: () async throws -> String) async throws {
         var connected = false, queued = false
         for _ in 0..<1800 {
             let result = try await request("GET", url.appendingPathComponent("state"))
@@ -176,9 +184,17 @@ final class XboxStreamingAPI {
                 }
             case "ReadyToConnect":
                 if !connected {
-                    onStage?("Authorizing console transfer…")
-                    let token = try await transfer()
-                    _ = try await request("POST", url.appendingPathComponent("connect"), body: ["userToken": token])
+                    onStage?("Authorizing the Xbox connection…")
+                    try Task.checkCancellation()
+                    let grant = try await transfer()
+                    guard !grant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, grant != token else {
+                        throw CloudFailure.invalid
+                    }
+                    do {
+                        _ = try await request("POST", url.appendingPathComponent("connect"), body: ["userToken": grant])
+                    } catch CloudFailure.denied {
+                        throw ConsoleAuthorizationError.denied
+                    }
                     connected = true
                 }
             case "Provisioned":

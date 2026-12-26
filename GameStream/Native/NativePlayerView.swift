@@ -107,7 +107,15 @@ private struct NativeSessionView: View {
                 Label("Native WebRTC · Metal", systemImage: "display").font(.caption)
                 if case .failed(let detail) = stream.phase {
                     Text(detail)
-                    if stream.needsSignIn {
+                    if let issue = session.consoleIssue {
+                        if issue == .systemSignInRequired {
+                            if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
+                            Button("Use Microsoft system sign-in") {
+                                Task { await auth.nativeSignIn(forConsole: session) }
+                            }
+                            .disabled(auth.isChecking).buttonStyle(.borderedProminent)
+                        }
+                    } else if stream.needsSignIn {
                         if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
                         Button("Reconnect Microsoft account") {
                             if auth.usesSystemSignIn { Task { await auth.nativeSignIn() } }

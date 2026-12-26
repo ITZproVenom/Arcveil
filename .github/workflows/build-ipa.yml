@@ -175,9 +175,13 @@ jobs:
           ARCVEIL_MICROSOFT_CLIENT_ID: ${{ vars.ARCVEIL_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
-          # Optional public registration. Unconfigured builds retain the web player.
+          # A public registration enables system sign-in. Web sign-in alone cannot authorize ReadyToConnect.
           if [[ -n "$ARCVEIL_MICROSOFT_CLIENT_ID" && ! "$ARCVEIL_MICROSOFT_CLIENT_ID" =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]; then
             echo "::error::Expected a Microsoft public client UUID"
+            exit 1
+          fi
+          if [[ "$ARCVEIL_MICROSOFT_CLIENT_ID" == "00000000-0000-0000-0000-000000000000" ]]; then
+            echo "::error::Microsoft client ID must not be the zero UUID"
             exit 1
           fi
           xcodebuild archive \
@@ -249,6 +253,8 @@ jobs:
           if not plist:
               sys.exit("IPA has no Info.plist")
           info = plistlib.loads(archive.read(plist[0]))
+          if not info.get("ArcveilMicrosoftClientID"):
+              print("::warning::Web login only. This IPA cannot connect when Xbox requests console authorization (ReadyToConnect).")
           print("version", info.get("CFBundleShortVersionString"), "build", info.get("CFBundleVersion"))
           expected = {
               "CFBundleDisplayName": "Arcveil",

@@ -61,3 +61,10 @@ assert.match(approval, /self\.attempt == id/);
 assert.doesNotMatch(approval, /signedIn|accept\(|evaluateJavaScript|UIPasteboard/);
 assert.match(loginUI, /onChange\(of: verified\)[\s\S]*?approval\.cancel\(\)/);
 console.log("ok   Xbox web sign-in remains primary and Microsoft handles passkey approval");
+
+const player = read("Native/NativePlayerView.swift");
+assert.match(player, /if let issue = session\.consoleIssue[\s\S]*?\.systemSignInRequired[\s\S]*?auth\.nativeSignIn\(forConsole: session\)[\s\S]*?else if stream\.needsSignIn/);
+assert.match(auth, /let login = try await NativeXboxAuth\.shared\.signIn[\s\S]*?nativeSession === session[\s\S]*?switchLoginSource\(true\)[\s\S]*?resumeAfterSignIn\(forConsole: session\)/);
+assert.match(coordinator, /guard current === confirmed, current\.consoleIssue == \.systemSignInRequired/);
+assert.doesNotMatch(read("Native/Cloud/XboxStreamingAPI.swift"), /Check the subscription/);
+console.log("ok   console authorization recovery requires the current system sign-in attempt");

@@ -196,6 +196,18 @@ final class StreamCoordinator: ObservableObject {
         requestSignIn()
     }
 
+    func nativeConsoleBlocked(_ session: NativeStreamSession, _ issue: ConsoleAuthorizationError) {
+        guard nativeSession === session, case .connecting = phase else { return }
+        session.stop()
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        watchdog?.cancel()
+        watchdog = nil
+        needsSignIn = issue == .systemSignInRequired
+        phase = .failed(issue.localizedDescription)
+        log.warn("stream", "ReadyToConnect authorization stopped (\(issue))")
+    }
+
     func nativeFailure(_ session: NativeStreamSession, _ detail: String) {
         guard nativeSession === session else { return }
         if deferForClip({ [weak self] in self?.nativeFailure(session, detail) }) { return }
@@ -289,9 +301,12 @@ final class StreamCoordinator: ObservableObject {
         phase = .failed("Reconnect your Microsoft account to continue this game.")
     }
 
-    func resumeAfterSignIn() {
+    func resumeAfterSignIn(forConsole confirmed: NativeStreamSession? = nil) {
         guard needsSignIn, case .failed = phase, game != nil,
               XboxAuth.shared.state.isSignedIn, !XboxAuth.shared.renewalRequired else { return }
+        if let current = nativeSession, current.consoleIssue != nil {
+            guard current === confirmed, current.consoleIssue == .systemSignInRequired else { return }
+        }
         needsSignIn = false
         retry()
     }
@@ -307,6 +322,9 @@ final class StreamCoordinator: ObservableObject {
     func retry(resettingBudget: Bool = true) {
         if deferForClip({ [weak self] in self?.retry(resettingBudget: resettingBudget) }) { return }
         guard let game else { return }
+        if let issue = nativeSession?.consoleIssue {
+            guard issue == .systemSignInRequired, !needsSignIn else { return }
+        }
         pausePlayClock()
         launchRequestedAt = Date()
         nativeSession?.stop()

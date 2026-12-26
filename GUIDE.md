@@ -321,7 +321,7 @@ The Android project uses Kotlin, Jetpack Compose, Material 3 and WebView. See [A
 
 - **Beta not showing:** Check [iOS build status](https://github.com/ITZproVenom/Arcveil/actions/workflows/build-ipa.yml). PR artifacts do not update the public beta release.
 - **Missing native menu** — Confirm you installed the native test build. The public release can still use the earlier interface.
-- **Stream not starting** — Check account eligibility and connection. A console transfer challenge requires separate Microsoft authorization. See [Xbox login](docs/NATIVE-PLAYER.md#xbox-login).
+- **Stream not starting** — If Xbox requests console authorization, use Microsoft system sign-in in the player. Builds without a registered Microsoft client cannot complete this step. See [Xbox login](docs/NATIVE-PLAYER.md#xbox-login).
 - **Touch controls missing:** Review the touch and controller settings and reconnect. Some input modes depend on the game.
 - **Reporting bugs:** Include platform, app version, build/commit, reproduction steps and relevant Diagnostics output. Remove account details or sensitive information before sharing logs.
 

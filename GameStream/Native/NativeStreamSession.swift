@@ -37,6 +37,7 @@ final class NativeStreamSession: ObservableObject {
     private var offerHEVC = false
     private var offerBitrate = 0
     private var owner: StreamCoordinator { .shared }
+    @Published private(set) var consoleIssue: ConsoleAuthorizationError?
     @Published var color = "Waiting for video"
     @Published var status = "Checking cloud access…"
     @Published var queueSeconds: Int?
@@ -71,6 +72,10 @@ final class NativeStreamSession: ObservableObject {
                 }
             } catch is CancellationError {
                 return
+            } catch let issue as ConsoleAuthorizationError {
+                guard self.open, !Task.isCancelled else { return }
+                self.consoleIssue = issue
+                self.owner.nativeConsoleBlocked(self, issue)
             } catch NativeAuthError.signInRequired {
                 if self.open { self.owner.nativeNeedsLogin(self) }
             } catch CloudFailure.unauthorized {

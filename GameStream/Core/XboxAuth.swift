@@ -3,7 +3,8 @@ import Combine
 import UIKit
 import WebKit
 
-/// Knows whether the user can actually stream, and nothing else.
+/// Verifies account and cloud catalogue access. The service can also
+/// require separate authorization once it allocates a cloud console.
 ///
 /// The rule this class exists to enforce: GameStream never decides it is
 /// signed in on its own. It asks the Xbox page whether a valid cloud-gaming
@@ -176,9 +177,11 @@ final class XboxAuth: NSObject, ObservableObject {
     }
 
     func transferToken() async throws -> String {
-        // A streaming login cannot be substituted for separate transfer permission.
-        guard usesSystemSignIn else { throw NativeAuthError.transfer }
-        return try await NativeXboxAuth.shared.transferToken()
+        let microsoft = NativeXboxAuth.shared
+        return try await ConsoleAuthorizationError.grant(configured: microsoft.isConfigured,
+                                                         systemSignIn: usesSystemSignIn) {
+            try await microsoft.transferToken()
+        }
     }
 
     private func closeProbe() {
@@ -201,6 +204,13 @@ final class XboxAuth: NSObject, ObservableObject {
     func chooseSystemSignIn(_ enabled: Bool) async {
         guard !StreamCoordinator.shared.phase.isActive, !nativeSignInRunning, !signingOut,
               !enabled || NativeXboxAuth.shared.isConfigured, enabled != usesSystemSignIn else { return }
+        NativeXboxAuth.shared.reset()
+        switchLoginSource(enabled)
+        apply(.unknown)
+        await refresh(reason: "login method changed")
+    }
+
+    private func switchLoginSource(_ enabled: Bool) {
         webLogin = nil
         needsManualCheck = false
         authGeneration &+= 1
@@ -209,7 +219,6 @@ final class XboxAuth: NSObject, ObservableObject {
         endWatching()
         loginView = nil
         closeProbe()
-        NativeXboxAuth.shared.reset()
         NativeGameCards.shared.reset()
         CloudCatalogue.shared.reset()
         CloudServers.shared.reset()
@@ -220,12 +229,10 @@ final class XboxAuth: NSObject, ObservableObject {
         tokenExpires = ""
         lastError = nil
         isChecking = false
-        apply(.unknown)
         privateSession = false
         skipSavedLogin = false
         usesSystemSignIn = enabled
         UserDefaults.standard.set(enabled, forKey: Self.modeKey)
-        await refresh(reason: "login method changed")
     }
 
     private func accept(_ login: NativeLogin) {
@@ -242,8 +249,14 @@ final class XboxAuth: NSObject, ObservableObject {
         apply(.signedIn(gamertag: login.gamertag))
     }
 
-    func nativeSignIn(showCode: ((NativeAuthProtocol.DevicePrompt) -> Void)? = nil) async {
-        guard usesSystemSignIn, !isChecking, !nativeSignInRunning else { return }
+    func nativeSignIn(forConsole session: NativeStreamSession? = nil,
+                      showCode: ((NativeAuthProtocol.DevicePrompt) -> Void)? = nil) async {
+        guard !isChecking, !nativeSignInRunning, !signingOut else { return }
+        if let session {
+            guard !usesSystemSignIn, NativeXboxAuth.shared.isConfigured,
+                  StreamCoordinator.shared.nativeSession === session,
+                  session.consoleIssue == .systemSignInRequired else { return }
+        } else if !usesSystemSignIn { return }
         nativeSignInRunning = true
         isChecking = true
         lastError = nil
@@ -251,9 +264,16 @@ final class XboxAuth: NSObject, ObservableObject {
         let generation = authGeneration
         do {
             let login = try await NativeXboxAuth.shared.signIn(showCode: showCode)
-            guard generation == authGeneration else { return }
+            guard generation == authGeneration, !Task.isCancelled else { return }
+            if let session {
+                // Keep the saved Xbox login and selected game on cancellation.
+                // Never attach a different account to the original reservation.
+                guard StreamCoordinator.shared.nativeSession === session,
+                      session.consoleIssue == .systemSignInRequired else { return }
+                switchLoginSource(true)
+            }
             accept(login)
-            StreamCoordinator.shared.resumeAfterSignIn()
+            StreamCoordinator.shared.resumeAfterSignIn(forConsole: session)
         } catch {
             if generation == authGeneration && !Task.isCancelled {
                 lastError = (error as? NativeAuthError)?.errorDescription ?? "Sign-in cancelled."
