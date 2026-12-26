@@ -1,25 +1,12 @@
 import Foundation
 import GameController
 import Combine
-import WebKit
 
-/// Mirrors the phone's controller into the streaming page as a Gamepad API device.
-///
-/// Apple's WKWebView does not hand an attached controller to the web page:
-/// `navigator.getGamepads()` is empty no matter what is paired. Xbox's cloud
-/// client asks the page for a controller before it starts a session and keeps
-/// asking while one is missing - "Controller not detected", then the "Let's
-/// get ready" dialog, then a chip in the header for the whole session.
-///
-/// The page is therefore given a gamepad it can see, and the state of the
-/// real controller is pushed into it, so the buttons and sticks the player
-/// presses arrive in the game. The pad's vibration actuator is part of the
-/// same object, which is how the game's rumble requests reach the controller.
+/// Combines physical controllers and touch input for the native peer.
 @MainActor
 final class GamepadBridge: ObservableObject {
     static let shared = GamepadBridge()
 
-    /// The name of the controller the page is being shown, for the log.
     private(set) var controllerName: String = ""
 
     @Published private(set) var virtualControlsEnabled = false
@@ -65,7 +52,7 @@ final class GamepadBridge: ObservableObject {
         guard stream.phase.isActive else { return }
         let settings = AppSettings.shared
         let useTouch = settings.touchControls == .everyGame || (settings.touchControls == .whenOffered && nativeInput?.supportsTouch == true)
-        let automatic = useTouch && !stream.usesLegacyBetterXCloud
+        let automatic = useTouch
             && !(settings.touchAutoOffWithController && activeController != nil)
         setVirtualControls(manualTouch ?? automatic)
     }
@@ -112,8 +99,6 @@ final class GamepadBridge: ObservableObject {
         nativeInput?.stop()
         nativeInput = input
         if let input {
-            attached = false
-            updatePolling()
             refreshDevices()
             syncTouchControls()
             input.start()
@@ -126,58 +111,11 @@ final class GamepadBridge: ObservableObject {
                               axes: state.axes, buttons: state.values)
     }
 
-    private var attached = false
-    private var pendingPush = false
-    private var lastPayload = ""
-    /// The last thing the controller was doing, so nothing is sent when
-    /// nothing has moved.
-    private var lastConnected = false
-    private var lastAxes: [Double] = []
-    private var lastButtons: [Bool] = []
-    private var lastValues: [Double] = []
-    /// The loop that keeps the page in step with the pad.
-    private var pollTask: Task<Void, Never>?
-    private let log = AppLog.shared
-
     private init() {}
 
-    func attach() {
-        if let nativeInput { nativeInput.start(); return }
-        guard XboxWebView.Registry.shared.streamView != nil else { return }
-        attached = true
-        refreshDevices()
-        syncTouchControls()
-        push(force: true)
-        updatePolling()
-    }
+    func attach() { nativeInput?.start() }
 
-    // Native touch sends changes directly. Only an attached physical pad
-    // needs the 16 ms sampler. ControllerShortcuts observes hot-plug events
-    // even when this task is asleep or absent.
-    private func updatePolling() {
-        guard attached, activeController != nil else {
-            pollTask?.cancel()
-            pollTask = nil
-            return
-        }
-        guard pollTask == nil else { return }
-        pollTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard XboxWebView.Registry.shared.streamView != nil else {
-                    self?.pollTask = nil
-                    return
-                }
-                self?.push(force: false)
-                try? await Task.sleep(for: .milliseconds(16))
-            }
-        }
-    }
-
-    func detach() {
-        nativeInput?.stop()
-        attached = false
-        updatePolling()
-    }
+    func detach() { nativeInput?.stop() }
 
     func controllerChanged() {
         if let nativeInput { nativeInput.start() }
@@ -189,27 +127,14 @@ final class GamepadBridge: ObservableObject {
     }
 
     private func refreshController() {
-        updatePolling()
         let controller = activeController
         controllerName = virtualControlsEnabled ? "Arcveil Touch" : (controller?.vendorName ?? "")
-        let present = virtualControlsEnabled || controller?.extendedGamepad != nil
-        log.info("controller", present
-                 ? "the page will be shown a gamepad (\(controllerName))"
-                 : "the page will be shown no gamepad")
-
-        // Tell the page right away, so the site's own controller check has
-        // something to find before it asks the player to connect one.
-        push(force: true)
-    }
-
-    /// Sends the current state to a newly loaded player document.
-    func resendSnapshot() {
-        push(force: true)
+        nativeInput?.update(force: true)
     }
 
     /// Called when the controller's state changed.
     func inputChanged() {
-        push(force: false)
+        nativeInput?.update(force: false)
     }
 
     /// The current state of the pad, in the page's own terms.
@@ -301,38 +226,4 @@ final class GamepadBridge: ObservableObject {
         return (axes, buttons, values)
     }
 
-    private func push(force: Bool) {
-        if let nativeInput { nativeInput.update(force: force); return }
-        guard let page = XboxWebView.Registry.shared.streamView else { return }
-        if pendingPush, !force { return }
-        pendingPush = true
-        defer { pendingPush = false }
-
-        let pad = activeController?.extendedGamepad
-        let connected = virtualControlsEnabled || pad != nil
-        let state = snapshot(pad)
-        if !force, connected == lastConnected, state.axes == lastAxes,
-           state.buttons == lastButtons, state.values == lastValues {
-            return
-        }
-        lastConnected = connected
-        lastAxes = state.axes
-        lastButtons = state.buttons
-        lastValues = state.values
-
-        let payload: [String: Any] = [
-            "connected": connected,
-            "axes": state.axes,
-            "buttons": state.buttons.map { $0 ? 1 : 0 },
-            "values": state.values
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
-        guard force || json != lastPayload else { return }
-        lastPayload = json
-
-        // Input is fire-and-forget. Skip a result callback on the main
-        // thread for every stick movement. New pages request a fresh snapshot.
-        page.evaluateJavaScript("window.__gsGamepad && window.__gsGamepad(\(json));", completionHandler: nil)
-    }
 }

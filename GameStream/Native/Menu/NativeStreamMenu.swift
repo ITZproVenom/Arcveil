@@ -4,31 +4,20 @@ import GameController
 struct NativeBetaControls: View {
     @EnvironmentObject private var auth: XboxAuth
     @State private var menu = false
-    @ObservedObject private var prefs = NativePreferences.shared
-    @State private var importing = false
-    @State private var result = ""
 
     var body: some View {
-        Toggle("Native sign-in and playback", isOn: Binding(get: { auth.usesNative }, set: { value in
-            Task { await auth.chooseNative(value) }
-        })).disabled(!NativeXboxAuth.shared.isConfigured || auth.isChecking)
-        if !NativeXboxAuth.shared.isConfigured {
-            Text("This build needs an Arcveil Microsoft app registration to verify Xbox cloud access. You can still test the picture and controls.")
+        Label("Native WebRTC · Metal", systemImage: "display")
+        if NativeXboxAuth.shared.isConfigured {
+            Toggle("Use iOS system sign-in", isOn: Binding(get: { auth.usesSystemSignIn }, set: { value in
+                Task { await auth.chooseSystemSignIn(value) }
+            })).disabled(auth.isChecking)
+        } else {
+            Text("The web view closes after Xbox sign-in. Games run in the native player.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         Button { menu = true } label: {
             Label("Native stream settings", systemImage: "slider.horizontal.3")
         }.sheet(isPresented: $menu) { NativeStreamMenu() }
-        if !auth.usesNative && !prefs.config.imported {
-            Button(importing ? "Importing…" : "Copy Better xCloud preferences") {
-                importing = true
-                Task {
-                    result = await auth.importNativePreferences()
-                    importing = false
-                }
-            }.disabled(importing || auth.isChecking)
-        }
-        if !result.isEmpty { Text(result).font(.footnote) }
         NativeVideoCheckButton()
     }
 }
@@ -90,7 +79,7 @@ struct NativeStreamMenu: View {
                 }
             }
             .onChange(of: prefs.config.region) { _, _ in
-                if XboxAuth.shared.usesNative && session == nil { Task { await XboxAuth.shared.nativeCatalog() } }
+                if session == nil { Task { await XboxAuth.shared.nativeCatalog() } }
             }
             Toggle("Choose before playing", isOn: $settings.pickServerBeforePlay)
             choice("Game language", $prefs.config.locale, ["default","ar-SA","bg-BG","cs-CZ","da-DK","de-DE","el-GR","en-AU","en-GB","en-US","es-ES","es-MX","fi-FI","fr-CA","fr-FR","he-IL","hu-HU","it-IT","ja-JP","ko-KR","nb-NO","nl-NL","pl-PL","pt-BR","pt-PT","ro-RO","ru-RU","sk-SK","sv-SE","th-TH","tr-TR","zh-CN","zh-TW"])
@@ -236,6 +225,7 @@ private struct NativeActions: View {
         Section {
             if !prefs.config.compactMenu {
                 Text(stream.game?.title ?? "Playing").font(.headline)
+                Label("Native WebRTC · Metal", systemImage: "display").font(.caption)
                 Text(session.color).font(.caption)
                 if prefs.config.controllerLabel {
                     Text(GCController.current?.vendorName ?? (bridge.virtualControlsEnabled ? "Touch controls" : "No controller"))

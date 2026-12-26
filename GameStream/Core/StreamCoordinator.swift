@@ -93,24 +93,6 @@ final class StreamCoordinator: ObservableObject {
     /// nothing at all, and the player had no way to sign in from the screen
     /// that told them to.
     @Published private(set) var needsSignIn = false
-    @Published private(set) var checkingSession = false
-    private var attemptedRecovery = false
-
-    /// Where in the launch sequence the player currently is, so the loading
-    /// screen can show real progress instead of one spinner for everything.
-    enum ConnectStage: Equatable {
-        case launching, connecting, startingSession
-
-        var index: Int {
-            switch self {
-            case .launching: return 0
-            case .connecting: return 1
-            case .startingSession: return 2
-            }
-        }
-    }
-
-    @Published private(set) var connectStage: ConnectStage = .launching
 
     @Published private(set) var game: Game?
     @Published private(set) var phase: Phase = .idle {
@@ -125,7 +107,6 @@ final class StreamCoordinator: ObservableObject {
     /// to find out whether a button you just pressed did anything.
     @Published private(set) var notice: String?
     private var noticeTask: Task<Void, Never>?
-    private var leaveCheck: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempts = 0
     // Invalidate callbacks from a previous launch, reconnect or exit.
@@ -144,7 +125,7 @@ final class StreamCoordinator: ObservableObject {
     @Published var overlayRequest = 0
 
     @Published private(set) var resolution: String = ""
-    /// Bumping this asks the player's webview to reload the launch page.
+    /// Identifies the recording source across launches and retries.
     @Published private(set) var reloadToken = 0
     /// The live WebRTC numbers, or nil before the first sample arrives.
     @Published private(set) var stats: StreamStats?
@@ -197,9 +178,6 @@ final class StreamCoordinator: ObservableObject {
         return true
     }
     private var watchdog: Task<Void, Never>?
-    /// The last page written to the log, so a page that reports itself every
-    /// two seconds does not fill the log with the same line.
-    private var lastLoggedPage = ""
     private let log = AppLog.shared
 
     private init() {}
@@ -208,7 +186,6 @@ final class StreamCoordinator: ObservableObject {
     private func startNative(_ game: Game) {
         let session = NativeStreamSession(game: game, regionName: CloudServers.shared.chosen)
         nativeSession = session
-        connectStage = .connecting
         session.start()
     }
 
@@ -224,15 +201,6 @@ final class StreamCoordinator: ObservableObject {
         if deferForClip({ [weak self] in self?.nativeFailure(session, detail) }) { return }
         session.stop()
         streamFailed(message: detail)
-    }
-
-    private(set) var usesLegacyBetterXCloud = false
-    private(set) var nativePlayerOnly = false
-    var usesFullMenu: Bool { usesLegacyBetterXCloud || !nativePlayerOnly }
-
-    var launchURL: URL {
-        if usesLegacyBetterXCloud, let legacy = game?.legacyLaunchURL { return legacy }
-        return game?.launchURL ?? XboxAuth.playURL
     }
 
     // MARK: - Session control
@@ -265,27 +233,21 @@ final class StreamCoordinator: ObservableObject {
             recordFinishedSession()
             SessionGuard.shared.end()
             ControllerRumble.shared.stop()
-            XboxWebView.Registry.shared.release()
         }
         startedAt = nil
         playingSince = nil
         accumulatedPlaytime = 0
         serverPickerGame = nil
         sessionGeneration &+= 1
-        lastLoggedPage = ""
         noticeTask?.cancel()
         notice = nil
         watchdog?.cancel()
         watchdog = nil
-        leaveCheck?.cancel()
-        leaveCheck = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         // Automatic selection must clear a previous explicit choice.
         CloudServers.shared.chosen = server?.name ?? ""
         if let server { log.info("servers", "playing on \(server.shortName)") }
-        checkingSession = false
-        attemptedRecovery = false
         guard XboxAuth.shared.state.isSignedIn else {
             log.warn("stream", "refused to launch \(game.title): not signed in")
             needsSignIn = true
@@ -300,14 +262,11 @@ final class StreamCoordinator: ObservableObject {
         // player had signed in and the failure was something else entirely.
         needsSignIn = false
         log.info("stream", "launching \(game.title) (\(game.id))")
-        nativePlayerOnly = UserDefaults.standard.bool(forKey: "arcveil.nativePlayerOnly")
-        usesLegacyBetterXCloud = !XboxAuth.shared.usesNative && AppSettings.shared.legacyBetterXCloud
         self.game = game
         resolution = ""
         launchRequestedAt = Date()
         reloadToken &+= 1
         phase = .connecting("Starting \(game.title)")
-        connectStage = .launching
         UIApplication.shared.isIdleTimerDisabled = true
         // A new session deserves a clean attempt at every rumble route, even
         // one that refused to start earlier.
@@ -315,14 +274,8 @@ final class StreamCoordinator: ObservableObject {
         resetSessionMetrics()
         GamepadBridge.shared.beginSession()
         SessionGuard.shared.begin()
-        if XboxAuth.shared.usesNative {
-            startWatchdog()
-            startNative(game)
-        } else if XboxAuth.shared.shouldCheckBeforePlay {
-            checkSession(rejected: XboxAuth.shared.renewalRequired)
-        } else {
-            startWatchdog()
-        }
+        startWatchdog()
+        startNative(game)
 
         // Measuring afterwards would be pointless; this runs alongside the
         // launch and only speaks up when the answer is bad.
@@ -337,58 +290,23 @@ final class StreamCoordinator: ObservableObject {
         }
     }
 
-    /// One fresh Xbox page load per rejected launch. Never remove the user's
-    /// Microsoft cookies and never retry an expired session in a loop.
-    private func checkSession(rejected: Bool) {
-        guard phase.isConnecting, !checkingSession else { return }
-        let auth = XboxAuth.shared
-        if rejected {
-            auth.requireRenewal()
-            guard !attemptedRecovery else { requestSignIn(); return }
-            attemptedRecovery = true
-        }
-        watchdog?.cancel()
-        watchdog = nil
-        checkingSession = true
-        phase = .connecting("Checking Xbox session…")
-        if rejected { XboxWebView.Registry.shared.release() }
-        let generation = sessionGeneration
-        Task { [weak self] in
-            let result = await auth.refresh(reason: rejected ? "recover player" : "before play")
-            guard let self, self.sessionGeneration == generation,
-                  self.phase.isConnecting, self.checkingSession else { return }
-            self.checkingSession = false
-            guard result.isSignedIn, !auth.renewalRequired else {
-                self.requestSignIn()
-                return
-            }
-            if rejected { self.reloadToken &+= 1 }
-            self.launchRequestedAt = Date()
-            self.phase = .connecting("Starting \(self.game?.title ?? "game")")
-            self.startWatchdog()
-        }
-    }
-
     private func requestSignIn() {
         reconnectTask?.cancel()
         reconnectTask = nil
         watchdog?.cancel()
         watchdog = nil
-        checkingSession = false
         needsSignIn = true
         phase = .failed("Reconnect your Microsoft account to continue this game.")
-        XboxWebView.Registry.shared.release()
     }
 
     func resumeAfterSignIn() {
         guard needsSignIn, case .failed = phase, game != nil,
               XboxAuth.shared.state.isSignedIn, !XboxAuth.shared.renewalRequired else { return }
         needsSignIn = false
-        attemptedRecovery = false
         retry()
     }
 
-    /// Reloads the launch page for the game that is already selected.
+    /// Rejoin the selected game with a fresh native peer.
     ///
     /// `resettingBudget` is what separates the player pressing "Try again"
     /// from the app rejoining on its own. Without it, the three automatic
@@ -403,24 +321,18 @@ final class StreamCoordinator: ObservableObject {
         launchRequestedAt = Date()
         nativeSession?.stop()
         log.info("stream", "retrying \(game.title)")
-        checkingSession = false
         if resettingBudget { reconnectAttempts = 0 }
         reconnectTask?.cancel()
         reconnectTask = nil
-        leaveCheck?.cancel()
-        leaveCheck = nil
         sessionGeneration &+= 1
-        lastLoggedPage = ""
-        XboxWebView.Registry.shared.release()
         ControllerRumble.shared.stop()
         resetConnectionState()
         GamepadBridge.shared.syncTouchControls()
         phase = .connecting("Reconnecting to \(game.title)")
         UIApplication.shared.isIdleTimerDisabled = true
-        connectStage = .launching
         reloadToken &+= 1
         startWatchdog()
-        if XboxAuth.shared.usesNative { startNative(game) }
+        startNative(game)
     }
 
     /// Leaves the stream and writes the session into Activity.
@@ -428,23 +340,16 @@ final class StreamCoordinator: ObservableObject {
         if deferForClip({ [weak self] in self?.exit() }) { return }
         pausePlayClock()
         sessionGeneration &+= 1
-        lastLoggedPage = ""
         noticeTask?.cancel()
         watchdog?.cancel()
         watchdog = nil
-        leaveCheck?.cancel()
-        leaveCheck = nil
         reconnectTask?.cancel()
         reconnectTask = nil
         SessionGuard.shared.end()
         ControllerRumble.shared.stop()
-        // Recording finalization has completed before we release the page.
-        // The player webview is kept alive across presentations, so this is
-        // the point where the page has to actually be shut down.
         nativeSession?.stop()
         nativeSession = nil
         GamepadBridge.shared.endSession()
-        XboxWebView.Registry.shared.release()
         UIApplication.shared.isIdleTimerDisabled = AppSettings.shared.keepAwake
 
         recordFinishedSession()
@@ -453,19 +358,9 @@ final class StreamCoordinator: ObservableObject {
         launchRequestedAt = nil
         accumulatedPlaytime = 0
         game = nil
-        checkingSession = false
         needsSignIn = false
         resolution = ""
         stats = nil
-        // Leaving with the enhancement menu open used to carry that belief
-        // into the next session, so the button that opens it tried to close
-        // something that was not there and appeared to do nothing. A notice
-        // left on screen would likewise reappear over the next launch.
-        resetBetterXCloudStatus()
-        betterXCloudStatus = "Not requested"
-        offeredCodecs = ""
-        codecOutcome = ""
-        touchInputOutcome = ""
         notice = nil
         phase = .idle
     }
@@ -473,31 +368,11 @@ final class StreamCoordinator: ObservableObject {
     /// Asked for by the explicit controller shortcut.
     func requestOverlay() { overlayRequest &+= 1 }
 
-    /// Ends the Xbox session itself rather than only leaving the app.
-    ///
-    /// Closing the player stops streaming, but the console session stays open
-    /// for a while and the next launch resumes into it. Pressing the site's
-    /// own quit is the only way to end it deliberately.
+    /// Deliberately end the console session instead of just disconnecting.
     func quitGame() {
         if deferForClip({ [weak self] in self?.quitGame() }) { return }
-        if let nativeSession {
-            nativeSession.stop(quit: true)
-            exit()
-            return
-        }
-        log.info("stream", "quitting the game")
-        XboxWebView.Registry.shared.run(
-            "window.__gsCommand && window.__gsCommand('quit');"
-        )
-        // The page needs a moment to send the quit before the view goes away.
-        // A new launch or reconnect must not be closed by the old quit.
-        let generation = sessionGeneration
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(900))
-            guard let self, self.sessionGeneration == generation,
-                  self.phase.isActive else { return }
-            self.exit()
-        }
+        nativeSession?.stop(quit: true)
+        exit()
     }
 
     /// Says the connection cannot hold the quality, once per session.
@@ -594,12 +469,8 @@ final class StreamCoordinator: ObservableObject {
     }
 
     private func resetConnectionState() {
-        resetBetterXCloudStatus()
         stats = nil
         resolution = ""
-        offeredCodecs = ""
-        codecOutcome = ""
-        touchInputOutcome = ""
         poorSince = nil
         reducedQuality = false
         lastPacketsLost = nil
@@ -634,75 +505,7 @@ final class StreamCoordinator: ObservableObject {
         log.info("stream", "session ended after \(Int(seconds))s")
     }
 
-    // MARK: - Reports from the page
-
-    func loadingChanged(_ loading: Bool) {
-        guard case .connecting = phase, reconnectTask == nil else { return }
-        if loading, connectStage == .launching { connectStage = .connecting }
-    }
-
-    func pageChanged(kind: String, href: String, role: XboxWebView.Role) {
-        if role == .signIn || kind == "auth" {
-            if kind == "auth" { XboxAuth.shared.noteAuthRedirect() }
-            return
-        }
-        guard role == .stream else { return }
-        // The page reports itself every two seconds, so the same page was
-        // written to the log over and over for the length of a session. Only
-        // a page that actually changed is worth a line.
-        let page = "\(kind)|\(href)"
-        if page == lastLoggedPage { return }
-        lastLoggedPage = page
-        log.debug("stream", "page is now \(kind) (\(URL(string: href)?.path ?? ""))")
-
-        // Being bounced back to the store or sign-in page means the launch did
-        // not take. Saying so beats leaving a spinner on screen.
-        if kind == "login", case .connecting = phase {
-            checkSession(rejected: true)
-            return
-        }
-        // A launch URL that settles on the store page (/play/games, /products)
-        // or the /play home never starts a stream by itself; the auto-start
-        // script clicks the site's Play button there instead, and the watchdog
-        // fails the session if nothing starts.
-
-        // Quitting from the Xbox guide, or Better xCloud's "back to home",
-        // navigates the page away from the launch URL. The player was still
-        // on screen showing xbox.com, so leaving a game dumped you on the
-        // cloud gaming website instead of back in the app.
-        if phase == .playing, kind != "launch" {
-            confirmLeftTheGame(reportedKind: kind)
-        }
-    }
-
-    /// Ending a live session on one navigation report is too eager: a
-    /// single-page route change can fire and then settle straight back on
-    /// the launch URL, and killing a running game for that would be far
-    /// worse than showing the website for a moment. Ask the page again.
-    private func confirmLeftTheGame(reportedKind: String) {
-        guard leaveCheck == nil else { return }
-        let generation = sessionGeneration
-        leaveCheck = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1200))
-            guard let self, !Task.isCancelled else { return }
-            XboxWebView.Registry.shared.evaluate("String(location.href)") { href in
-                Task { @MainActor in
-                    guard self.sessionGeneration == generation else { return }
-                    self.leaveCheck = nil
-                    // An evaluation error is not evidence of navigation.
-                    guard self.phase == .playing, !href.isEmpty else { return }
-                    let path = URL(string: href)?.path.lowercased() ?? ""
-                    guard !path.contains("/play/launch"), !path.contains("/stream/") else {
-                        self.log.debug("stream", "the page came back to the game")
-                        return
-                    }
-                    self.log.info("stream", "the page left the game "
-                                  + "(\(reportedKind)); returning to the app")
-                    self.exit()
-                }
-            }
-        }
-    }
+    // MARK: - Native stream events
 
     func show(notice text: String) {
         notice = text
@@ -725,189 +528,16 @@ final class StreamCoordinator: ObservableObject {
             bitrateTotal += Double(value.bitrateKbps) * value.sampleSeconds
             considerReducingQuality(for: value)
         }
-        // The page knows the true frame size; use it rather than whatever the
-        // launch page reported when the picture first appeared.
         if !value.resolution.isEmpty, resolution != value.resolution {
             resolution = value.resolution
         }
     }
 
-    /// Whether the enhancement's menu is believed to be open, so the same
-    /// button can put it away again. Its dialog is hard to dismiss by touch
-    /// in this webview, so leaving the only exit inside it is a trap.
-    @Published private(set) var enhancementMenuOpen = false
     @Published var showsStatistics = false
 
-    private var enhancementCommandPending = false
-    private var enhancementCommandID = 0
-    @Published private(set) var betterXCloudStatus = "Not requested"
-
-    private func resetBetterXCloudStatus() {
-        enhancementCommandID &+= 1
-        enhancementCommandPending = false
-        betterXCloudStatus = usesFullMenu ? "Starting" : "Native controls"
-        enhancementMenuOpen = false
-    }
-
-    func reportBetterXCloudStatus(_ status: String) {
-        guard phase.isActive else { return }
-        let label: String
-        switch status {
-        case "ready": label = "Ready"
-        case "initializing": label = "Initializing"
-        case "unsupported-site": label = "Unsupported Xbox site"
-        case "startup-failed": label = "Startup failed"
-        case "missing-script": label = "Script missing"
-        default: return
-        }
-        if betterXCloudStatus != label { betterXCloudStatus = label }
-    }
-
-    func syncEnhancementVisibility(_ visible: Bool) {
-        guard phase == .playing, !enhancementCommandPending,
-              enhancementMenuOpen != visible else { return }
-        enhancementMenuOpen = visible
-    }
-
-    // A legacy route switch from the HUD lasts for this session only.
-    func reconnectWithBetterXCloud() {
-        guard phase == .playing, game?.legacyLaunchURL != nil else { return }
-        usesLegacyBetterXCloud = true
-        retry()
-    }
-
-    func retryWithoutBetterXCloud() {
-        guard game != nil else { return }
-        usesLegacyBetterXCloud = false
-        retry()
-    }
-
-    func legacyUnavailable() {
-        guard usesLegacyBetterXCloud, phase.isConnecting else { return }
-        retryWithoutBetterXCloud()
-        show(notice: nativePlayerOnly
-            ? "Legacy site unavailable. Opening the standard player."
-            : "Legacy site unavailable. Opening the standard player with Better xCloud.")
-    }
-
-    func playerSettingsClosed(session: Int) {
-        guard !usesLegacyBetterXCloud, session == enhancementCommandID else { return }
-        enhancementCommandID &+= 1
-        enhancementCommandPending = false
-        enhancementMenuOpen = false
-    }
-
-    func acceptsPlayerSettings(session: Int) -> Bool {
-        phase == .playing && !usesLegacyBetterXCloud && session == enhancementCommandID
-            && (enhancementMenuOpen || enhancementCommandPending)
-    }
-
-    func toggleEnhancementMenu() {
-        guard phase == .playing, !enhancementCommandPending else { return }
-        enhancementCommandPending = true
-        enhancementCommandID &+= 1
-        let commandID = enhancementCommandID
-        let requestedGeneration = sessionGeneration
-        let requestedReload = reloadToken
-        let requestedGame = game
-        let requestedPage = XboxWebView.Registry.shared.streamView
-        let legacy = usesLegacyBetterXCloud
-        Task { @MainActor in
-            defer { if enhancementCommandID == commandID { enhancementCommandPending = false } }
-            guard enhancementCommandID == commandID, phase == .playing,
-                  reloadToken == requestedReload, sessionGeneration == requestedGeneration,
-                  XboxWebView.Registry.shared.streamView === requestedPage else { return }
-            let script = """
-                if (!window.__arcveilBx) return "unavailable";
-                return await window.__arcveilBx.toggle();
-                """
-            let result: String?
-            if usesFullMenu {
-                result = await XboxWebView.Registry.shared.evaluateAsync(script) as? String
-            } else {
-                result = await XboxWebView.Registry.shared.togglePlayerSettings(
-                    session: commandID, stats: stats, showingStats: showsStatistics)
-            }
-            guard phase == .playing, enhancementCommandID == commandID,
-                  sessionGeneration == requestedGeneration, reloadToken == requestedReload,
-                  game == requestedGame, XboxWebView.Registry.shared.streamView === requestedPage else { return }
-            enhancementMenuOpen = result == "opened" || result == "still-open"
-            if !legacy {
-                if result != "opened", result != "closed" {
-                    show(notice: "Better xCloud could not open. Try reconnecting or use Enhancements.")
-                }
-                return
-            }
-            if let result { reportBetterXCloudStatus(result) }
-            switch result {
-            case "opened", "closed": break
-            case "unsupported-site":
-                show(notice: "Better xCloud requires the legacy Xbox site. Reconnect with Better xCloud to attempt recovery.")
-            case "missing-script":
-                show(notice: "Better xCloud is not installed. Reinstall it in Settings, then reconnect.")
-            case "startup-failed":
-                show(notice: "Better xCloud failed to initialize. Reconnect or reinstall it in Settings.")
-            case "still-open":
-                show(notice: "Better xCloud could not close its menu.")
-            default:
-                show(notice: "Better xCloud is not ready or its dialog failed. See Diagnostics.")
-            }
-        }
-    }
-
-    /// What the enhancement layer saw in the session description.
-    ///
-    /// This is the only truthful source for which codecs are actually on
-    /// offer, which is why it is recorded rather than inferred from a
-    /// setting the user turned on.
-    @Published private(set) var offeredCodecs = ""
-
-    /// What the layer did with the offer, in its own words. Logged only
-    /// before, so whether asking for H.265 had worked was invisible unless
-    /// the log was exported.
-    @Published private(set) var codecOutcome = ""
-
-    /// What forcing touch input actually did, in the page's own words.
-    ///
-    /// Asking is not the same as getting. The server decides whether it has a
-    /// touch layout for a game, so this records what happened instead of
-    /// letting a switch in Settings imply a result.
-    @Published private(set) var touchInputOutcome = ""
-
-    /// What the session was actually asked for.
-    ///
-    /// The page reports this when it rewrites the session request, and it
-    /// is the only way to tell whether a setting reached the service at
-    /// all: a setting that did nothing and one that worked used to look the
-    /// same from here.
-    func touchInputReported(state: String, detail: String) {
-        let text = detail.isEmpty ? state : detail
-        guard !text.isEmpty, touchInputOutcome != text else { return }
-        touchInputOutcome = text
-        log.info("stream", "session: \(text)")
-    }
-
-    func enhancementReported(codecs: String, notes: String) {
-        if case .connecting = phase, reconnectTask == nil { connectStage = .startingSession }
-        if !codecs.isEmpty { offeredCodecs = codecs }
-        if !notes.isEmpty { codecOutcome = notes }
-        log.info("stream", "codecs: \(codecs)" + (notes.isEmpty ? "" : " - \(notes)"))
-    }
-
-    /// Presses the site's Xbox guide button.
-    func pressGuide() {
-        if let nativeSession { nativeSession.perform("Guide"); return }
-        log.info("stream", "pressing the Xbox guide")
-        XboxWebView.Registry.shared.run(
-            "window.__gsCommand ? '' : 'the command bridge is not installed on this page';"
-        )
-        XboxWebView.Registry.shared.run("window.__gsCommand && window.__gsCommand('guide');")
-    }
+    func pressGuide() { nativeSession?.perform("Guide") }
 
     func streamStarted(width: Int, height: Int) {
-        // Ignore late messages from a webview whose session has already ended.
-        // Without this guard, a delayed page callback could resurrect an exited
-        // stream and present a blank player over the library.
         guard !clipTransitionPending, case .connecting = phase, reconnectTask == nil,
               width > 0, height > 0 else { return }
         watchdog?.cancel()
@@ -925,12 +555,8 @@ final class StreamCoordinator: ObservableObject {
     }
 
     func streamFailed(message: String) {
-        guard !clipTransitionPending, !checkingSession else { return }
+        guard !clipTransitionPending else { return }
         nativeSession?.stop()
-        if nativeSession == nil && phase.isConnecting && reconnectTask == nil && XboxSessionPolicy.asksForLogin(message) {
-            checkSession(rejected: true)
-            return
-        }
         // Losing a stream that was running is a disconnection, not a failed
         // launch, and it is the case worth rejoining automatically.
         if phase == .playing {
@@ -964,7 +590,6 @@ final class StreamCoordinator: ObservableObject {
     /// only for a positive wait from the current stream, with a hard bound.
     func reportQueueWait(seconds: Int) {
         guard case .connecting = phase, reconnectTask == nil, seconds >= 0 else { return }
-        connectStage = .startingSession
         guard seconds > 0, let deadline = launchDeadline, let maximum = maximumLaunchDeadline else { return }
         let proposed = min(maximum, Date().addingTimeInterval(Double(min(seconds, 1800)) + 75))
         guard proposed > deadline else { return }
@@ -980,12 +605,6 @@ final class StreamCoordinator: ObservableObject {
             try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
             guard !Task.isCancelled, let self, self.sessionGeneration == generation else { return }
             guard case .connecting = self.phase else { return }
-            // A migration page can finish without a redirect or an error.
-            // Honor the queue deadline, then use the same one-shot fallback.
-            if self.usesLegacyBetterXCloud {
-                self.legacyUnavailable()
-                return
-            }
             self.streamFailed(
                 message: "Xbox did not start the stream. This usually means the service is busy, "
                 + "or the game is not available in your region."

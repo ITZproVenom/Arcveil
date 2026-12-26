@@ -42,8 +42,7 @@ struct SignInView: View {
 
     var body: some View {
         NavigationStack {
-            XboxWebView(role: .signIn,
-                        url: route.url,
+            XboxSignInWebView(route: route,
                         reloadToken: reloadToken,
                         onMicrosoftLanding: { if route == .microsoft { route = .xbox } })
                 .id(route)
@@ -114,6 +113,7 @@ struct SignInView: View {
                         .disabled(auth.isChecking)
                 }
             }
+            if let error = auth.lastError { Text(error).font(.footnote).foregroundStyle(.orange) }
             if route == .code {
                 Button {
                     verifying = true
@@ -195,13 +195,13 @@ struct WelcomeView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text(auth.usesNative ? "Continue in the iOS Microsoft sign-in sheet to use the native beta." : "Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
+                        Text(auth.usesSystemSignIn ? "Continue in the iOS Microsoft sign-in sheet to use the native beta." : "Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Button {
-                            if auth.usesNative { Task { await auth.nativeSignIn() } }
+                            if auth.usesSystemSignIn { Task { await auth.nativeSignIn() } }
                             else { method = .xbox }
                         } label: {
                             HStack {
@@ -217,11 +217,10 @@ struct WelcomeView: View {
                         .tint(reload ? ink.signal : nil)
                         .reloadEntry(.row, index: 3)
 
-                        .disabled(auth.usesNative && auth.isChecking)
+                        .disabled(auth.usesSystemSignIn && auth.isChecking)
 
-                        if auth.usesNative {
-                            if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
-                        } else {
+                        if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
+                        if !auth.usesSystemSignIn {
                         Button {
                             method = .code
                         } label: {
@@ -235,8 +234,8 @@ struct WelcomeView: View {
                                 .sheet(isPresented: $nativeMenu) { NativeStreamMenu() }
                         }.font(.callout)
                         if NativeXboxAuth.shared.isConfigured {
-                            Button(auth.usesNative ? "Use the web player" : "Use native streaming beta") {
-                                Task { await auth.chooseNative(!auth.usesNative) }
+                            Button(auth.usesSystemSignIn ? "Use Xbox web sign-in" : "Use iOS system sign-in") {
+                                Task { await auth.chooseSystemSignIn(!auth.usesSystemSignIn) }
                             }.disabled(auth.isChecking)
                         }
                         if auth.isChecking {

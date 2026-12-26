@@ -182,14 +182,27 @@ struct NativeAuthProtocol {
         } catch NativeAuthError.offering {
             cloud = try await offering("xgpuwebf2p", token: xsts.Token)
         }
+        return try Self.validate(cloud, gamertag: xsts.tag ?? user.tag ?? "Xbox account")
+    }
+
+    // Only a short-lived Xbox streaming login can cross the sign-in boundary.
+    static func cloudLogin(from data: Data, gamertag: String) throws -> NativeLogin {
+        guard data.count <= 1048576, let cloud = try? JSONDecoder().decode(CloudToken.self, from: data) else {
+            throw NativeAuthError.response
+        }
+        return try validate(cloud, gamertag: gamertag)
+    }
+
+    private static func validate(_ cloud: CloudToken, gamertag: String) throws -> NativeLogin {
         let regions = cloud.offeringSettings.regions.compactMap { region -> NativeRegion? in
             guard !region.name.isEmpty, let url = NativeRegion.trustedURL(region.baseUri) else { return nil }
             return NativeRegion(name: region.name, baseURL: url, isDefault: region.isDefault ?? false)
         }
-        guard !cloud.gsToken.isEmpty, !regions.isEmpty, cloud.durationInSeconds > 0 else {
+        guard !cloud.gsToken.isEmpty, !cloud.gsToken.contains(where: { $0.isWhitespace }),
+              !regions.isEmpty, cloud.durationInSeconds.isFinite, cloud.durationInSeconds > 0 else {
             throw NativeAuthError.response
         }
-        return NativeLogin(gamertag: xsts.tag ?? user.tag ?? "Xbox account", token: cloud.gsToken,
+        return NativeLogin(gamertag: gamertag, token: cloud.gsToken,
                            regions: regions, expires: Date().addingTimeInterval(cloud.durationInSeconds))
     }
 

@@ -107,9 +107,7 @@ struct BetaDebugMenu: View {
     @StateObject private var log = AppLog.shared
     @State private var showDiagnostics = false
     @State private var confirmClear = false
-    @State private var refreshing = false
-    @State private var scriptVersion = BetterXCloud.shared.version ?? "Not cached"
-    @State private var actionResult = ""
+    @ObservedObject private var preferences = NativePreferences.shared
 
     var body: some View {
         NavigationStack {
@@ -124,35 +122,17 @@ struct BetaDebugMenu: View {
                 }
                 Section("Streaming") {
                     LabeledContent("Phase", value: String(describing: stream.phase))
-                    LabeledContent("Legacy route", value: stream.usesLegacyBetterXCloud ? "Active" : "Inactive")
-                    LabeledContent("Touch input", value: stream.touchInputOutcome.isEmpty ? "Not reported" : stream.touchInputOutcome)
-                    LabeledContent("Codec", value: stream.codecOutcome.isEmpty ? "Not reported" : stream.codecOutcome)
+                    LabeledContent("Player", value: "Native WebRTC · Metal")
+                    if let session = stream.nativeSession {
+                        LabeledContent("Video", value: session.color)
+                    }
                     if let stats = stream.stats {
-                        LabeledContent("WebKit decoder", value: stats.decoderEfficiency)
+                        LabeledContent("Decoder", value: stats.decoderEfficiency)
                         LabeledContent("FPS", value: String(stats.fps))
                         LabeledContent("RTT", value: "\(stats.rttMs) ms")
                         LabeledContent("Dropped frames", value: String(stats.framesDropped))
                     }
-                    Toggle("Show stream statistics", isOn: $settings.showStreamStats)
-                    Toggle("Prefer legacy Better xCloud route", isOn: $settings.legacyBetterXCloud)
-                }
-                Section("Better xCloud") {
-                    LabeledContent("Cached script", value: scriptVersion)
-                    LabeledContent("Runtime status", value: stream.betterXCloudStatus)
-                    LabeledContent("Menu visible", value: stream.enhancementMenuOpen ? "Yes" : "No")
-                    Button {
-                        refreshing = true
-                        Task {
-                            let ok = await BetterXCloud.shared.refresh()
-                            scriptVersion = BetterXCloud.shared.version ?? "Not cached"
-                            actionResult = ok ? "Pinned script refreshed." : "Refresh failed. Check diagnostics."
-                            refreshing = false
-                        }
-                    } label: {
-                        Label(refreshing ? "Refreshing…" : "Refresh pinned script", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(refreshing || stream.phase.isActive)
-                    if !actionResult.isEmpty { Text(actionResult).font(.footnote).foregroundStyle(.secondary) }
+                    Toggle("Show stream statistics", isOn: $preferences.options.hud)
                 }
                 Section("Network") {
                     Text(network.latest?.detail ?? "No measurement yet")

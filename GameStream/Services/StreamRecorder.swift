@@ -165,21 +165,7 @@ private final class SampleSink: @unchecked Sendable {
 
 /// Records the stream to a video file.
 ///
-/// Screenshots were only ever half the ask: the interesting things in a game
-/// happen over seconds, not in one frame.
-///
-/// There are two ways to get those seconds, and they are not equivalent.
-/// Capturing the screen records everything on the glass, which means the
-/// app's own HUD and the site's on-screen pad are in the video, and the only
-/// way to keep them out is to take them away from the player too. So the
-/// first choice is to record the media the page is already receiving: the
-/// clip is then the game and its sound, at source quality, and the interface
-/// drawn over it is simply not part of the picture. Screen capture through
-/// ReplayKit remains the fallback for when the page cannot do it.
-///
-/// Samples are written straight through to an MP4. Holding them in memory to
-/// write later is how a long recording ends as an out-of-memory crash with
-/// nothing saved.
+/// ReplayKit records the native game surface and audio.
 @MainActor
 final class StreamRecorder: NSObject, ObservableObject {
     static let shared = StreamRecorder()
@@ -203,15 +189,8 @@ final class StreamRecorder: NSObject, ObservableObject {
 
     private var transitionRequested = false
     private var recordingLaunchToken = 0
-    private var recordingViewID: ObjectIdentifier?
-
     private var sourceStillCurrent: Bool {
-        if StreamCoordinator.shared.nativeSession != nil {
-            return recordingViewID == nil && recordingLaunchToken == StreamCoordinator.shared.reloadToken
-                && StreamCoordinator.shared.phase == .playing
-        }
-        guard let view = XboxWebView.Registry.shared.streamView else { return false }
-        return recordingViewID == ObjectIdentifier(view)
+        StreamCoordinator.shared.nativeSession != nil
             && recordingLaunchToken == StreamCoordinator.shared.reloadToken
             && StreamCoordinator.shared.phase == .playing
     }
@@ -259,24 +238,11 @@ final class StreamRecorder: NSObject, ObservableObject {
 
     /// How the clip is being captured.
     ///
-    /// Screen capture records the glass, which means the app's own controls
-    /// and the site's on-screen pad end up in the video, and the only way
-    /// around that is to take them off the screen the player is looking at.
-    /// The page route asks the player to record the media it is already
-    /// receiving, so the clip is the game and its sound and nothing else
-    /// while everything drawn over it stays visible.
-    enum Route: Equatable { case page, screen }
-
-    private(set) var route: Route = .screen
-
-    /// Told by the player whenever the app draws over the game. Only the
-    /// screen route cares: it is capturing what is on the glass, so those
-    /// frames are left out and the time they took is removed from the
-    /// timeline. The page route is already looking at the game alone.
+    /// Remove intervals occupied by the stream menu from the recording.
     func setOverlayVisible(_ visible: Bool) {
         guard overlayVisible != visible else { return }
         overlayVisible = visible
-        guard route == .screen, let sink else { return }
+        guard let sink else { return }
         sink.setSuppressed(visible, at: CMClockGetTime(CMClockGetHostTimeClock()))
     }
     private var outputURL: URL?
@@ -301,33 +267,8 @@ final class StreamRecorder: NSObject, ObservableObject {
             break
         }
         recordingLaunchToken = StreamCoordinator.shared.reloadToken
-        recordingViewID = XboxWebView.Registry.shared.streamView.map { ObjectIdentifier($0) }
+        guard sourceStillCurrent else { return "No active game to record." }
         state = .starting
-        if StreamCoordinator.shared.nativeSession != nil {
-            recordingViewID = nil
-            route = .screen
-            return await startScreenCapture()
-        }
-        // Mark the route before JavaScript can deliver its first chunk.
-        route = .page
-        if await startFromPage() {
-            guard sourceStillCurrent else {
-                await tearDownPage()
-                state = .failed("The stream changed during recording startup.")
-                return "Recording cancelled because the stream changed."
-            }
-            let began = Date()
-            state = .recording(since: began)
-            startTicking(from: began)
-            AppLog.shared.info("recorder", "recording the stream itself")
-            if pageEnded || pageWriteFailure != nil { return await stop() }
-            return "Recording the game only."
-        }
-        if transitionRequested || !sourceStillCurrent {
-            state = .idle
-            return "Recording cancelled because the game is leaving."
-        }
-        route = .screen
         return await startScreenCapture()
     }
 
@@ -468,7 +409,6 @@ final class StreamRecorder: NSObject, ObservableObject {
 
     func stop() async -> String {
         guard isRecording else { return "Not recording." }
-        if route == .page { return await stopPageClip() }
         state = .saving
         ticker?.cancel()
         ticker = nil
@@ -557,175 +497,6 @@ final class StreamRecorder: NSObject, ObservableObject {
         } catch {
             return "Could not save the clip: \(error.localizedDescription)"
         }
-    }
-
-    // MARK: - Recording from the page
-
-    private var pageHandle: FileHandle?
-    private var pageURL: URL?
-    private var pageNext = 0
-    private var pageHeld: [Int: Data] = [:]
-    private var pageBytes = 0
-    private var pageWriteFailure: String?
-    private var pageEnded = false
-    private var pageExpectedChunks: Int?
-    private var pageFinish: CheckedContinuation<Void, Never>?
-    /// So a late timeout from one clip cannot cut short the next.
-    private var pageGeneration = 0
-    private(set) var activeClipID = 0
-
-    private func startFromPage() async -> Bool {
-        let registry = XboxWebView.Registry.shared
-        let available = await registry.evaluateAsync(
-            "return typeof window.__gsClipAvailable === 'function'"
-            + " && window.__gsClipAvailable();"
-        ) as? Bool
-        guard available == true, sourceStillCurrent, !transitionRequested else {
-            AppLog.shared.debug("recorder", "the page cannot record this stream; "
-                                + "capturing the screen instead")
-            return false
-        }
-
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("arcveil-\(UUID().uuidString).mp4")
-        try? FileManager.default.removeItem(at: url)
-        guard FileManager.default.createFile(atPath: url.path, contents: nil),
-              let handle = try? FileHandle(forWritingTo: url) else { return false }
-        pageURL = url
-        pageHandle = handle
-        pageNext = 0
-        pageHeld = [:]
-        pageBytes = 0
-        pageWriteFailure = nil
-        pageEnded = false
-        pageExpectedChunks = nil
-
-        let bitrate = max(1, AppSettings.shared.recordingBitrateMbps) * 1_000_000
-        activeClipID &+= 1
-        let started = await registry.evaluateAsync(
-            "return window.__gsClipStart(\(bitrate), \(activeClipID));"
-        ) as? Bool
-        guard started == true else {
-            try? handle.close()
-            try? FileManager.default.removeItem(at: url)
-            pageHandle = nil
-            pageURL = nil
-            return false
-        }
-        if AppSettings.shared.recordMicrophone {
-            AppLog.shared.info("recorder", "voice is not mixed in when the clip "
-                               + "comes from the stream itself")
-        }
-        return true
-    }
-
-    /// A piece of the clip, as the page finishes encoding it.
-    func pageChunk(index: Int, base64: String) {
-        guard route == .page, let handle = pageHandle, pageWriteFailure == nil,
-              index >= pageNext, pageHeld[index] == nil else { return }
-        guard index - pageNext <= 64, !base64.isEmpty, let data = Data(base64Encoded: base64) else {
-            pageFailed("An invalid or excessively delayed recording chunk arrived.")
-            return
-        }
-        pageHeld[index] = data
-        // Count bytes only after a successful write. A disk-full or I/O
-        // error must not make an incomplete clip look like a saved video.
-        while let next = pageHeld.removeValue(forKey: pageNext) {
-            do {
-                try handle.write(contentsOf: next)
-                pageBytes += next.count
-                pageNext += 1
-            } catch {
-                pageFailed("Could not write recording: \(error.localizedDescription)")
-                return
-            }
-        }
-    }
-
-    func pageStopped(expectedChunks: Int) {
-        guard route == .page, pageHandle != nil, expectedChunks >= 0 else { return }
-        pageExpectedChunks = expectedChunks
-        pageEnded = true
-        pageFinish?.resume()
-        pageFinish = nil
-        if isRecording { Task { _ = await self.stop() } }
-    }
-
-    func pageFailed(_ message: String) {
-        guard route == .page, pageHandle != nil else { return }
-        pageWriteFailure = message.isEmpty ? "The page recording failed." : message
-        AppLog.shared.warn("recorder", "the page could not record: \(message)")
-        pageFinish?.resume()
-        pageFinish = nil
-        if isRecording { Task { _ = await self.stop() } }
-    }
-
-    private func stopPageClip() async -> String {
-        state = .saving
-        ticker?.cancel()
-        ticker = nil
-        let length = Int(elapsed)
-
-        pageGeneration += 1
-        let generation = pageGeneration
-        if !pageEnded {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                pageFinish = continuation
-                XboxWebView.Registry.shared.run("window.__gsClipStop && window.__gsClipStop();")
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 6_000_000_000)
-                    guard self.pageGeneration == generation, self.pageFinish != nil else { return }
-                    self.pageFailed("The page did not finish encoding the clip.")
-                }
-            }
-        }
-        // FileReader callbacks can arrive after MediaRecorder's onstop.
-        let deadline = ProcessInfo.processInfo.systemUptime + 3
-        while pageWriteFailure == nil, let expected = pageExpectedChunks, pageNext < expected,
-              ProcessInfo.processInfo.systemUptime < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-
-        try? pageHandle?.close()
-        pageHandle = nil
-
-        if let failure = pageWriteFailure {
-            await tearDownPage()
-            state = .failed(failure)
-            return "Recording failed: \(failure)"
-        }
-        guard let url = pageURL, pageBytes > 0, pageHeld.isEmpty, pageEnded, pageExpectedChunks == pageNext else {
-            await tearDownPage()
-            state = .failed("The recording was empty or incomplete.")
-            return "Recording failed: the recording was empty or incomplete."
-        }
-
-        let problem = await saveToPhotos(url)
-        let recovery = problem.map { preserveClip(url, reason: $0) }
-        await tearDownPage(keepFile: recovery != nil)
-        if let recovery {
-            state = .failed(recovery)
-            return recovery
-        }
-        state = .idle
-        AppLog.shared.info("recorder", "saved a \(length)s clip of the game only")
-        return "Saved a \(length)s clip to Photos."
-    }
-
-    private func tearDownPage(keepFile: Bool = false) async {
-        try? pageHandle?.close()
-        pageHandle = nil
-        if !keepFile, let pageURL { try? FileManager.default.removeItem(at: pageURL) }
-        pageURL = nil
-        pageHeld = [:]
-        pageNext = 0
-        pageBytes = 0
-        pageWriteFailure = nil
-        pageEnded = false
-        pageExpectedChunks = nil
-        ticker?.cancel()
-        ticker = nil
-        elapsed = 0
     }
 
     // MARK: - Sample handling

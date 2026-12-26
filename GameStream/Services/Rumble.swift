@@ -1190,11 +1190,8 @@ final class ControllerRumble: ObservableObject {
         lines.append("Last engine error: \(lastEngineError ?? "none")")
         lines.append("Device haptic engine: "
                      + (Self.deviceHapticsSupported ? "supported" : "unsupported"))
-        lines.append("Stream page actuator: \(pageActuator ? "yes" : "no")")
-        if !pageDetail.isEmpty { lines.append("Page gamepads: \(pageDetail)") }
         lines.append("Phone fallback: \(AppSettings.shared.phoneRumbleFallback ? "on" : "off")")
-        lines.append("Player page alive: "
-                     + (XboxWebView.Registry.shared.streamView == nil ? "no" : "yes"))
+        lines.append("Native player active: " + (StreamCoordinator.shared.nativeSession == nil ? "no" : "yes"))
         return lines.joined(separator: "\n")
     }
 }

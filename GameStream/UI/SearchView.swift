@@ -15,7 +15,6 @@ struct SearchView: View {
     @State private var text = ""
     @State private var options = BrowseOptions()
     @State private var browsing = false
-    @State private var live = XboxSearch()
     @State private var page: Results?
     @AppStorage("discover.grid") private var grid = false
 
@@ -29,7 +28,7 @@ struct SearchView: View {
     }
     private struct Work: Equatable {
         let input: Input
-        let revision, liveRevision: Int
+        let revision: Int
         let active: Bool
     }
     private struct Results {
@@ -38,7 +37,7 @@ struct SearchView: View {
     }
     private var input: Input { Input(term: term, options: options, browsing: browsing) }
     private var work: Work {
-        Work(input: input, revision: catalog.index.revision, liveRevision: live.revision, active: active)
+        Work(input: input, revision: catalog.index.revision, active: active)
     }
 
     var body: some View {
@@ -76,7 +75,6 @@ struct SearchView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Game.self) { GameDetailView(game: $0) }
         }
-        .background { livePage }
         .task(id: work) { await update() }
         .task(id: navigator.searchFocusRequest) { await refocus() }
         .onChange(of: navigator.searchSeed, initial: true) { _, seed in
@@ -90,18 +88,15 @@ struct SearchView: View {
             browse(seed)
         }
         .onChange(of: term) { _, value in
-            if live.term != value { live.reset() }
             if value.isEmpty && !browsing { options = BrowseOptions() }
         }
         .onChange(of: active) { _, visible in
-            if !visible { focused = false; live.cancel() }
+            if !visible { focused = false }
         }
         .onChange(of: settings.catalogRegion) { _, _ in
-            live.reset()
             page = nil
             options = BrowseOptions()
         }
-        .onDisappear { live.cancel() }
     }
 
     private var searchBar: some View {
@@ -146,7 +141,7 @@ struct SearchView: View {
             if let page, page.input == input {
                 let games = page.games
                 if games.isEmpty {
-                    if live.request == nil && !catalog.isLoading {
+                    if !catalog.isLoading {
                         Text(options.active ? "No matches with these filters." : "No saved matches.")
                             .font(.headline).padding(.vertical)
                         if options.active {
@@ -232,39 +227,10 @@ struct SearchView: View {
 
     private var liveStatus: some View {
         HStack(spacing: 8) {
-            if auth.usesNative {
-                Label("Xbox cloud catalog", systemImage: "icloud")
-                Spacer()
-                Button("Refresh") { Task { await auth.nativeCatalog() } }
-            } else if live.request != nil {
-                ProgressView().controlSize(.small)
-                Text("Checking Xbox…")
-                Spacer()
-                Button("Cancel") { live.cancel() }
-            } else if !live.games.isEmpty {
-                Label("Xbox results included", systemImage: "checkmark.circle")
-            } else {
-                Text(live.message.isEmpty ? "Local catalog" : live.message).lineLimit(2)
-                Spacer(minLength: 2)
-                Button(live.message.isEmpty ? "Search Xbox" : "Retry") { submit(term) }
-            }
+            Label("Xbox cloud catalog", systemImage: "icloud")
+            Spacer()
+            Button("Refresh") { Task { await auth.nativeCatalog() } }
         }.font(.subheadline).frame(minHeight: 44)
-    }
-
-    @ViewBuilder private var livePage: some View {
-        if !auth.usesNative, active, let request = live.request, live.term == term {
-            XboxWebView(role: .searchResults, url: request.url, reloadToken: 0,
-                        onSearchResults: { url, games, status, message in
-                guard active, live.term == term, live.request?.id == request.id else { return }
-                live.receive(id: request.id, url: url, cards: games, status: status, error: message)
-            })
-            .id(request.id).frame(width: 390, height: 700).frame(width: 0, height: 0)
-            .opacity(0.001).allowsHitTesting(false).accessibilityHidden(true)
-            .task(id: request.id) {
-                do { try await Task.sleep(for: .seconds(25)) } catch { return }
-                live.finish(id: request.id)
-            }
-        }
     }
 
     private var directTarget: Game? {
@@ -282,7 +248,6 @@ struct SearchView: View {
         text = ""
         browsing = true
         options = selection
-        live.reset()
     }
 
     private func repeatSearch(_ value: String) {
@@ -297,8 +262,6 @@ struct SearchView: View {
     private func submit(_ value: String) {
         guard !value.isEmpty, navigator.tab == .search, !playing else { return }
         SearchHistory.shared.record(value)
-        guard directTarget == nil else { live.reset(); return }
-        if !auth.usesNative { live.start(value) }
     }
 
     private func refocus() async {
@@ -320,23 +283,16 @@ struct SearchView: View {
         guard !idle, directTarget == nil else { page = nil; return }
         let key = job.input
         let snapshot = catalog.index
-        let extra = live.term == key.term ? live.games : []
         if !key.term.isEmpty && page?.input.term != key.term {
             do { try await Task.sleep(for: .milliseconds(95)) } catch { return }
         }
         let search = Task.detached(priority: .userInitiated) {
-            snapshot.results(term: key.term, options: key.options, extra: extra)
+            snapshot.results(term: key.term, options: key.options, extra: [])
         }
         let games = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
         guard !Task.isCancelled, work == job else { return }
         page = Results(input: key, games: games)
-        // Explicit submit always reaches Xbox. Avoid spinning up a WebView
-        // for an exact local title or for a user browsing a filtered list.
-        guard !auth.usesNative, key.term.count >= 2, live.term != key.term, !browsing,
-              games.first?.title.caseInsensitiveCompare(key.term) != .orderedSame else { return }
-        do { try await Task.sleep(for: .milliseconds(805)) } catch { return }
-        guard !Task.isCancelled, work == job, live.term != key.term, active else { return }
-        live.start(key.term)
+
     }
 }
 

@@ -23,6 +23,7 @@ private struct NativeSessionView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var glance = false
+    @State private var renew = false
 
     var body: some View {
         ZStack {
@@ -53,6 +54,9 @@ private struct NativeSessionView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        .fullScreenCover(isPresented: $renew, onDismiss: { stream.resumeAfterSignIn() }) {
+            SignInView(recovery: true).environmentObject(auth)
+        }
         .sheet(isPresented: $session.menuOpen) {
             NativeStreamMenu(session: session).preferredColorScheme(.dark)
         }
@@ -98,11 +102,15 @@ private struct NativeSessionView: View {
             }
             VStack(spacing: 16) {
                 Text(stream.game?.title ?? "Xbox Cloud Gaming").font(.title2.bold())
+                Label("Native WebRTC · Metal", systemImage: "display").font(.caption)
                 if case .failed(let detail) = stream.phase {
                     Text(detail)
                     if stream.needsSignIn {
                         if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
-                        Button("Reconnect Microsoft account") { Task { await auth.nativeSignIn() } }
+                        Button("Reconnect Microsoft account") {
+                            if auth.usesSystemSignIn { Task { await auth.nativeSignIn() } }
+                            else { renew = true }
+                        }
                             .disabled(auth.isChecking).buttonStyle(.borderedProminent)
                     } else {
                         Button("Try again") { stream.retry() }.buttonStyle(.borderedProminent)

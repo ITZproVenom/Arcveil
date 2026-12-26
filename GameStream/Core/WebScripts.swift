@@ -60,6 +60,7 @@ enum WebScripts {
     /// between "we think you're signed in" and "you can actually stream".
     static let authProbeJS = #"""
     (function() {
+        var grant = null;
         var out = { signedIn: false, gamertag: "", source: "", expires: "", error: "" };
 
         if (typeof location === "undefined" || location.origin !== "https://play.xbox.com") {
@@ -120,6 +121,7 @@ enum WebScripts {
                     // app showed the library and then bounced the launch
                     // back to the sign-in page.
                     if (usable(direct)) {
+                        grant = direct.token;
                         out.signedIn = true;
                         out.source = "xboxcom_xbl_user_info";
                         out.expires = String(direct.expiration || "");
@@ -144,6 +146,7 @@ enum WebScripts {
                         var data = entry.tokenData;
                         if (!usable(data)) continue;
 
+                        grant = data.token;
                         out.signedIn = true;
                         out.source = "Auth.User";
                         out.expires = String(data.expiration || "");
@@ -157,8 +160,44 @@ enum WebScripts {
             out.error = String(e);
         }
 
+        if (out.signedIn && !out.error && typeof finishXboxLogin === "function") {
+            return finishXboxLogin(grant, out);
+        }
         return JSON.stringify(out);
     })();
+    """#
+
+    // Executed only in the isolated login world. Keep the account grant on
+    // Xbox's origin. The app receives only the scoped cloud login response.
+    static let finishLoginJS = #"""
+    async function finishXboxLogin(grant, account) {
+        if (location.origin !== "https://play.xbox.com" || !grant) return "invalid";
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+            for (const offeringId of ["xgpuweb", "xgpuwebf2p"]) {
+                const response = await fetch("https://" + offeringId + ".gssv-play-prod.xboxlive.com/v2/login/user", {
+                    method: "POST", redirect: "error", credentials: "omit", cache: "no-store",
+                    referrerPolicy: "no-referrer", signal: controller.signal,
+                    headers: {"Content-Type": "application/json", "Accept": "application/json"},
+                    body: JSON.stringify({offeringId, token: grant})
+                });
+                if (response.status === 401) return "expired";
+                if (response.status === 403) {
+                    if (offeringId === "xgpuweb" && (await response.json()).code === "OfferingAccessDenied") continue;
+                    return "denied";
+                }
+                if (!response.ok) return "unavailable";
+                const {gsToken, durationInSeconds, offeringSettings} = await response.json();
+                if (!gsToken || !offeringSettings || !Array.isArray(offeringSettings.regions)) return "invalid";
+                const regions = offeringSettings.regions.map(({name, baseUri, isDefault}) => ({name, baseUri, isDefault}));
+                return JSON.stringify({gamertag: account.gamertag, gsToken, durationInSeconds,
+                                       offeringSettings: {regions}});
+            }
+            return "denied";
+        } catch (_) { return "unavailable"; }
+        finally { clearTimeout(timeout); }
+    }
     """#
 
     // MARK: - Navigation reporting

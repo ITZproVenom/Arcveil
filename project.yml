@@ -21,6 +21,10 @@ targets:
       # forty source files drift out of the build while still living in the
       # repository, so fixes were made to code the app never compiled.
       - path: GameStream
+        excludes:
+          # Preference inventories for parity tests, never loaded by the app.
+          - "Resources/BetterXCloud-6.7.13.txt"
+          - "Resources/BetterXCloud-Play.txt"
     info:
       path: GameStream/Info.plist
       properties:

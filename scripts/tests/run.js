@@ -90,21 +90,21 @@ for (const [test, script] of suites) {
     }
 }
 
-// 4. The names the app and the page scripts agree on.
+// 4. WebKit stays inside sign-in, including on retry.
 try {
-    const output = run('node', [path.join(root, 'scripts', 'tests', 'names.test.js')]);
+    const output = run('node', [path.join(root, 'scripts', 'tests', 'native_route.test.js')]);
     const lines = output.trim().split('\n');
     const bad = lines.filter((l) => l.startsWith('FAIL'));
     if (bad.length) {
         failed++;
-        console.log('FAIL names.test.js');
+        console.log('FAIL native_route.test.js');
         bad.forEach((l) => console.log('     ' + l));
     } else {
-        console.log('ok   names.test.js (' + lines.length + ' checks)');
+        console.log('ok   native_route.test.js (' + lines.length + ' checks)');
     }
 } catch (e) {
     failed++;
-    console.log('FAIL names.test.js');
+    console.log('FAIL native_route.test.js');
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 

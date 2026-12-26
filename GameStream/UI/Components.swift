@@ -67,9 +67,7 @@ struct GameCover: View {
     var thumbnail = true
 
     var body: some View {
-        if XboxAuth.shared.usesNative {
-            NativeCover(card: self)
-        } else { artwork }
+        NativeCover(card: self)
     }
 
     private struct NativeCover: View {

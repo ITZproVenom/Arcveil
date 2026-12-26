@@ -5,7 +5,7 @@ enum SystemPage: String, CaseIterable, Identifiable {
     case account = "Account"
     case appearance = "Appearance"
     case streaming = "Streaming"
-    case player = "Better xCloud"
+    case player = "Native player"
     case picture = "Picture"
     case network = "Connection"
     case touch = "Touch controls"
@@ -42,7 +42,7 @@ enum SystemPage: String, CaseIterable, Identifiable {
         case .account: "sign out login session profile microsoft xbox browser gamertag"
         case .appearance: "sound audio volume nier automata spider verse comic terminal reload persona 3 5 phantom royal classic themes intro opening animations interface full subtle effects transitions classic theme artwork portrait atlus background motion card surface backdrop glow accent colors dark light"
         case .streaming: "resolution video quality 1080p 720p bitrate data cellular limit bandwidth"
-        case .player: "bx player native controls legacy standard reinstall menus style restore"
+        case .player: "bx player native controls WebRTC Metal menus HDR"
         case .picture: "video enhancements sharpness brightness contrast saturation codec hevc h.265 decoder"
         case .network: "server region queue wifi ping test latency jitter preflight reconnect adaptive quality"
         case .touch: "screen gamepad hide controller layout buttons"
@@ -59,7 +59,6 @@ enum SystemPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Environment(\.menuInk) private var ink
-    @Binding var showingBrowser: Bool
     @Binding var path: [SystemPage]
     var onBetaDebug: () -> Void = {}
     @Environment(\.reloadStyle) private var reload
@@ -104,7 +103,7 @@ struct SettingsView: View {
             .background { AuroraBackground() }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SystemPage.self) { page in
-                PreferenceScreen(page: page, showingBrowser: $showingBrowser)
+                PreferenceScreen(page: page)
             }
         }
     }
@@ -154,7 +153,7 @@ struct SettingsView: View {
         case .account: return auth.state.gamertag ?? "Xbox session"
         case .appearance: return reload ? ink.theme.title : "Classic · " + settings.theme.title
         case .streaming: return settings.quality.title + " · " + (settings.maxBitrateMbps == 0 ? "Unlimited" : "\(settings.maxBitrateMbps) Mbps")
-        case .player: return XboxAuth.shared.usesNative ? "Native streaming beta" : (settings.legacyBetterXCloud ? "Legacy player" : "Player and menu options")
+        case .player: return "Native WebRTC · Metal"
         case .picture: return settings.enhancerEnabled ? "Codec and image adjustments" : "Enhancements off"
         case .network: return settings.region.title + " · Servers and connection test"
         case .touch: return settings.touchControls.title
@@ -172,7 +171,6 @@ struct SettingsView: View {
 /// Only the active destination constructs controls and observes its services.
 private struct PreferenceScreen: View {
     let page: SystemPage
-    @Binding var showingBrowser: Bool
     @Environment(\.reloadStyle) private var reload
     @EnvironmentObject private var settings: AppSettings
 
@@ -196,7 +194,7 @@ private struct PreferenceScreen: View {
 
     @ViewBuilder private var content: some View {
         switch page {
-        case .account: AccountPreferences(showingBrowser: $showingBrowser)
+        case .account: AccountPreferences()
         case .appearance: AppearancePreferences()
         case .streaming: streaming
         case .player: PlayerPreferences()
@@ -243,18 +241,8 @@ private struct PreferenceScreen: View {
     }
 
     @ViewBuilder private var session: some View {
-        if !XboxAuth.shared.usesNative {
-        OptionGroup("Launch") {
-            Toggle("Start the game automatically", isOn: $settings.autoStart)
-            Toggle("Show Xbox page during launch", isOn: $settings.showSiteWhileConnecting)
-            Hint("Enable the Xbox page to answer sign-in and controller prompts during launch.")
-            Toggle("Mute launch ads", isOn: $settings.muteLaunchAds)
-            Hint("Silences separate videos and audio during launch. Ads mixed into the game stream may still play sound.")
-        }
-        }
         OptionGroup("While playing") {
-            if XboxAuth.shared.usesNative { NativeHUDToggle() }
-            else { Toggle("Show stream statistics", isOn: $settings.showStreamStats) }
+            NativeHUDToggle()
             Toggle("Keep the screen awake", isOn: $settings.keepAwake)
             Toggle("Warn on low battery", isOn: $settings.batteryGuard)
             Level("Session limit", $settings.sessionLimitMinutes, 0...240, step: 15, unit: " min", zero: "Off")
@@ -375,7 +363,6 @@ private struct Level: View {
 }
 
 private struct AccountPreferences: View {
-    @Binding var showingBrowser: Bool
     @EnvironmentObject private var auth: XboxAuth
     @State private var signOut = false
     var body: some View {
@@ -384,13 +371,13 @@ private struct AccountPreferences: View {
             Button { Task { await auth.refresh(reason: "settings") } } label: {
                 Label(auth.isChecking ? "Checking…" : "Check session", systemImage: "arrow.clockwise")
             }.disabled(auth.isChecking)
-            if !auth.usesNative { Button { showingBrowser = true } label: { Label("Open xbox.com", systemImage: "safari") } }
+
             Divider()
             Button("Sign out", role: .destructive) { signOut = true }
                 .confirmationDialog("Sign out of Xbox?", isPresented: $signOut, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive) { Task { await auth.signOut() } }
                 } message: {
-                    Text(auth.usesNative ? "Arcveil will remove its native sign-in from Keychain. Your library and activity stay on this device." : "Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
+                    Text(auth.usesSystemSignIn ? "Arcveil will remove its native sign-in from Keychain. Your library and activity stay on this device." : "Xbox and Microsoft cookies will be cleared. Your library and activity stay on this device.")
                 }
         }.buttonStyle(.bordered)
     }
@@ -521,46 +508,8 @@ private struct AppearancePreferences: View {
 }
 
 private struct PlayerPreferences: View {
-    @EnvironmentObject private var auth: XboxAuth
-    @AppStorage("arcveil.nativePlayerOnly") private var native = false
-    @EnvironmentObject private var settings: AppSettings
-    @State private var installing = false
-    @State private var restored: Bool?
-    @State private var confirm = false
-
     var body: some View {
-        OptionGroup("Native streaming beta") {
-            NativeBetaControls()
-        }
-        if !auth.usesNative {
-        OptionGroup("Player") {
-            Toggle("Legacy Xbox player", isOn: $settings.legacyBetterXCloud)
-            Toggle("Use native controls only", isOn: $native).disabled(settings.legacyBetterXCloud)
-            Toggle("Match menus to Arcveil", isOn: $settings.matchStreamStyle)
-            Hint(settings.legacyBetterXCloud ? "The legacy player uses the official Better xCloud script where the older Xbox site is available." :
-                 native ? "The standard player will skip Better xCloud on your next launch." :
-                 "During a game, open Menu → Better xCloud to use the full community port.")
-        }
-        OptionGroup("Legacy script") {
-            LabeledContent("Version", value: BetterXCloud.shared.version ?? "Unavailable")
-            Button(installing ? "Restoring…" : "Reinstall Better xCloud") { confirm = true }
-                .buttonStyle(.bordered).disabled(installing)
-                .confirmationDialog("Restore Better xCloud?", isPresented: $confirm, titleVisibility: .visible) {
-                    Button("Reinstall", role: .destructive) {
-                        installing = true
-                        Task {
-                            restored = await BetterXCloud.shared.reinstall()
-                            installing = false
-                        }
-                    }
-                } message: { Text("This clears legacy site preferences and patch data at the next legacy launch.") }
-            if let restored {
-                Hint(restored ? "Restored. Changes apply on your next legacy launch." : "Couldn’t reinstall. End any active stream and try again.")
-            } else {
-                Hint(BetterXCloud.shared.bundled ? "Verified copy bundled with Arcveil." : "Restore the installed script if the legacy menu stops opening.")
-            }
-        }
-        }
+        OptionGroup("Native streaming beta") { NativeBetaControls() }
     }
 }
 
@@ -575,8 +524,7 @@ private struct PicturePreferences: View {
     @EnvironmentObject private var stream: StreamCoordinator
 
     var body: some View {
-        if XboxAuth.shared.usesNative {
-            OptionGroup("Native picture") {
+        OptionGroup("Native picture") {
                 Toggle("Prefer H.265 when offered", isOn: $settings.preferHEVC)
                 Level("Sharpness", $prefs.options.sharpness, 0...10, zero: "Off")
                 Level("Brightness", $prefs.options.brightness, 50...150, step: 5, unit: "%")
@@ -584,25 +532,7 @@ private struct PicturePreferences: View {
                 Level("Contrast", $prefs.options.contrast, 50...150, step: 5, unit: "%")
                 NativeVideoCheckButton()
             }
-        } else {
-        OptionGroup("Enhancements") {
-            Toggle("Arcveil enhancements", isOn: $settings.enhancerEnabled)
-            if settings.enhancerEnabled {
-                Toggle("Prefer H.265 when offered", isOn: $settings.preferHEVC)
-                Hint("Xbox chooses the codec at launch. Check decoder efficiency in the player’s enhancements panel.")
-                if !stream.offeredCodecs.isEmpty { Hint("Server offered \(stream.offeredCodecs)") }
-                if !stream.codecOutcome.isEmpty { Hint(stream.codecOutcome) }
-            }
-        }
-        if settings.enhancerEnabled {
-            OptionGroup("Adjustments") {
-                Level("Sharpness", $settings.sharpness, 0...5, zero: "Off")
-                Level("Brightness", $settings.brightness, 50...150, step: 5, unit: "%")
-                Level("Saturation", $settings.saturation, 50...150, step: 5, unit: "%")
-                Level("Contrast", $settings.contrast, 50...150, step: 5, unit: "%")
-            }
-        }
-        }
+
     }
 }
 
@@ -651,10 +581,9 @@ private struct TouchPreferences: View {
             }
             switch settings.touchControls {
             case .hidden: Hint("Use a physical controller to play.")
-            case .whenOffered: Hint(XboxAuth.shared.usesNative ? "Arcveil displays the touch pad when Xbox reports touch support." : "Xbox shows its layout for supported games.")
+            case .whenOffered: Hint("Arcveil displays the touch pad when Xbox reports touch support.")
             case .everyGame:
-                Hint(XboxAuth.shared.usesNative ? "Use the stream menu to edit the pad for each orientation." : "The standard player opens Arcveil’s pad automatically. Better xCloud uses its own layouts.")
-                if !stream.touchInputOutcome.isEmpty { Hint(stream.touchInputOutcome) }
+                Hint("Use the stream menu to edit the pad for each orientation.")
             }
         }
     }
@@ -879,7 +808,6 @@ struct DiagnosticsView: View {
         lines.append("Session: " + (auth.state.isSignedIn ? "signed in" : "signed out"))
         if !auth.tokenSource.isEmpty { lines.append("Token source: \(auth.tokenSource)") }
         if !auth.tokenExpires.isEmpty { lines.append("Token expires: \(auth.tokenExpires)") }
-        if !stream.offeredCodecs.isEmpty { lines.append("Codecs offered: \(stream.offeredCodecs)") }
         lines.append("Controller: " + (rumble.controllerName ?? "none")
                      + (rumble.supportsHaptics ? " with haptics" : " without haptics"))
         if let reading = network.latest { lines.append("Connection: \(reading.detail)") }

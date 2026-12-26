@@ -37,12 +37,12 @@ final class NativeGameCards: ObservableObject {
         guard let id = titles[product.uppercased()]?.titleID else { return nil }
         let version = revision
         for _ in 0..<50 {
-            guard !Task.isCancelled, revision == version, XboxAuth.shared.usesNative,
+            guard !Task.isCancelled, revision == version, XboxAuth.shared.state.isSignedIn,
                   !StreamCoordinator.shared.phase.isActive else { return nil }
             if let (value, date) = estimates[id], Date().timeIntervalSince(date) < 120 { return value }
             if inFlight.count < 3, inFlight.insert(id).inserted {
                 defer { inFlight.remove(id) }
-                guard let login = try? await NativeXboxAuth.shared.refresh(),
+                guard let login = try? await XboxAuth.shared.streamingLogin(),
                       let server = try? login.region(named: NativePreferences.shared.config.region),
                       server.name == region, revision == version, !Task.isCancelled else { return nil }
                 let value = try? await XboxStreamingAPI.native(login, server).waitTime(id)

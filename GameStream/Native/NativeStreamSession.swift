@@ -84,7 +84,7 @@ final class NativeStreamSession: ObservableObject {
     }
 
     private func connect(force: Bool) async throws {
-        let login = try await NativeXboxAuth.shared.refresh(force: force)
+        let login = try await XboxAuth.shared.streamingLogin(force: force)
         try Task.checkCancellation()
         let name = regionName.isEmpty ? prefs.config.region : regionName
         let region = try login.region(named: name)
@@ -111,7 +111,7 @@ final class NativeStreamSession: ObservableObject {
         }
         status = "Preparing your cloud console…"
         let locale = prefs.config.locale == "default" ? Locale.preferredLanguages.first ?? "en-US" : prefs.config.locale
-        try await api.start(titleID: title.titleID, locale: locale) { try await NativeXboxAuth.shared.transferToken() }
+        try await api.start(titleID: title.titleID, locale: locale) { try await XboxAuth.shared.transferToken() }
         try Task.checkCancellation()
         queueSeconds = nil
         status = "Connecting video and controls…"

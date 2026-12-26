@@ -130,7 +130,7 @@ struct GameDetailView: View {
                 Button {
                     stream.play(game)
                 } label: {
-                    Label(reload ? "PLAY NOW" : "Play now", systemImage: "play.fill")
+                    Label(reload ? "PLAY NATIVE" : "Play native", systemImage: "play.fill")
                         .font(reload ? ink.type(23) : .headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)

@@ -24,7 +24,6 @@ struct RootView: View {
     @State private var keyboardVisible = false
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @State private var showingBrowser = false
     @State private var showSignInOptions = false
     /// Whether the player is on screen.
     ///
@@ -223,7 +222,7 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $navigator.tab) {
             Tab("Play", systemImage: "gamecontroller.fill", value: .home) {
-                HomeView(showingBrowser: $showingBrowser)
+                HomeView()
                     .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
 
@@ -243,7 +242,7 @@ struct RootView: View {
             }
 
             Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
-                SettingsView(showingBrowser: $showingBrowser, path: $settingsPath, onBetaDebug: openBetaDebug)
+                SettingsView(path: $settingsPath, onBetaDebug: openBetaDebug)
                     .toolbar(reload ? .hidden : .automatic, for: .tabBar)
             }
         }
@@ -338,9 +337,8 @@ struct RootView: View {
     // duration loses the picker or player on busy devices.
     private func presentPendingLaunch() {
         guard stream.phase.isActive || stream.serverPickerGame != nil else { return }
-        if navigator.presented != nil || showingBrowser || showingBetaDebug {
+        if navigator.presented != nil || showingBetaDebug {
             navigator.presented = nil
-            showingBrowser = false
             showingBetaDebug = false
             return
         }
@@ -355,7 +353,7 @@ struct RootView: View {
         nativeTabShell
         .background {
             NativeTabTapObserver(selectedTab: { navigator.tab }) { tab, wasSelected in
-                guard !reload, navigator.tab == tab, !showingPlayer, !showingBrowser,
+                guard !reload, navigator.tab == tab, !showingPlayer,
                       !showingBetaDebug, navigator.presented == nil else { return }
                 if tab == .settings { registerSettingsTabTap() }
                 if tab == .search && wasSelected { navigator.searchFocusRequest &+= 1 }
@@ -378,10 +376,7 @@ struct RootView: View {
             get: { showingPlayer },
             set: { presented in if !presented { stream.exit() } }
         )) {
-            Group {
-                if auth.usesNative { NativePlayerView() }
-                else { StreamView() }
-            }
+            NativePlayerView()
                 .environment(\.interfaceMotion, interfaceMotion)
                 .tint(settings.accent.color)
         }
@@ -414,9 +409,6 @@ struct RootView: View {
                 return
             }
             presentPendingLaunch()
-        }
-        .sheet(isPresented: $showingBrowser, onDismiss: presentPendingLaunch) {
-            BrowserView()
         }
         .sheet(item: $navigator.presented, onDismiss: presentPendingLaunch) { game in
             NavigationStack {
@@ -492,36 +484,5 @@ struct ResumeAccessory: View {
 
     private var target: Game? {
         library.queue.first ?? library.recents.first
-    }
-}
-
-/// Plain xbox.com, for anything the native interface does not cover.
-///
-/// This gets none of the player's scripts, which is why it scrolls and behaves
-/// like the real site.
-struct BrowserView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var reloadToken = 0
-
-    var body: some View {
-        NavigationStack {
-            XboxWebView(role: .browse, url: XboxAuth.playURL, reloadToken: reloadToken)
-                .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Xbox Cloud")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            reloadToken &+= 1
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .accessibilityLabel("Reload")
-                    }
-                }
-        }
     }
 }
