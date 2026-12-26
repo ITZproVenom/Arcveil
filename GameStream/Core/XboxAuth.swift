@@ -46,16 +46,12 @@ final class XboxAuth: NSObject, ObservableObject {
     @Published private(set) var lastCheck: Date?
     @Published private(set) var lastError: String?
 
-    /// A document on the play.xbox.com origin is required to read the site's
-    /// localStorage. robots.txt is a real same-origin document and costs a
-    /// fraction of what loading the full single-page app would, but a
-    /// `text/plain` document is not guaranteed to expose storage, so the full
-    /// page is kept as a fallback rather than assumed unnecessary.
-    private static let probeCandidates: [URL] = [
-        URL(string: "https://play.xbox.com/robots.txt")!,
-        URL(string: "https://play.xbox.com/play")!
-    ]
-    static let playURL = URL(string: "https://play.xbox.com/play")!
+    static let playURL = URL(string: "https://play.xbox.com/")!
+
+    // The sign-in sheet owns its view. Keep a weak reference only while it
+    // is presented. A separate view is used only to restore a saved login.
+    private weak var loginView: WKWebView?
+    private var loginDocumentReady = false
 
     /// Matches mobile Safari, because Xbox's edge rejects the stock WebView
     /// user agent and serves an access-denied page instead of the site.
@@ -81,7 +77,6 @@ final class XboxAuth: NSObject, ObservableObject {
 
     private var probeView: WKWebView?
     private var probeLoaded = false
-    private var probeIndex = 0
     private var probeLoading = false
     /// The navigation whose completion is allowed to release probe waiters.
     private var probeNavigationID: ObjectIdentifier?
@@ -99,37 +94,55 @@ final class XboxAuth: NSObject, ObservableObject {
     private var authGeneration = 0
     /// A rejected cached result must not dismiss the repair sheet immediately.
     @Published private(set) var renewalRequired = false
-    private var loginReturned = false
     private var signingOut = false
+    private var watchTask: Task<Void, Never>?
+    private let log = AppLog.shared
 
     func requireRenewal() {
         guard !signingOut else { return }
         renewalRequired = true
-        loginReturned = false
-        lastRedirectNote = nil
         webLogin = nil
+        cancelWebCheck()
+    }
+
+    private func cancelWebCheck() {
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
         isChecking = false
-        probeView?.stopLoading()
-        finishProbeLoad(success: false, detail: "retry with Xbox")
-        probeLoaded = false
-        probeIndex = 1
+        lastError = nil
+        closeProbe()
     }
 
-    /// Only an Xbox callback in the dedicated login view can signal a return.
-    /// A positive Xbox cloud-session check is still required afterwards.
-    func signInReturned() {
-        loginReturned = true
-        noteAuthRedirect()
+    // Always invalidate a pending restore before using the account in front
+    // of the user. Navigation can also replace the document in the same view.
+    func attachLoginView(_ view: WKWebView) {
+        guard !usesSystemSignIn, !signingOut else { return }
+        cancelWebCheck()
+        loginView = view
+        loginDocumentReady = false
     }
-    private var watchTask: Task<Void, Never>?
-    private var lastRedirectNote: Date?
-    private let log = AppLog.shared
 
-    private var probeURL: URL {
-        Self.probeCandidates[min(probeIndex, Self.probeCandidates.count - 1)]
+    func loginNavigationStarted(_ view: WKWebView) {
+        guard view === loginView else { return }
+        loginDocumentReady = false
+        cancelWebCheck()
+    }
+
+    func loginDocumentLoaded(_ view: WKWebView) {
+        guard view === loginView, XboxSessionPolicy.isPlayOrigin(view.url) else { return }
+        loginDocumentReady = true
+        Task { [weak self, weak view] in
+            guard let self, let view, self.loginView === view, self.watchTask != nil else { return }
+            await self.refresh(reason: "Xbox sign-in page ready")
+        }
+    }
+
+    func detachLoginView(_ view: WKWebView) {
+        guard loginView === view else { return }
+        loginView = nil
+        loginDocumentReady = false
+        if refreshTask != nil { cancelWebCheck() }
     }
 
     @Published private(set) var usesSystemSignIn = false
@@ -168,26 +181,16 @@ final class XboxAuth: NSObject, ObservableObject {
         probeView = nil
         finishProbeLoad(success: false, detail: "login finished")
         probeLoaded = false
-        probeIndex = 0
     }
 
-    private func loginResult(_ view: WKWebView, finish: Bool = false) async throws -> Any? {
-        guard view === probeView, let url = view.url, url.scheme == "https", url.host == "play.xbox.com",
-              url.port == nil || url.port == 443 else { throw NativeAuthError.xbox }
-        let script = (finish ? WebScripts.finishLoginJS + "\n" : "") + "return " + WebScripts.authProbeJS
-        return try await view.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient)
-    }
-
-    private func finishWebLogin(_ view: WKWebView) async throws -> NativeLogin {
-        guard let result = try await loginResult(view, finish: true) as? String else { throw NativeAuthError.response }
-        switch result {
-        case "denied": throw NativeAuthError.offering
-        case "expired": throw NativeAuthError.signInRequired
-        case "unavailable": throw NativeAuthError.network
-        default:
-            guard let tag = authPayload(from: result)?["gamertag"] as? String else { throw NativeAuthError.response }
-            return try NativeAuthProtocol.cloudLogin(from: Data(result.utf8), gamertag: tag)
-        }
+    /// Read and exchange in one evaluation on the same verified document.
+    /// Never send the account grant through the page world or a script handler.
+    private func verifyLogin(in view: WKWebView) async throws -> NativeLogin? {
+        guard XboxSessionPolicy.isPlayOrigin(view.url) else { return nil }
+        let result = try await view.callAsyncJavaScript(WebScripts.loginBody, arguments: [:],
+                                                       in: nil, in: .defaultClient)
+        guard let text = result as? String else { throw NativeAuthError.response }
+        return try NativeAuthProtocol.webLogin(from: text)
     }
 
     func chooseSystemSignIn(_ enabled: Bool) async {
@@ -198,6 +201,7 @@ final class XboxAuth: NSObject, ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         endWatching()
+        loginView = nil
         closeProbe()
         NativeXboxAuth.shared.reset()
         NativeGameCards.shared.reset()
@@ -286,7 +290,7 @@ final class XboxAuth: NSObject, ObservableObject {
 
     // MARK: - Checking
 
-    /// Re-read the token. Safe to call often; it reuses one hidden webview.
+    /// Share one in-flight check for the current sign-in document.
     ///
     /// Calls made while a check is running join that check. Launch, the scene
     /// becoming active and the sign-in watcher all fire at once, and letting
@@ -335,131 +339,67 @@ final class XboxAuth: NSObject, ObservableObject {
         }
         // No background account check can instantiate a web view during play.
         guard !StreamCoordinator.shared.phase.isActive || (renewalRequired && watchTask != nil) else { return state }
-        defer { if generation == authGeneration && watchTask == nil { closeProbe() } }
+        defer { if generation == authGeneration { closeProbe() } }
 
-        // A loaded Play document can be days old. Let the official site use
-        // its persistent sign-in state before deciding the session is gone.
-        if reason == "foreground" && lastCheck != nil &&
-            XboxSessionPolicy.checkBeforePlay(lastCheck: lastCheck, expires: tokenExpires) {
-            probeIndex = 1
-            probeLoaded = false
+        if let view = loginView {
+            // Microsoft redirects and the pairing page can be in flight for
+            // several seconds. Wait for Xbox to commit before inspecting it.
+            guard loginDocumentReady, watchTask != nil, XboxSessionPolicy.isPlayOrigin(view.url) else {
+                return state
+            }
+            return await checkDocument(view, visible: true, generation: generation, reason: reason)
         }
+        guard watchTask == nil else { return state }
         await ensureProbeLoaded()
-        guard generation == authGeneration, !Task.isCancelled else { return state }
-        // A document that never loaded cannot be asked anything, so move to
-        // the next probe URL before giving up on the session.
-        if !probeLoaded, advanceProbeCandidate() {
-            await ensureProbeLoaded()
-        }
-
-        guard generation == authGeneration, !Task.isCancelled else { return state }
-        guard probeLoaded, let probeView else {
-            lastError = "Could not load the Xbox sign-in page. Check your connection."
-            lastCheck = Date()
-            applyUndetermined()
+        guard generation == authGeneration, !Task.isCancelled, loginView == nil else { return state }
+        guard probeLoaded, let view = probeView, XboxSessionPolicy.isPlayOrigin(view.url) else {
+            if !state.isSignedIn { apply(.signedOut) }
             return state
         }
+        return await checkDocument(view, visible: false, generation: generation, reason: reason)
+    }
 
-        var result: Any?
-        var probeError: String?
-        do {
-            result = try await loginResult(probeView)
-        } catch {
-            // The lightweight robots.txt document can load successfully yet
-            // still reject JavaScript evaluation. That is not proof that the
-            // Xbox account is signed out; try the full Xbox page before
-            // changing the app's account state.
-            probeError = "Xbox login could not be checked."
-        }
-
-        guard generation == authGeneration, !Task.isCancelled else { return state }
-        let initialPayload = authPayload(from: result)
-        let needsFullPageProbe = probeIndex == 0 && (
-            probeError != nil
-                || initialPayload == nil
-                || initialPayload?["signedIn"] as? Bool != true
-                || (XboxSessionPolicy.expiry(initialPayload?["expires"] as? String ?? "")?.timeIntervalSinceNow ?? 3600) < 180
-        )
-        if needsFullPageProbe, advanceProbeCandidate() {
-            await ensureProbeLoaded()
-            guard generation == authGeneration, !Task.isCancelled else { return state }
-            guard probeLoaded, self.probeView === probeView else {
-                lastError = "Could not load the full Xbox sign-in page."
-                lastCheck = Date()
-                applyUndetermined()
-                return state
+    private func checkDocument(_ view: WKWebView, visible: Bool, generation: Int, reason: String) async -> State {
+        func isCurrent() -> Bool {
+            guard authGeneration == generation, !Task.isCancelled, XboxSessionPolicy.isPlayOrigin(view.url) else {
+                return false
             }
+            if visible { return loginView === view && loginDocumentReady && watchTask != nil }
+            return loginView == nil && probeView === view && probeLoaded
+        }
+        // Poll the visible page once per turn of the watcher. Never occupy
+        // the Check button through a second page load or a long retry loop.
+        let attempts = visible ? 1 : 4
+        for attempt in 0..<attempts {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(650)) }
+            guard isCurrent() else { return state }
             do {
-                result = try await loginResult(probeView)
-            } catch {
-                guard generation == authGeneration, !Task.isCancelled else { return state }
-                lastError = "Xbox login could not be checked."
+                let login = try await verifyLogin(in: view)
+                guard isCurrent() else { return state }
                 lastCheck = Date()
-                applyUndetermined()
+                guard let login else {
+                    lastError = nil
+                    continue
+                }
+                webLogin = login
+                closeProbe()
+                accept(login)
+                return state
+            } catch {
+                guard isCurrent() else { return state }
+                lastCheck = Date()
+                if let issue = error as? NativeAuthError {
+                    lastError = issue.errorDescription
+                } else if !visible || reason == "manual check" {
+                    lastError = "Couldn’t check this Xbox page. Reload it and try again."
+                }
+                if !visible && !state.isSignedIn { apply(.signedOut) }
                 return state
             }
-        } else if let probeError {
-            probeLoaded = false
-            lastError = probeError
-            log.error("auth", "probe failed: \(probeError)")
-            lastCheck = Date()
-            applyUndetermined()
-            return state
         }
-
-        guard generation == authGeneration, !Task.isCancelled else { return state }
-        guard var payload = authPayload(from: result) else {
-            return inconclusiveCheck()
-        }
-
-        // Only a successful read of Xbox storage can establish signed-out
-        // state. A failed retry must not reuse a prior empty response.
-        // Expired cloud sessions can be reissued for the same signed-in
-        // Xbox user. A fresh server grant below is required on every renewal.
-        func usable(_ data: [String: Any]) -> Bool {
-            data["signedIn"] as? Bool == true && (!renewalRequired || loginReturned || watchTask != nil)
-        }
-        if !usable(payload) {
-            let tries = reason == "launch" ? 6 : 2
-            let wait = reason == "launch" ? 1.5 : 0.8
-            for _ in 0..<tries {
-                try? await Task.sleep(for: .seconds(wait))
-                guard generation == authGeneration, !Task.isCancelled else { return state }
-                let again = try? await loginResult(probeView)
-                guard generation == authGeneration, !Task.isCancelled else { return state }
-                guard let next = authPayload(from: again) else { return inconclusiveCheck() }
-                payload = next
-                if usable(next) { break }
-            }
-        }
-        guard probeLoaded, probeView === self.probeView,
-              probeView.url?.scheme == "https", probeView.url?.host == "play.xbox.com",
-              payload["signedIn"] is Bool,
-              (payload["error"] as? String)?.isEmpty == true else {
-            return inconclusiveCheck()
-        }
-        lastCheck = Date()
-        guard usable(payload) else {
-            if !StreamCoordinator.shared.phase.isActive {
-                webLogin = nil
-                apply(.signedOut)
-            }
-            return state
-        }
-        do {
-            let login = try await finishWebLogin(probeView)
-            guard generation == authGeneration, self.probeView === probeView, !Task.isCancelled else { return state }
-            loginReturned = false
-            webLogin = login
-            closeProbe()
-            accept(login)
-        } catch {
-            guard generation == authGeneration, self.probeView === probeView, !Task.isCancelled else { return state }
-            lastError = (error as? NativeAuthError)?.errorDescription ?? NativeAuthError.network.errorDescription
-            if !StreamCoordinator.shared.phase.isActive {
-                webLogin = nil
-                apply(.signedOut)
-            }
+        if !visible && !StreamCoordinator.shared.phase.isActive {
+            webLogin = nil
+            apply(.signedOut)
         }
         return state
     }
@@ -485,25 +425,12 @@ final class XboxAuth: NSObject, ObservableObject {
         if !isChecking { closeProbe() }
     }
 
-    /// Called when a webview reports it reached the site's post-login redirect.
-    ///
-    /// The site bounces through /auth/msa repeatedly while it settles, so this
-    /// arrives in bursts. Checking on every one of them fills the diagnostics
-    /// log with duplicates without ever learning anything new.
-    func noteAuthRedirect() {
-        if let last = lastRedirectNote, Date().timeIntervalSince(last) < 1.5 { return }
-        lastRedirectNote = Date()
-        log.info("auth", "site completed its Microsoft sign-in redirect")
-        Task { await refresh(reason: "auth redirect") }
-    }
-
     // MARK: - Signing out
 
     func signOut() async {
         guard !signingOut else { return }
         signingOut = true
         renewalRequired = false
-        loginReturned = false
         isChecking = true
         defer { signingOut = false; isChecking = false }
         log.info("auth", "signing out")
@@ -517,6 +444,7 @@ final class XboxAuth: NSObject, ObservableObject {
         refreshTask?.cancel()
         refreshTask = nil
         endWatching()
+        loginView = nil
         apply(.unknown)
         closeProbe()
         tokenSource = ""
@@ -558,49 +486,6 @@ final class XboxAuth: NSObject, ObservableObject {
         state = next
     }
 
-    /// The check could not be carried out. That is not the same as being
-    /// signed out, and treating it as such is how a brief network failure at
-    /// launch threw a signed-in user back to the sign-in screen with a valid
-    /// session sitting in the data store. A session already known to be good
-    /// is kept until a check actually says otherwise.
-    private func applyUndetermined() {
-        guard !state.isSignedIn else {
-            log.warn("auth", "could not re-check the session; keeping the one we have")
-            return
-        }
-        // The check could not be carried out, so the session is not known to
-        // be gone - and showing the sign-in screen because the network
-        // blinked is exactly how a player gets "logged out" with a session
-        // still sitting in the data store. The state stays unknown, which
-        // is the screen that says the answer is not in yet.
-        log.warn("auth", "could not check the session; it is not known to be signed out")
-    }
-
-    private func authPayload(from result: Any?) -> [String: Any]? {
-        guard let json = result as? String,
-              let data = json.data(using: .utf8) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
-    /// True when the probe answered "I could not read storage" instead of
-    /// "there is no token", which are very different things.
-    private func inconclusiveCheck() -> State {
-        lastError = "Xbox session data was unavailable. Try again."
-        lastCheck = Date()
-        probeLoaded = false
-        probeIndex = 0
-        applyUndetermined()
-        return state
-    }
-
-    private func advanceProbeCandidate() -> Bool {
-        guard probeIndex + 1 < Self.probeCandidates.count else { return false }
-        probeIndex += 1
-        probeLoaded = false
-        log.warn("auth", "session probe falling back to \(probeURL.path)")
-        return true
-    }
-
     // MARK: - Probe webview
 
     private func ensureProbeLoaded() async {
@@ -634,7 +519,7 @@ final class XboxAuth: NSObject, ObservableObject {
             probeLoading = true
             probeLoadGeneration += 1
             let generation = probeLoadGeneration
-            let request = URLRequest(url: probeURL, cachePolicy: .reloadIgnoringLocalCacheData)
+            let request = URLRequest(url: Self.playURL, cachePolicy: .reloadIgnoringLocalCacheData)
             let navigation = probeView.load(request)
             probeNavigationID = navigation.map { ObjectIdentifier($0) }
             guard navigation != nil else {
@@ -689,7 +574,6 @@ extension XboxAuth: WKNavigationDelegate {
         probeView?.navigationDelegate = nil
         probeView?.removeFromSuperview()
         probeView = nil
-        probeIndex = 0
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

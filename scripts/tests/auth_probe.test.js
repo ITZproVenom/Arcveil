@@ -50,7 +50,7 @@ async function login(items, responses, origin = location.origin) {
     const requests = [];
     const storage = {length: Object.keys(items).length, key: i => Object.keys(items)[i],
         getItem: k => JSON.stringify(items[k])};
-    const result = await vm.runInNewContext('(async function(){' + completion + '\nreturn ' + script.trim() + '\n})()', {
+    const result = await vm.runInNewContext('(async function(){' + completion + '\nconst result = await ' + script.trim() + '\nreturn result;\n})()', {
         location: {origin}, localStorage: storage, AbortController, setTimeout, clearTimeout,
         fetch: async (url, options) => {
             requests.push([url, options]);

@@ -38,7 +38,18 @@ struct NativeTests {
                     "https://us.gssv-play-prod.xboxlive.com/path"] { precondition(NativeRegion.trustedURL(url) == nil) }
 
         let webResult = #"{"gsToken":"cloud-only","durationInSeconds":600,"offeringSettings":{"regions":[{"name":"us","baseUri":"https://us.gssv-play-prod.xboxlive.com","isDefault":true}]}}"#
-        let account = try API.cloudLogin(from: data(webResult), gamertag: "Fixture")
+        let pending = try API.webLogin(from: #"{"signedIn":false,"error":""}"#)
+        precondition(pending == nil)
+        let redirected = try API.webLogin(from: #"{"signedIn":false,"error":"Unexpected origin"}"#)
+        precondition(redirected == nil)
+        for (response, expected) in [("denied", NativeAuthError.offering), ("expired", .signInRequired),
+                                     ("unavailable", .network), ("invalid", .response),
+                                     (#"{"signedIn":true,"gamertag":"Fixture"}"#, .response),
+                                     (#"{"signedIn":false,"error":"Storage unavailable"}"#, .storage)] {
+            do { _ = try API.webLogin(from: response); preconditionFailure() }
+            catch let error as NativeAuthError { precondition(error == expected) }
+        }
+        let account = try API.webLogin(from: webResult)!
         precondition(account.regions.count == 1 && account.token == "cloud-only" && account.expires > Date())
         precondition(!String(reflecting: account).contains(account.token))
         for (field, bad) in [("600","0"), ("cloud-only",""), ("cloud-only","bad header"),

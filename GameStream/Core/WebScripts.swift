@@ -101,7 +101,7 @@ enum WebScripts {
                 }
             }
         } catch (e) {
-            out.error = String(e);
+            out.error = "Storage unavailable";
         }
 
         if (out.signedIn && !out.error && typeof finishXboxLogin === "function") {
@@ -110,6 +110,10 @@ enum WebScripts {
         return JSON.stringify(out);
     })();
     """#
+
+    // Keep the async result in a local variable. A line break after a
+    // JavaScript return statement can otherwise become an empty result.
+    static let loginBody = finishLoginJS + "\nconst result = await " + authProbeJS + "\nreturn result;"
 
     // Executed only in the isolated login world. Keep the account grant on
     // Xbox's origin. The app receives only the scoped cloud login response.

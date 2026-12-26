@@ -33,7 +33,7 @@ struct NativeLogin: Sendable, CustomStringConvertible, CustomDebugStringConverti
 // Do not propagate raw server replies, callback URLs or NSError.userInfo to the HUD.
 enum NativeAuthError: LocalizedError {
     case unconfigured, signInRequired, unavailable, invalidCallback, declined
-    case microsoft, xbox, offering, transfer, response, network, keychain
+    case microsoft, xbox, offering, transfer, response, network, keychain, storage
 
     var errorDescription: String? {
         switch self {
@@ -47,6 +47,7 @@ enum NativeAuthError: LocalizedError {
         case .offering: return "Xbox Cloud Gaming is unavailable for this account or region."
         case .transfer: return "Xbox requires a separate console transfer grant for this session. It needs an authorized Microsoft app registration and system sign-in."
         case .response: return "Xbox returned an incomplete sign-in response."
+        case .storage: return "This Xbox page couldn’t access sign-in data. Reload it or try Xbox code or passkey."
         case .network: return "Couldn’t reach Xbox or Microsoft. Check your connection and try again."
         case .keychain: return "Couldn’t access the iOS Keychain. Unlock your device and try again."
         }
@@ -183,6 +184,31 @@ struct NativeAuthProtocol {
             cloud = try await offering("xgpuwebf2p", token: xsts.Token)
         }
         return try Self.validate(cloud, gamertag: xsts.tag ?? user.tag ?? "Xbox account")
+    }
+
+    /// A pending Microsoft sign-in is normal. Only a confirmed Xbox cloud
+    /// response with a trusted endpoint can finish the sheet.
+    static func webLogin(from result: String) throws -> NativeLogin? {
+        switch result {
+        case "denied": throw NativeAuthError.offering
+        case "expired": throw NativeAuthError.signInRequired
+        case "unavailable": throw NativeAuthError.network
+        default: break
+        }
+        struct Report: Decodable {
+            let signedIn: Bool?
+            let error: String?
+            let gamertag: String?
+        }
+        let data = Data(result.utf8)
+        guard data.count <= 1048576, let report = try? JSONDecoder().decode(Report.self, from: data) else {
+            throw NativeAuthError.response
+        }
+        if report.error == "Storage unavailable" { throw NativeAuthError.storage }
+        if report.error == "Unexpected origin" { return nil }
+        if report.signedIn == false && report.error == "" { return nil }
+        guard report.signedIn == nil, report.error == nil else { throw NativeAuthError.response }
+        return try cloudLogin(from: data, gamertag: report.gamertag ?? "")
     }
 
     // Only a short-lived Xbox streaming login can cross the sign-in boundary.

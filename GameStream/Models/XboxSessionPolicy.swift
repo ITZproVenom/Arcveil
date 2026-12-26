@@ -7,6 +7,12 @@ enum XboxSessionPolicy {
 
     static let verification = URL(string: "https://www.xbox.com/tvsetup")!
 
+    static func isPlayOrigin(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        return url.scheme?.lowercased() == "https" && url.host?.lowercased() == "play.xbox.com"
+            && url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
+    }
+
     static func accountLanding(_ url: URL) -> Bool {
         guard url.scheme == "https", url.host == "account.microsoft.com",
               url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return false }

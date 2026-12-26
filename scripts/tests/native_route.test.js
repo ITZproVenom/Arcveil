@@ -30,3 +30,14 @@ assert.match(read('Core/XboxAuth.swift'), /in: \.defaultClient/);
 assert.doesNotMatch(read('Core/XboxWebView.swift'), /WKScriptMessageHandler|\.stream\b|WebScripts/);
 console.log('ok   WebKit is limited to login');
 console.log('ok   Native launch and reconnect are independent of sign-in method');
+
+const auth = read('Core/XboxAuth.swift');
+const signIn = read('Core/XboxWebView.swift');
+assert.match(signIn, /attachLoginView\(view\)/);
+assert.match(signIn, /detachLoginView\(view\)/);
+assert.match(signIn, /loginNavigationStarted\(webView\)/);
+assert.match(signIn, /loginDocumentLoaded\(webView\)/);
+assert.match(auth, /if let view = loginView[\s\S]*?checkDocument\(view, visible: true[\s\S]*?guard watchTask == nil[\s\S]*?await ensureProbeLoaded/);
+assert.match(auth, /verifyLogin\(in: view\)\s+guard isCurrent\(\)/);
+assert.doesNotMatch(auth, /robots\.txt|Xbox session data was unavailable/);
+console.log("ok   the presented login page supersedes background restoration");

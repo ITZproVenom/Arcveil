@@ -29,6 +29,7 @@ struct XboxSignInWebView: UIViewRepresentable {
         Task { @MainActor [weak view, weak coordinator] in
             guard let rules = await XboxAuth.loginRules(), let view, let coordinator,
                   coordinator.reloadToken == reloadToken, view.navigationDelegate === coordinator else { return }
+            XboxAuth.shared.attachLoginView(view)
             let content = view.configuration.userContentController
             content.removeAllContentRuleLists()
             content.add(rules)
@@ -37,6 +38,7 @@ struct XboxSignInWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        XboxAuth.shared.detachLoginView(view)
         coordinator.closePopups()
         coordinator.onMicrosoftLanding = nil
         view.navigationDelegate = nil
@@ -72,13 +74,18 @@ struct XboxSignInWebView: UIViewRepresentable {
             decisionHandler(permitted ? .allow : .cancel)
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            XboxAuth.shared.loginNavigationStarted(webView)
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            XboxAuth.shared.loginDocumentLoaded(webView)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let url = webView.url, allowed(url) else { return }
             if XboxSessionPolicy.accountLanding(url) { onMicrosoftLanding?() }
-            if (url.host == "play.xbox.com" || url.host == "www.xbox.com"),
-               url.path.lowercased().hasSuffix("/auth/msa") {
-                XboxAuth.shared.signInReturned()
-            }
+            XboxAuth.shared.loginDocumentLoaded(webView)
         }
 
         // Keep passkey popups in their original WebAuthn context.

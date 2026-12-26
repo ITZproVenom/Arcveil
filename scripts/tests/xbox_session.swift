@@ -4,6 +4,15 @@ import Foundation
 struct XboxSessionTests {
     static func main() {
         typealias Session = XboxSessionPolicy
+        for url in ["https://play.xbox.com/", "https://play.xbox.com:443/auth/msa", "https://play.xbox.com/auth/device-code"] {
+            precondition(Session.isPlayOrigin(URL(string: url)))
+        }
+        for url in ["about:blank", "https://login.live.com/", "https://www.xbox.com/",
+                    "https://play.xbox.com.invalid/", "http://play.xbox.com/", "https://play.xbox.com:9000/",
+                    "https://user@play.xbox.com/"] {
+            precondition(!Session.isPlayOrigin(URL(string: url)))
+        }
+        precondition(!Session.isPlayOrigin(nil))
         precondition(Session.pairing.absoluteString == "https://play.xbox.com/auth/device-code")
         precondition(Session.verification.absoluteString == "https://www.xbox.com/tvsetup")
         for path in ["", "/", "/en-US/", "/en-in"] {
