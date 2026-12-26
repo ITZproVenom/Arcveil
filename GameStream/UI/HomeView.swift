@@ -2,11 +2,14 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.interfaceMotion) private var motion
-    @Binding var showingBrowser: Bool
     @Environment(\.gameStreamSessionActive) private var playing
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var library: LibraryStore
     @State private var feed = HomeFeed()
+    @ObservedObject private var native = NativePreferences.shared
+    private func shows(_ id: String) -> Bool {
+        !native.config.hiddenSections.contains(id.hasPrefix("genre-") ? "genre" : id)
+    }
     @State private var showingActivity = false
     @State private var day = Date.now
     @State private var shuffle = 0
@@ -30,7 +33,7 @@ struct HomeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     LaunchPanel(game: feed.lead, label: feed.leadLabel, date: day,
-                                browser: { showingBrowser = true }, random: surpriseMe)
+                                random: surpriseMe)
                     if let error = catalog.errorMessage {
                         ErrorNotice(title: "Couldn’t refresh games", message: error) {
                             Task { await catalog.refresh() }
@@ -38,17 +41,17 @@ struct HomeView: View {
                     } else if catalog.isLoading && feed.shelves.isEmpty {
                         ProgressView("Finding games…").padding(.horizontal, Theme.pageInset)
                     }
-                    if !feed.saved.isEmpty {
+                    if !feed.saved.isEmpty && shows("saved") {
                         HomeShelf(title: "My games", caption: "Pinned, queued, recent and favorite",
                                   games: feed.saved, style: .personal, browse: nil)
                     }
                     mixControls.reloadEntry(.row, index: 2)
-                    ForEach(feed.shelves) { shelf in
+                    ForEach(feed.shelves.filter { shows($0.id) }) { shelf in
                         HomeShelf(title: shelf.title, caption: shelf.caption, games: shelf.games,
                                   style: shelf.id == "recent" || shelf.id == "coop" ? .wide : .poster,
                                   browse: destination(for: shelf))
                     }
-                    activity.reloadEntry(.row)
+                    if shows("activity") { activity.reloadEntry(.row) }
                 }
                 .padding(.bottom, 22)
                 .frame(maxWidth: 1100).frame(maxWidth: .infinity)
@@ -163,7 +166,6 @@ private struct LaunchPanel: View {
     let game: Game?
     let label: String
     let date: Date
-    let browser: () -> Void
     let random: () -> Void
     @Environment(\.reloadStyle) private var reload
     @Environment(\.verticalSizeClass) private var vertical
@@ -176,7 +178,7 @@ private struct LaunchPanel: View {
 
     var body: some View {
         if ink.alternate {
-            WorldHome(game: game, action: commands[0], launch: launch, random: random, browser: browser)
+            WorldHome(game: game, action: commands[0], launch: launch, random: random)
         } else { original }
     }
 
@@ -236,10 +238,7 @@ private struct LaunchPanel: View {
                 }
                 .disabled(game == nil)
                 .accessibilityLabel("Play a random game")
-                Button(action: browser) {
-                    Image(systemName: "safari.fill").frame(width: 48, height: 44)
-                }
-                .accessibilityLabel("Open xbox.com")
+
             }
             .foregroundStyle(.white).background(.black.opacity(0.85), in: InkCut(inset: 7))
             .reloadEntry(.row, index: 2)
@@ -422,7 +421,6 @@ private struct WorldHome: View {
     let action: String
     let launch: () -> Void
     let random: () -> Void
-    let browser: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -432,8 +430,7 @@ private struct WorldHome: View {
                 Spacer()
                 Button(action: random) { Image(systemName: "dice.fill").frame(width: 44, height: 44) }
                     .disabled(game == nil).accessibilityLabel("Play a random game")
-                Button(action: browser) { Image(systemName: "safari.fill").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Open browser")
+
             }
             .padding(.horizontal, 10)
             .foregroundStyle(ink.terminal ? ink.deep : .black)

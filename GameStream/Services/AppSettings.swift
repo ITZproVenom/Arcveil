@@ -245,7 +245,6 @@ final class AppSettings: ObservableObject {
         static let showSiteWhileConnecting = "settings.showSiteWhileConnecting"
         static let showStats = "settings.showStats"
         static let matchStreamStyle = "settings.matchStreamStyle"
-        static let legacyBetterXCloud = "settings.legacyBetterXCloud"
         static let phoneRumbleFallback = "settings.phoneRumbleFallback"
         static let autoReconnect = "settings.autoReconnect"
         static let sessionLimit = "settings.sessionLimitMinutes"
@@ -287,12 +286,11 @@ final class AppSettings: ObservableObject {
     @Published var quality: Quality { didSet { store(quality.rawValue, Key.quality) } }
     @Published var region: Region { didSet { store(region.rawValue, Key.region) } }
     @Published var rumbleEnabled: Bool {
-        didSet { store(rumbleEnabled, Key.rumbleEnabled); applyRumbleToLiveStream() }
+        didSet { store(rumbleEnabled, Key.rumbleEnabled) }
     }
     @Published var rumbleIntensity: Float {
         didSet {
             store(Double(rumbleIntensity), Key.rumbleIntensity)
-            applyRumbleToLiveStream()
         }
     }
     @Published var muteLaunchAds: Bool { didSet { store(muteLaunchAds, Key.muteLaunchAds) } }
@@ -319,7 +317,6 @@ final class AppSettings: ObservableObject {
     /// Restyle the streaming enhancement's own web menus to match the app.
     @Published var matchStreamStyle: Bool { didSet { store(matchStreamStyle, Key.matchStreamStyle) } }
     /// Opt-in because the old site may redirect accounts back to the preview.
-    @Published var legacyBetterXCloud: Bool { didSet { store(legacyBetterXCloud, Key.legacyBetterXCloud) } }
     /// Rejoin automatically when the stream drops rather than stranding the
     /// player on an error screen.
     @Published var autoReconnect: Bool { didSet { store(autoReconnect, Key.autoReconnect) } }
@@ -491,7 +488,6 @@ final class AppSettings: ObservableObject {
         showSiteWhileConnecting = defaults.object(forKey: Key.showSiteWhileConnecting) as? Bool ?? false
         showStreamStats = defaults.object(forKey: Key.showStats) as? Bool ?? false
         matchStreamStyle = defaults.object(forKey: Key.matchStreamStyle) as? Bool ?? true
-        legacyBetterXCloud = defaults.object(forKey: Key.legacyBetterXCloud) as? Bool ?? false
         // Off by default. It is a consolation prize for hardware iOS cannot
         // drive, not something to hand to someone who plays on a pad.
         phoneRumbleFallback = defaults.object(forKey: Key.phoneRumbleFallback) as? Bool ?? true
@@ -582,7 +578,7 @@ final class AppSettings: ObservableObject {
         ]
         // Preserve the selected cap on the new player. The official legacy
         // build has a smaller slider range.
-        let maxMbps = StreamCoordinator.shared.usesLegacyBetterXCloud ? 15 : 50
+        let maxMbps = 50
         let ceiling = max(0, min(maxMbps, effectiveBitrateMbps))
         // Upstream expects a JSON number, including 0 to remove an old cap.
         values["stream.video.maxBitrate"] = ceiling * 1_000_000
@@ -640,42 +636,7 @@ final class AppSettings: ObservableObject {
         defaults.set(value, forKey: key)
     }
 
-    /// The configuration handed to GameStream's own enhancement layer.
-    /// Pushes the picture settings into a stream that is already running.
-    ///
-    /// The page has always been able to accept a new configuration, and
-    /// nothing ever sent it one, so moving a slider did nothing at all
-    /// until the next launch. Rumble is carried the same way: it is read
-    /// from two globals that were only ever written when the page loaded.
     private func applyToLiveStream() {
-        guard XboxWebView.Registry.shared.streamView != nil else { return }
-        let config = StreamEnhancer.json(enhancerConfiguration())
-        XboxWebView.Registry.shared.run(
-            "window.__gsEnhanceApply && window.__gsEnhanceApply(\(config));"
-        )
-    }
-
-    private func applyRumbleToLiveStream() {
-        XboxWebView.Registry.shared.run(
-            "window.__gsRumbleMode = \"\(rumbleEnabled ? "page" : "off")\";"
-            + "window.__gsRumbleScale = \(rumbleIntensity);"
-        )
-    }
-
-    func enhancerConfiguration() -> StreamEnhancer.Configuration {
-        let upstream = StreamCoordinator.shared.usesLegacyBetterXCloud
-        // Better xCloud owns SDP and picture changes on the legacy route.
-        // Keep the native peer/media observer available for diagnostics.
-        return StreamEnhancer.Configuration(
-            enabled: enhancerEnabled && !upstream,
-            preferHEVC: preferHEVC && !upstream,
-            bitrateKbps: !upstream && effectiveBitrateMbps > 0 ? effectiveBitrateMbps * 1000 : 0,
-            sharpness: upstream ? 0 : sharpness,
-            saturation: upstream ? 100 : saturation,
-            contrast: upstream ? 100 : contrast,
-            brightness: upstream ? 100 : brightness,
-            hideTouchControls: hideTouchControls,
-            legacyUpstream: upstream
-        )
+        StreamCoordinator.shared.nativeSession?.apply()
     }
 }

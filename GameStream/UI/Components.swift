@@ -67,6 +67,22 @@ struct GameCover: View {
     var thumbnail = true
 
     var body: some View {
+        NativeCover(card: self)
+    }
+
+    private struct NativeCover: View {
+        let card: GameCover
+        @ObservedObject private var prefs = NativePreferences.shared
+        var body: some View {
+            var cover = card
+            if prefs.config.highResolutionArt { cover.thumbnail = false }
+            return cover.artwork.overlay(alignment: .topTrailing) {
+                if prefs.config.cardWait { NativeWaitBadge(id: card.game.id) }
+            }
+        }
+    }
+
+    @ViewBuilder private var artwork: some View {
         if let url = wide ? game.heroURL : game.posterURL {
             GameArtwork(url: url, cornerRadius: cornerRadius, thumbnail: thumbnail)
         } else {

@@ -78,26 +78,13 @@ struct GameStreamApp: App {
         }
     }
 
-    @ViewBuilder
-    private var siteCatalog: some View {
-        if auth.state.isSignedIn, !stream.phase.isActive {
-            let region = settings.catalogRegion
-            XboxWebView(role: .cloudCatalogue, url: URL(string: "https://play.xbox.com/")!,
-                        onCloudCatalogue: { games in
-                            guard region == settings.catalogRegion, auth.state.isSignedIn else { return }
-                            CloudCatalogue.shared.absorb(games)
-                        })
-                .id(region)
-                .opacity(0.001)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-
     var body: some Scene {
         WindowGroup {
             RootView()
-                .background { siteCatalog }
+                .task(id: auth.state.isSignedIn && !stream.phase.isActive ? settings.catalogRegion : nil) {
+                    guard auth.state.isSignedIn, !stream.phase.isActive else { return }
+                    await auth.nativeCatalog()
+                }
                 .environmentObject(auth)
                 .environmentObject(settings)
                 .environmentObject(catalog)
@@ -171,9 +158,7 @@ struct GameStreamApp: App {
         ControllerShortcuts.shared.start()
         GamepadBridge.shared.controllerChanged()
 
-        async let session = auth.refresh(reason: "launch")
-        async let script: Void = BetterXCloud.shared.refreshIfNeeded()
-        _ = await (session, script)
+        await auth.refresh(reason: "launch")
 
         if auth.state.isSignedIn, catalog.updatedAt == nil {
             await loadCatalogueIfNeeded(maximumAge: 0)
