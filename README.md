@@ -25,9 +25,9 @@ Arcveil is a native Xbox Cloud Gaming client. Your game library, your controls, 
 
 📸 **Clip the good part.** Grab a screenshot or save a clip before anyone calls it luck. Features vary by platform.
 
-## ▰ 03 / Better xCloud
+## ▰ 03 / Native iOS beta
 
-In the iOS beta, tap **Menu → Better xCloud** while playing. The standard player includes adapted picture, controller and statistics controls. For the full 6.x menu, try **Settings → Streaming → Legacy Xbox player (Better xCloud)**. Availability of the old player depends on Xbox.
+In the [native test build](docs/NATIVE-PLAYER.md), select **Play native**. The launch screen shows **Native WebRTC · Metal**. Use **Settings → Native player** or the in-game menu for [stream controls](docs/NATIVE-CONTROLS.md). WebKit is limited to Xbox login.
 
 ## ▰ 04 / Back alley
 

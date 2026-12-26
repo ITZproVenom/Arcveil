@@ -45,7 +45,7 @@ final class MenuAudio {
     }
 
     /// Only restore a session that is still in our menu configuration.
-    /// Never deactivate WebKit's audio session or replace a controller's moviePlayback mode.
+    /// Never deactivate the stream’s audio session or replace a controller's moviePlayback mode.
     func suspend() {
         pending?.cancel()
         pending = nil

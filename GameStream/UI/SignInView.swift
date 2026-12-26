@@ -42,8 +42,7 @@ struct SignInView: View {
 
     var body: some View {
         NavigationStack {
-            XboxWebView(role: .signIn,
-                        url: route.url,
+            XboxSignInWebView(route: route,
                         reloadToken: reloadToken,
                         onMicrosoftLanding: { if route == .microsoft { route = .xbox } })
                 .id(route)
@@ -114,6 +113,7 @@ struct SignInView: View {
                         .disabled(auth.isChecking)
                 }
             }
+            if let error = auth.lastError { Text(error).font(.footnote).foregroundStyle(.orange) }
             if route == .code {
                 Button {
                     verifying = true
@@ -164,6 +164,7 @@ private struct XboxVerification: UIViewControllerRepresentable {
 
 /// Shown instead of the app when there is no usable Xbox session.
 struct WelcomeView: View {
+    @State private var nativeMenu = false
     @Environment(\.menuInk) private var ink
     @Environment(\.interfaceMotion) private var motion
     @Environment(\.reloadStyle) private var reload
@@ -194,13 +195,14 @@ struct WelcomeView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text("Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
+                        Text(auth.usesSystemSignIn ? "Continue in the iOS Microsoft sign-in sheet to use the native beta." : "Sign in with Microsoft, or pair with Xbox on this iPhone or another device.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Button {
-                            method = .xbox
+                            if auth.usesSystemSignIn { Task { await auth.nativeSignIn() } }
+                            else { method = .xbox }
                         } label: {
                             HStack {
                                 Text("Continue with Microsoft").font(.headline)
@@ -215,12 +217,27 @@ struct WelcomeView: View {
                         .tint(reload ? ink.signal : nil)
                         .reloadEntry(.row, index: 3)
 
+                        .disabled(auth.usesSystemSignIn && auth.isChecking)
+
+                        if let error = auth.lastError { Text(error).foregroundStyle(.orange) }
+                        if !auth.usesSystemSignIn {
                         Button {
                             method = .code
                         } label: {
                             Label(XboxSignInRoute.code.title, systemImage: "qrcode")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(.bordered)
+                        }
+                        HStack(spacing: 18) {
+                            NativeVideoCheckButton()
+                            Button("Stream settings") { nativeMenu = true }
+                                .sheet(isPresented: $nativeMenu) { NativeStreamMenu() }
+                        }.font(.callout)
+                        if NativeXboxAuth.shared.isConfigured {
+                            Button(auth.usesSystemSignIn ? "Use Xbox web sign-in" : "Use iOS system sign-in") {
+                                Task { await auth.chooseSystemSignIn(!auth.usesSystemSignIn) }
+                            }.disabled(auth.isChecking)
+                        }
                         if auth.isChecking {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
