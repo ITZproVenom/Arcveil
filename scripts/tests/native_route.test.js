@@ -41,3 +41,4 @@ assert.match(auth, /if let view = loginView[\s\S]*?checkDocument\(view, visible:
 assert.match(auth, /verifyLogin\(in: view\)\s+guard isCurrent\(\)/);
 assert.doesNotMatch(auth, /robots\.txt|Xbox session data was unavailable/);
 console.log("ok   the presented login page supersedes background restoration");
+assert.match(auth, /if loginView != nil && needsManualCheck[\s\S]*?reason == "manual check"/);

@@ -105,7 +105,8 @@ struct SignInView: View {
                 else { Image(systemName: route == .code ? "qrcode" : "person.badge.key") }
                 Text(route == .code ? "Only approve the code shown above. On another device, scan the QR code or visit xbox.com/tvsetup." :
                     route == .microsoft ? "Sign in with Microsoft, then continue to Xbox." :
-                    verified ? "Cloud gaming is ready." : "Finish sign-in on Xbox. Arcveil checks automatically.")
+                    verified ? "Cloud gaming is ready." :
+                    auth.lastError != nil ? "Check again after signing in." : "Finish sign-in on Xbox. Arcveil checks automatically.")
                     .font(.footnote).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if route != .microsoft {

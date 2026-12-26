@@ -52,6 +52,9 @@ final class XboxAuth: NSObject, ObservableObject {
     // is presented. A separate view is used only to restore a saved login.
     private weak var loginView: WKWebView?
     private var loginDocumentReady = false
+    /// A rejected exchange needs a user retry or fresh navigation. Poll only
+    /// while waiting for the account, never POST a rejected grant every 2s.
+    private var needsManualCheck = false
 
     /// Matches mobile Safari, because Xbox's edge rejects the stock WebView
     /// user agent and serves an access-denied page instead of the site.
@@ -111,6 +114,7 @@ final class XboxAuth: NSObject, ObservableObject {
         refreshTask = nil
         isChecking = false
         lastError = nil
+        needsManualCheck = false
         closeProbe()
     }
 
@@ -197,6 +201,7 @@ final class XboxAuth: NSObject, ObservableObject {
         guard !StreamCoordinator.shared.phase.isActive, !nativeSignInRunning, !signingOut,
               !enabled || NativeXboxAuth.shared.isConfigured, enabled != usesSystemSignIn else { return }
         webLogin = nil
+        needsManualCheck = false
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -299,6 +304,11 @@ final class XboxAuth: NSObject, ObservableObject {
     @discardableResult
     func refresh(reason: String) async -> State {
         guard !nativeSignInRunning, !signingOut else { return state }
+        if loginView != nil && needsManualCheck {
+            guard reason == "manual check" || reason == "pairing returned" else { return state }
+            needsManualCheck = false
+            lastError = nil
+        }
         if let existing = refreshTask {
             log.debug("auth", "joining the check already running (\(reason))")
             return await existing.value
@@ -378,7 +388,11 @@ final class XboxAuth: NSObject, ObservableObject {
                 guard isCurrent() else { return state }
                 lastCheck = Date()
                 guard let login else {
-                    lastError = nil
+                    // Keep watching for a delayed account update. Give a manual
+                    // check an explicit result even when the site shows an avatar.
+                    if visible && reason == "manual check" {
+                        lastError = "Xbox hasn’t confirmed cloud access yet. If you already signed in, try Xbox code or passkey."
+                    }
                     continue
                 }
                 webLogin = login
@@ -390,6 +404,7 @@ final class XboxAuth: NSObject, ObservableObject {
                 lastCheck = Date()
                 if let issue = error as? NativeAuthError {
                     lastError = issue.errorDescription
+                    needsManualCheck = visible && issue != .storage
                 } else if !visible || reason == "manual check" {
                     lastError = "Couldn’t check this Xbox page. Reload it and try again."
                 }
@@ -440,6 +455,7 @@ final class XboxAuth: NSObject, ObservableObject {
         CloudServers.shared.reset()
         NetworkCheck.shared.resetRegion()
         webLogin = nil
+        needsManualCheck = false
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
