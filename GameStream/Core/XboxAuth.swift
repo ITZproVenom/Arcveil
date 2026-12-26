@@ -191,9 +191,7 @@ final class XboxAuth: NSObject, ObservableObject {
     /// Never send the account grant through the page world or a script handler.
     private func verifyLogin(in view: WKWebView) async throws -> NativeLogin? {
         guard XboxSessionPolicy.isPlayOrigin(view.url) else { return nil }
-        let result = try await view.callAsyncJavaScript(WebScripts.loginBody, arguments: [:],
-                                                       in: nil, in: .defaultClient)
-        guard let text = result as? String else { throw NativeAuthError.response }
+        let text = try await WebScripts.loginReport(in: view, body: WebScripts.loginBody)
         return try NativeAuthProtocol.webLogin(from: text)
     }
 

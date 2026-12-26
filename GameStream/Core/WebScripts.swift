@@ -1,7 +1,32 @@
 import Foundation
+#if canImport(WebKit)
+import WebKit
+#endif
 
 /// Runs only on the verified Xbox origin in the isolated login context.
 enum WebScripts {
+    #if canImport(WebKit)
+    /// Supply a completion handler explicitly. The overload with an omitted
+    /// handler can otherwise return Void and silently discard Xbox's reply.
+    @MainActor
+    static func loginReport(in view: WKWebView, body: String) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            view.callAsyncJavaScript(body, arguments: [:], in: nil, in: .defaultClient) { response in
+                switch response {
+                case .success(let value):
+                    guard let text = value as? String else {
+                        continuation.resume(throwing: NativeAuthError.response)
+                        return
+                    }
+                    continuation.resume(returning: text)
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+    #endif
+
     static let authProbeJS = #"""
     (function() {
         var grant = null;

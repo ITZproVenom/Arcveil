@@ -10,7 +10,7 @@ function visit(directory) {
         if (entry.isDirectory()) visit(name);
         if (!name.endsWith('.swift')) continue;
         const code = read(name).replace(/^\s*\/\/.*$/gm, '');
-        if (!['Core/XboxAuth.swift', 'Core/XboxWebView.swift'].includes(name)) {
+        if (!['Core/XboxAuth.swift', 'Core/XboxWebView.swift', 'Core/WebScripts.swift'].includes(name)) {
             assert.doesNotMatch(code, /import WebKit|\bWKWebView\b|evaluateJavaScript\(|callAsyncJavaScript\(/, name);
         }
         if (name !== 'UI/SignInView.swift') assert.doesNotMatch(code, /XboxSignInWebView\(/, name);
@@ -26,7 +26,9 @@ assert.match(read('UI/RootView.swift'), /NativePlayerView\(\)/);
 assert.match(read('Native/NativeStreamSession.swift'), /streamingLogin\(force: force\)[\s\S]*?NativePeer\(renderer: renderer\)[\s\S]*?peer\.negotiate\(/);
 assert.match(read('Core/XboxWebView.swift'), /let route: XboxSignInRoute/);
 assert.match(read('UI/SignInView.swift'), /XboxSignInWebView\(route: route/);
-assert.match(read('Core/XboxAuth.swift'), /in: \.defaultClient/);
+assert.match(read('Core/XboxAuth.swift'), /await WebScripts\.loginReport\(in: view, body: WebScripts\.loginBody\)/);
+assert.match(read('Core/WebScripts.swift'), /callAsyncJavaScript\(body, arguments: \[:\], in: nil, in: \.defaultClient\) \{/);
+assert.doesNotMatch(read('Core/WebScripts.swift'), /WKWebView\(|\.load\(/);
 assert.doesNotMatch(read('Core/XboxWebView.swift'), /WKScriptMessageHandler|\.stream\b|WebScripts/);
 console.log('ok   WebKit is limited to login');
 console.log('ok   Native launch and reconnect are independent of sign-in method');

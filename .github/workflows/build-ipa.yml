@@ -147,7 +147,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/tests/run.js
-          swiftc GameStream/Core/WebScripts.swift GameStream/Native/Auth/NativeAuthProtocol.swift \
+          swiftc -warnings-as-errors GameStream/Core/WebScripts.swift GameStream/Native/Auth/NativeAuthProtocol.swift \
             scripts/tests/login_webkit.swift -o "$RUNNER_TEMP/login-webkit"
           "$RUNNER_TEMP/login-webkit"
 

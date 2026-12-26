@@ -48,12 +48,15 @@ struct LoginWebKitTest {
         };
         """#
         func read(_ source: String) async throws -> NativeLogin? {
-            let value = try await view.callAsyncJavaScript(stub + "\n" + source, arguments: [:], in: nil, in: .defaultClient)
-            guard let report = value as? String else { throw NativeAuthError.response }
+            let report = try await WebScripts.loginReport(in: view, body: stub + "\n" + source)
             precondition(!report.contains("synthetic-account-only-in-webkit"))
             return try NativeAuthProtocol.webLogin(from: report)
         }
         let body = WebScripts.loginBody.replacingOccurrences(of: "https://play.xbox.com", with: origin)
+        do {
+            _ = try await WebScripts.loginReport(in: view, body: "return undefined;")
+            preconditionFailure("A missing WebKit result cannot confirm a login")
+        } catch NativeAuthError.response {}
         let pending = try await read(body)
         precondition(pending == nil)
         _ = try await view.evaluateJavaScript(#"""
