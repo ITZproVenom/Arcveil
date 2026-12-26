@@ -51,6 +51,7 @@ final class XboxAuth: NSObject, ObservableObject {
     // The sign-in sheet owns its view. Keep a weak reference only while it
     // is presented. A separate view is used only to restore a saved login.
     private weak var loginView: WKWebView?
+    var loginWindow: UIWindow? { loginView?.window }
     private var loginDocumentReady = false
     /// A rejected exchange needs a user retry or fresh navigation. Poll only
     /// while waiting for the account, never POST a rejected grant every 2s.

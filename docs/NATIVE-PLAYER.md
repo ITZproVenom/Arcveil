@@ -6,13 +6,17 @@ The iPhone and iPad build from this branch uses native playback for every game, 
 
 Without an app registration, the sign-in window is the only web interface. The login check runs on the visible Xbox document. Opening the sign-in sheet cancels any background restore. If Xbox rejects cloud access, use **Check** to retry after resolving the issue. The Xbox account grant stays on the verified Xbox origin. Login completes only after Xbox returns a short-lived streaming grant and a trusted regional endpoint. The app retains the streaming grant in memory and closes the login view. The catalogue, session, queue, signaling and keepalive use native HTTP requests. If a grant expires during launch, **Reconnect Microsoft account** opens login again and retains the game selection.
 
-**Private sign-in** opens Xbox code pairing in a temporary sign-in window. Approve only the code on your screen at xbox.com/tvsetup. The app keeps this session in memory and leaves the saved Xbox login intact. Sign out or quit to end the private session. On relaunch the saved account may be restored.
+**Continue with Microsoft** keeps the saved Xbox web sign-in. For a saved passkey, choose **More options → Use a saved passkey** or **Use a saved passkey** in the Xbox window. Remember the Xbox code and tap **Continue on this device**. Enter the code on Microsoft’s site and choose your passkey under **Sign-in options** if prompted. iOS handles Face ID, Touch ID or the device passcode. Microsoft controls when a passkey is offered. Arcveil cannot request a Microsoft passkey directly in its embedded browser because [Apple requires a matching associated domain](https://developer.apple.com/documentation/authenticationservices/supporting-passkeys).
+
+Keep the pairing page open while approving. Xbox must confirm cloud access before the app signs in. Cancelling the system sheet should leave the original Xbox page available. To retry in Safari, select **Verify in Safari** in the sign-in menu. On another device, use xbox.com/tvsetup.
+
+**More options → Private sign-in** opens Xbox code pairing in a temporary sign-in window. Approve only the code on your screen at xbox.com/tvsetup. The app keeps this session in memory and leaves the saved Xbox login intact. Sign out or quit to end the private session. On relaunch the saved account may be restored.
 
 Xbox may request separate console transfer authorization. Web login alone cannot supply it. If the service requests that grant, use a build configured for authorized system sign-in as described below. The beta reports an access error if the grant is unavailable. It has no web playback fallback. Keep stable releases separate pending live access, [control parity](NATIVE-CONTROLS.md) and device verification. Android and home-console Remote Play are outside this change.
 
 ## Try the display without a Microsoft registration
 
-1. Install a signed copy of the draft build. On the sign-in screen choose **Test SDR and HDR**. The same button appears under **Settings → Native player**.
+1. Install a signed copy of the draft build. On the sign-in screen choose **More options → Test SDR and HDR**. The same button appears under **Settings → Native player**.
 2. Choose SDR, PQ or HLG. Each pattern contains eleven steps and a smooth ramp. Confirm the reported input bit depth, primaries, transfer and output. Go back to SDR and look for lingering brightness changes or black crush.
 3. Choose **Movie…** to open a local reference video from Files. This silent test reads a video track with AVAssetReader. It requests P010 for confirmed 10-bit HEVC configurations and NV12 otherwise. Test clips stay on the device. The harness shares the player’s Metal renderer. It does not exercise the network decoder or establish that Xbox sends HDR.
 4. **Stream settings** opens all five native tabs. Preferences live on the device. The beta does not open Xbox storage to import web player settings.
@@ -33,7 +37,7 @@ xcodebuild -project GameStream.xcodeproj -scheme GameStream \
 
 Use the Xcode signing team and a matching callback registration for installed test builds. An empty, malformed or all-zero ID keeps native sign-in disabled.
 
-- Choose **Use iOS system sign-in** on the welcome screen or in **Settings → Native player**. Switching login methods clears the in-memory session, region and title data. Each login method keeps its own credentials. Sign out of each separately to clear both.
+- Choose **More options → Use iOS system sign-in** on the welcome screen or in **Settings → Native player**. Switching login methods clears the in-memory session, region and title data. Each login method keeps its own credentials. Sign out of each separately to clear both.
 - For Microsoft device codes, enable public client flows in the same registration and select the code option. Only approve the displayed code on Microsoft’s site. Check that closing the sheet stops polling and that an expired code can be replaced. Both Microsoft methods require Xbox Cloud Gaming access.
 - Continue in the iOS ASWebAuthenticationSession sheet. Check cancellation, a fresh sign-in and a cold restart. Arcveil checks the exact callback and state, exchanges a PKCE code, then checks Xbox user authentication, XSTS, GSSV offering and trusted regional origins. Only the rotating refresh credential goes into the device-only Keychain. The sheet uses an ephemeral session.
 - Launch a game available to the account. Verify the native catalogue, region, queue, grant for console transfer, SDP, ICE, data channels, audio and displayed frames. The cloud login alone does not establish that console transfer is allowed. Playback starts after the messaging handshake, open control and input channels, and the first presented Metal drawable.

@@ -14,6 +14,7 @@ struct XboxSessionTests {
         }
         precondition(!Session.isPlayOrigin(nil))
         precondition(Session.pairing.absoluteString == "https://play.xbox.com/auth/device-code")
+        precondition(Session.passkeyVerification.absoluteString == "https://www.microsoft.com/link")
         precondition(Session.verification.absoluteString == "https://www.xbox.com/tvsetup")
         for path in ["", "/", "/en-US/", "/en-in"] {
             precondition(Session.accountLanding(URL(string: "https://account.microsoft.com" + path)!))

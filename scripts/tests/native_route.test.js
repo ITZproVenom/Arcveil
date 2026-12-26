@@ -49,3 +49,15 @@ assert.match(auth, /isPrivate \? \.nonPersistent\(\) : \.default\(\)/);
 assert.match(auth, /skipSavedLogin = privateSession/);
 assert.match(auth, /guard watchTask == nil, !skipSavedLogin/);
 assert.match(auth, /if privateSession \{[\s\S]*?return\s*\}[\s\S]*?let store = WKWebsiteDataStore.default/);
+
+const loginUI = read("UI/SignInView.swift");
+const welcome = loginUI.split("struct WelcomeView: View")[1].split("struct MicrosoftDeviceSignIn: View")[0];
+assert.match(welcome, /else \{ method = \.xbox \}[\s\S]*?Continue with Microsoft/);
+assert.match(welcome, /Menu \{[\s\S]*?Use a saved passkey[\s\S]*?method = \.code[\s\S]*?method = \.privatePairing[\s\S]*?More options/);
+const approval = loginUI.split("class XboxPasskeyApproval:")[1].split("struct XboxVerification:")[0];
+assert.match(approval, /ASWebAuthenticationSession\(url: XboxSessionPolicy\.passkeyVerification,\s*callbackURLScheme: nil\)/);
+assert.match(approval, /prefersEphemeralWebBrowserSession = isPrivate/);
+assert.match(approval, /self\.attempt == id/);
+assert.doesNotMatch(approval, /signedIn|accept\(|evaluateJavaScript|UIPasteboard/);
+assert.match(loginUI, /onChange\(of: verified\)[\s\S]*?approval\.cancel\(\)/);
+console.log("ok   Xbox web sign-in remains primary and Microsoft handles passkey approval");

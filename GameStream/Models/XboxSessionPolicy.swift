@@ -5,6 +5,9 @@ enum XboxSessionPolicy {
     static let microsoft = URL(string: "https://login.live.com/")!
     static let pairing = URL(string: "https://play.xbox.com/auth/device-code")!
 
+    // The official Microsoft device approval page behind xbox.com/tvsetup.
+    // Never use a URL supplied by web content to present a system auth sheet.
+    static let passkeyVerification = URL(string: "https://www.microsoft.com/link")!
     static let verification = URL(string: "https://www.xbox.com/tvsetup")!
 
     static func isPlayOrigin(_ url: URL?) -> Bool {

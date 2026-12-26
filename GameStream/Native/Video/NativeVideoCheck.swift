@@ -14,7 +14,7 @@ struct NativeVideoCheckButton: View {
     }
 }
 
-private struct NativeVideoCheck: View {
+struct NativeVideoCheck: View {
     @Environment(\.dismiss) private var dismiss
     @State private var renderer = NativeVideoRenderer()
     @State private var source = "SDR"
