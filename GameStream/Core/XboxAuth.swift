@@ -99,18 +99,15 @@ final class XboxAuth: NSObject, ObservableObject {
     private var authGeneration = 0
     /// A rejected cached result must not dismiss the repair sheet immediately.
     @Published private(set) var renewalRequired = false
-    private var rejectedExpiry = ""
     private var loginReturned = false
     private var signingOut = false
 
     func requireRenewal() {
         guard !signingOut else { return }
         renewalRequired = true
-        rejectedExpiry = accountExpiry
         loginReturned = false
         lastRedirectNote = nil
         webLogin = nil
-        accountExpiry = ""
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -141,13 +138,13 @@ final class XboxAuth: NSObject, ObservableObject {
 
     private override init() {
         super.init()
-        usesSystemSignIn = NativeXboxAuth.shared.isConfigured && UserDefaults.standard.bool(forKey: Self.modeKey)
+        usesSystemSignIn = NativeXboxAuth.shared.isConfigured
+            && (UserDefaults.standard.object(forKey: Self.modeKey) as? Bool ?? true)
     }
 
     // A login method never selects a player. Only the sign-in code may
     // open WebKit. Catalog, queue status and gameplay use this same API.
     private var webLogin: NativeLogin?
-    private var accountExpiry = ""
 
     func streamingLogin(force: Bool = false) async throws -> NativeLogin {
         guard !signingOut, state.isSignedIn, !renewalRequired else { throw NativeAuthError.signInRequired }
@@ -197,17 +194,11 @@ final class XboxAuth: NSObject, ObservableObject {
         guard !StreamCoordinator.shared.phase.isActive, !nativeSignInRunning, !signingOut,
               !enabled || NativeXboxAuth.shared.isConfigured, enabled != usesSystemSignIn else { return }
         webLogin = nil
-        accountExpiry = ""
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
         endWatching()
-        probeView?.stopLoading()
-        probeView?.navigationDelegate = nil
-        probeView?.removeFromSuperview()
-        probeView = nil
-        finishProbeLoad(success: false, detail: "login method changed")
-        probeLoaded = false
+        closeProbe()
         NativeXboxAuth.shared.reset()
         NativeGameCards.shared.reset()
         CloudCatalogue.shared.reset()
@@ -229,7 +220,7 @@ final class XboxAuth: NSObject, ObservableObject {
         lastCheck = Date()
         lastError = nil
         tokenExpires = ISO8601DateFormatter().string(from: login.expires)
-        tokenSource = "Native Xbox cloud"
+        tokenSource = usesSystemSignIn ? "Xbox cloud · System sign-in" : "Xbox cloud · Web sign-in"
         renewalRequired = false
         let entries: [[String: Any]] = login.regions.map {
             ["name": $0.name, "baseUri": $0.baseURL.absoluteString, "isDefault": $0.isDefault]
@@ -348,7 +339,7 @@ final class XboxAuth: NSObject, ObservableObject {
 
         // A loaded Play document can be days old. Let the official site use
         // its persistent sign-in state before deciding the session is gone.
-        if (reason == "foreground" || reason == "before play") && lastCheck != nil &&
+        if reason == "foreground" && lastCheck != nil &&
             XboxSessionPolicy.checkBeforePlay(lastCheck: lastCheck, expires: tokenExpires) {
             probeIndex = 1
             probeLoaded = false
@@ -423,14 +414,13 @@ final class XboxAuth: NSObject, ObservableObject {
 
         // Only a successful read of Xbox storage can establish signed-out
         // state. A failed retry must not reuse a prior empty response.
+        // Expired cloud sessions can be reissued for the same signed-in
+        // Xbox user. A fresh server grant below is required on every renewal.
         func usable(_ data: [String: Any]) -> Bool {
-            guard data["signedIn"] as? Bool == true else { return false }
-            if !renewalRequired || loginReturned { return true }
-            guard let expiry = XboxSessionPolicy.expiry(data["expires"] as? String ?? "") else { return false }
-            return expiry != XboxSessionPolicy.expiry(rejectedExpiry)
+            data["signedIn"] as? Bool == true && (!renewalRequired || loginReturned || watchTask != nil)
         }
         if !usable(payload) {
-            let tries = reason == "launch" || reason == "recover player" ? 6 : 2
+            let tries = reason == "launch" ? 6 : 2
             let wait = reason == "launch" ? 1.5 : 0.8
             for _ in 0..<tries {
                 try? await Task.sleep(for: .seconds(wait))
@@ -459,8 +449,6 @@ final class XboxAuth: NSObject, ObservableObject {
         do {
             let login = try await finishWebLogin(probeView)
             guard generation == authGeneration, self.probeView === probeView, !Task.isCancelled else { return state }
-            accountExpiry = payload["expires"] as? String ?? ""
-            rejectedExpiry = ""
             loginReturned = false
             webLogin = login
             closeProbe()
@@ -515,7 +503,6 @@ final class XboxAuth: NSObject, ObservableObject {
         guard !signingOut else { return }
         signingOut = true
         renewalRequired = false
-        rejectedExpiry = ""
         loginReturned = false
         isChecking = true
         defer { signingOut = false; isChecking = false }
@@ -526,19 +513,12 @@ final class XboxAuth: NSObject, ObservableObject {
         CloudServers.shared.reset()
         NetworkCheck.shared.resetRegion()
         webLogin = nil
-        accountExpiry = ""
         authGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
         endWatching()
         apply(.unknown)
-        probeView?.stopLoading()
-        probeView?.navigationDelegate = nil
-        probeView?.removeFromSuperview()
-        probeView = nil
-        finishProbeLoad(success: false, detail: "sign-out")
-        probeLoaded = false
-        probeIndex = 0
+        closeProbe()
         tokenSource = ""
         tokenExpires = ""
 

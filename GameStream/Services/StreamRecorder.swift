@@ -236,8 +236,6 @@ final class StreamRecorder: NSObject, ObservableObject {
     private var sink: SampleSink?
     private var overlayVisible = false
 
-    /// How the clip is being captured.
-    ///
     /// Remove intervals occupied by the stream menu from the recording.
     func setOverlayVisible(_ visible: Bool) {
         guard overlayVisible != visible else { return }

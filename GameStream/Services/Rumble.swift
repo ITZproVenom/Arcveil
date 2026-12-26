@@ -4,289 +4,6 @@ import CoreHaptics
 import UIKit
 import AVFoundation
 
-/// The JavaScript half of rumble, plus the hand-off to native code.
-///
-/// Xbox Cloud sends FourMotorRumble packets over the WebRTC data channel named
-/// "input". The packet layout below matches the one the web client uses.
-///
-/// There are two ways those packets can reach a controller on iOS, and which
-/// one works depends entirely on the hardware:
-///
-///  * `GCDeviceHaptics` — Apple's own controller haptics. Present for
-///    DualSense, DualShock 4 and MFi pads. **Absent on Xbox controllers**,
-///    which is why 1.x and early 2.0 detected the pad, reported it happily
-///    and then never vibrated: the engine could not be created at all.
-///  * The page's own `GamepadHapticActuator` — `playEffect("dual-rumble")`.
-///    This runs inside the stream page, where the browser owns the gamepad,
-///    and is the only route that can reach an Xbox pad here.
-///
-/// So the packets are played in the page when an actuator exists, natively
-/// when Apple's haptics exist, and as a last resort on the phone itself.
-/// Capability is detected at runtime and reported, never assumed.
-enum RumbleBridge {
-    static let javaScript = #"""
-    (function() {
-        if (window.__gsRumble) return;
-        window.__gsRumble = true;
-
-        var hooked = typeof WeakSet !== "undefined" ? new WeakSet() : null;
-        // Set from native: "page" plays through the gamepad actuator here,
-        // "native" only forwards packets, "off" does neither.
-        window.__gsRumbleMode = window.__gsRumbleMode || "page";
-        window.__gsRumbleScale = window.__gsRumbleScale || 1;
-
-        function post(payload) {
-            try {
-                window.webkit.messageHandlers.gamestream.postMessage(payload);
-            } catch (e) {}
-        }
-
-        /// The pad a rumble is meant for.
-        ///
-        /// The packet says which pad it is for. The page has more than one
-        /// pad in it - the app's mirror of the real controller, and the
-        /// virtual pad the enhancement script makes for mouse and keyboard -
-        /// so the wrong one was being chosen: the rumble went to a pad that
-        /// had no motors, and the controller stayed still.
-        function actuatorGamepad(index) {
-            var pads = navigator.getGamepads ? navigator.getGamepads() : [];
-            var wanted = (index === undefined || index === null) ? null : Number(index);
-            if (wanted !== null && !isNaN(wanted)) {
-                for (var i = 0; i < pads.length; i++) {
-                    var exact = pads[i];
-                    if (exact && exact.index === wanted && exact.connected
-                        && exact.vibrationActuator) return exact;
-                }
-            }
-            // The packet names a pad the page does not have. Fall back to
-            // the last pad that can actually rumble, which is the app's
-            // mirror of the real controller.
-            for (var j = pads.length - 1; j >= 0; j--) {
-                var pad = pads[j];
-                if (pad && pad.connected && pad.vibrationActuator) return pad;
-            }
-            return null;
-        }
-
-        /// Tell the app what this page can actually do, so Settings can say
-        /// so instead of implying rumble works when it cannot.
-        var reported = "";
-        function reportCapability() {
-            var pads = navigator.getGamepads ? navigator.getGamepads() : [];
-            var names = [];
-            var actuator = false;
-            for (var i = 0; i < pads.length; i++) {
-                if (!pads[i] || !pads[i].connected) continue;
-                names.push(String(pads[i].id).slice(0, 48));
-                if (pads[i].vibrationActuator) actuator = true;
-            }
-            var summary = actuator + "|" + names.join(",");
-            if (summary === reported) return;
-            reported = summary;
-            post({ type: "rumbleCaps", actuator: actuator, gamepads: names.join(", ") });
-        }
-
-        window.addEventListener("gamepadconnected", reportCapability);
-        window.addEventListener("gamepaddisconnected", reportCapability);
-        // The pads are walked for their names and their motors, and nothing
-        // is sent unless that has changed - but the walk still happened
-        // every four seconds for the whole session. The events catch a
-        // controller being connected or disconnected, so the timer is only
-        // there for the case where the page changes its pads without
-        // saying, and it can be a slow check.
-        setInterval(reportCapability, 15000);
-        reportCapability();
-
-        function playInPage(data) {
-            if (window.__gsRumbleMode !== "page") return false;
-            var pad = actuatorGamepad(data.gamepadIndex);
-            if (!pad) return false;
-
-            var scale = Number(window.__gsRumbleScale) || 1;
-            function level(value) {
-                var raw = Number(value) || 0;
-                if (raw > 1) raw = raw / 100;
-                return Math.max(0, Math.min(1, raw * scale));
-            }
-
-            var strong = Math.max(level(data.leftMotorPercent),
-                                  level(data.leftTriggerMotorPercent));
-            var weak = Math.max(level(data.rightMotorPercent),
-                                level(data.rightTriggerMotorPercent));
-            var duration = Number(data.durationMs) || 0;
-            // A zero duration means "until further notice". Keep the effect
-            // short and let the next packet renew it, so a dropped session
-            // cannot leave the motors running.
-            if (duration <= 0) duration = 250;
-            duration = Math.max(20, Math.min(duration, 1000));
-
-            try {
-                if (strong <= 0.001 && weak <= 0.001) {
-                    pad.vibrationActuator.reset && pad.vibrationActuator.reset();
-                    return true;
-                }
-                var effect = pad.vibrationActuator.playEffect("dual-rumble", {
-                    startDelay: 0,
-                    duration: duration,
-                    strongMagnitude: strong,
-                    weakMagnitude: weak
-                });
-                if (effect && typeof effect.catch === "function") {
-                    effect.catch(function(error) {
-                        post({ type: "rumbleCaps", actuator: false, gamepads: "playEffect rejected: " + error });
-                    });
-                }
-                return true;
-            } catch (e) {
-                post({ type: "rumbleCaps", actuator: false, gamepads: "playEffect failed: " + e });
-                return false;
-            }
-        }
-
-        function send(data) {
-            post({
-                type: "rumble",
-                left: Number(data.leftMotorPercent) || 0,
-                right: Number(data.rightMotorPercent) || 0,
-                leftTrigger: Number(data.leftTriggerMotorPercent) || 0,
-                rightTrigger: Number(data.rightTriggerMotorPercent) || 0,
-                durationMs: Number(data.durationMs) || 0
-            });
-        }
-
-        function deliver(data) {
-            // Playing in the page is preferred when possible: it is the only
-            // path that reaches an Xbox pad, and it skips a round trip.
-            var played = playInPage(data);
-            if (!played) send(data);
-        }
-
-        function parse(buffer) {
-            try {
-                if (!(buffer instanceof ArrayBuffer)) return;
-                var view = new DataView(buffer);
-                var offset = 0;
-
-                var messageType;
-                if (view.byteLength === 13) {
-                    messageType = view.getUint16(offset, true);
-                    offset += 2;
-                } else {
-                    messageType = view.getUint8(offset);
-                    offset += 1;
-                }
-                if (!(messageType & 128)) return;
-
-                if (offset >= view.byteLength) return;
-                if (view.getUint8(offset) !== 0) return;   // vibration type
-                offset += 1;
-
-                var fields = [
-                    ["gamepadIndex", 1], ["leftMotorPercent", 1],
-                    ["rightMotorPercent", 1], ["leftTriggerMotorPercent", 1],
-                    ["rightTriggerMotorPercent", 1], ["durationMs", 2]
-                ];
-                var data = {};
-                for (var i = 0; i < fields.length; i++) {
-                    var width = fields[i][1];
-                    if (offset + width > view.byteLength) return;
-                    data[fields[i][0]] = width === 2
-                        ? view.getUint16(offset, true)
-                        : view.getUint8(offset);
-                    offset += width;
-                }
-                deliver(data);
-            } catch (e) {}
-        }
-
-        function onMessage(event) {
-            try {
-                if (!event) return;
-                if (event.data instanceof ArrayBuffer) {
-                    parse(event.data);
-                } else if (typeof Blob !== "undefined" && event.data instanceof Blob) {
-                    event.data.arrayBuffer().then(parse).catch(function() {});
-                }
-            } catch (e) {}
-        }
-
-        function hook(channel) {
-            try {
-                if (!channel || (hooked && hooked.has(channel))) return;
-                if (channel.label !== "input") return;
-                hooked && hooked.add(channel);
-                channel.addEventListener("message", onMessage);
-            } catch (e) {}
-        }
-
-        // The rumble packets arrive on a data channel the page creates, so
-        // createDataChannel has to be wrapped before the session opens.
-        var Native = window.RTCPeerConnection;
-        if (Native && Native.prototype && Native.prototype.createDataChannel) {
-            var original = Native.prototype.createDataChannel;
-            Native.prototype.createDataChannel = function() {
-                var channel = original.apply(this, arguments);
-                hook(channel);
-                return channel;
-            };
-        }
-        if (Native && Native.prototype) {
-            var originalSetRemote = Native.prototype.setRemoteDescription;
-            Native.prototype.setRemoteDescription = function() {
-                try {
-                    // Once per connection. This method is called again on
-                    // every renegotiation, and each call used to add another
-                    // listener to the same connection.
-                    if (!this.__gsDataChannelHooked) {
-                        this.__gsDataChannelHooked = true;
-                        this.addEventListener("datachannel", function(event) {
-                            hook(event.channel);
-                        });
-                    }
-                } catch (e) {}
-                return originalSetRemote.apply(this, arguments);
-            };
-        }
-
-        /// Used by the Settings test button while a stream is on screen.
-        window.__gsRumbleTest = function(strong, weak, duration) {
-            return playInPage({
-                leftMotorPercent: strong,
-                rightMotorPercent: weak,
-                leftTriggerMotorPercent: 0,
-                rightTriggerMotorPercent: 0,
-                durationMs: duration
-            });
-        };
-    })();
-    """#
-
-    /// Forwarded packets, for the paths the page cannot play itself.
-    @MainActor
-    static func handle(payload: [String: Any]) {
-        func number(_ key: String) -> Float {
-            if let value = payload[key] as? Double { return Float(value) }
-            if let value = payload[key] as? Int { return Float(value) }
-            return 0
-        }
-        ControllerRumble.shared.play(
-            left: number("left"),
-            right: number("right"),
-            leftTrigger: number("leftTrigger"),
-            rightTrigger: number("rightTrigger"),
-            durationMs: Double(number("durationMs"))
-        )
-    }
-
-    @MainActor
-    static func handleCapabilities(payload: [String: Any]) {
-        ControllerRumble.shared.notePageCapability(
-            actuator: payload["actuator"] as? Bool ?? false,
-            detail: payload["gamepads"] as? String ?? ""
-        )
-    }
-}
-
 /// One haptic engine and whichever way of driving it this hardware accepts.
 ///
 /// Two strategies, because one is not enough. A held continuous pattern is the
@@ -490,7 +207,6 @@ final class ControllerRumble: ObservableObject {
     /// is not useful when the hardware cannot do it.
     enum Path: String {
         case controller     // Apple's controller haptics
-        case page           // the stream page's gamepad actuator
         case device         // the phone's haptic engine
         case taptics        // UIFeedbackGenerator, which needs no engine
         case unavailable
@@ -498,7 +214,6 @@ final class ControllerRumble: ObservableObject {
         var title: String {
             switch self {
             case .controller: return "Controller haptics"
-            case .page: return "Controller, through the stream"
             case .device: return "Phone vibration"
             case .taptics: return "Phone taptics"
             case .unavailable: return "Unavailable"
@@ -515,8 +230,6 @@ final class ControllerRumble: ObservableObject {
 
     @Published private(set) var controllerName: String?
     @Published private(set) var supportsHaptics = false
-    @Published private(set) var pageActuator = false
-    @Published private(set) var pageDetail = ""
     @Published private(set) var path: Path = .unavailable
     @Published private(set) var testPhase: TestPhase = .idle
 
@@ -583,16 +296,6 @@ final class ControllerRumble: ObservableObject {
         })
         GCController.startWirelessControllerDiscovery(completionHandler: nil)
         refreshController(reason: "start")
-    }
-
-    func notePageCapability(actuator: Bool, detail: String) {
-        let changed = actuator != pageActuator || detail != pageDetail
-        pageActuator = actuator
-        pageDetail = detail
-        guard changed else { return }
-        log.info("rumble", "page reports actuator \(actuator ? "available" : "missing")"
-                 + (detail.isEmpty ? "" : " for \(detail)"))
-        updatePath(reason: "page report")
     }
 
     // MARK: - Playing
@@ -938,8 +641,6 @@ final class ControllerRumble: ObservableObject {
         let next: Path
         if supportsHaptics {
             next = .controller
-        } else if pageActuator {
-            next = .page
         } else if Self.deviceHapticsSupported, AppSettings.shared.phoneRumbleFallback {
             next = .device
         } else if UIDevice.current.userInterfaceIdiom == .phone,
@@ -1141,7 +842,6 @@ final class ControllerRumble: ObservableObject {
             }
             return "controller haptics are available"
         }
-        if pageActuator { return "the stream page can vibrate the controller" }
         if path == .taptics {
             return "this controller does not expose haptics to iOS, so the phone taps instead"
         }
@@ -1151,7 +851,6 @@ final class ControllerRumble: ObservableObject {
             reasons.append("no controller is connected")
         } else {
             reasons.append("this controller does not expose haptics to iOS")
-            reasons.append("the stream page reports no vibration actuator")
         }
         if !Self.deviceHapticsSupported {
             reasons.append("this device has no haptic engine")

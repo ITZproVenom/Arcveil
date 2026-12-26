@@ -76,9 +76,6 @@ struct GameDetailView: View {
                         Label("Add to list", systemImage: "folder.badge.plus")
                     }
                     if let url = game.storeURL {
-                        Link(destination: url) {
-                            Label("Open on xbox.com", systemImage: "safari")
-                        }
                         ShareLink(item: url) {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }

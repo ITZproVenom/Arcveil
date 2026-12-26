@@ -19,7 +19,7 @@ for (const name of ["BetterXCloud-6.7.13.txt","BetterXCloud-Play.txt"]) {
     }
 }
 
-const code = read("GameStream/Native/Menu/LegacySettingsReader.swift").match(/#"""([\s\S]+?)"""#/)[1];
+const code = read("scripts/tests/legacy/LegacySettingsReader.swift").match(/#"""([\s\S]+?)"""#/)[1];
 const run = new (Object.getPrototypeOf(async function(){}).constructor)("location", "localStorage", "indexedDB", code);
 const storage = new Map([
     ["BetterXcloud", JSON.stringify({"stream.locale":"fr-FR", "audio.mic.onPlaying":true, unknown: "ignored"})],
@@ -49,5 +49,5 @@ const db = { open(name) {
     assert.deepEqual(value.games, {"123":{"video.brightness":111}});
     assert.equal(value.stream["video.contrast"],97);
     assert.deepEqual(value.presets,{});
-    console.log("ok   native five-tab inventory and isolated preference import");
+    console.log("ok   native five-tab inventory and archived preference importer");
 })().catch(error => { console.error(error); process.exitCode = 1; });

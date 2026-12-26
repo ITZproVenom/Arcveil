@@ -143,14 +143,9 @@ jobs:
           # main actor. It has caught four mistakes that a build did not.
           python3 scripts/scan.py
 
-      - name: Check the scripts the page runs
+      - name: Check native playback, Xbox login and reference fixtures
         run: |
           set -euo pipefail
-          # The scripts the app runs in the web page are checked here: each
-          # one must be valid JavaScript, and the three that decide what the
-          # page is told - the session request, the sign-in answer and the
-          # pad - are run against a fake answer. They are taken out of the
-          # Swift source, so what is checked is what the app runs.
           node scripts/tests/run.js
 
       - name: Confirm every source file is in the target
@@ -243,6 +238,8 @@ jobs:
           for asset in ["Frameworks/WebRTC.framework/WebRTC", "default.metallib", "WebRTC-LICENSE.txt", "iGreenLight-LICENSE.txt"]:
               if "Payload/GameStream.app/" + asset not in names:
                   sys.exit(f"Native streaming dependency missing in IPA: {asset}")
+          if any(name.endswith(("BetterXCloud-6.7.13.txt", "BetterXCloud-Play.txt")) for name in names):
+              sys.exit("The native iOS beta must not package a browser player script")
           if not any(name.endswith("Assets.car") for name in names):
               sys.exit("IPA has no asset catalog - the app icon would be blank")
           plist = [n for n in names if n.endswith("GameStream.app/Info.plist")]

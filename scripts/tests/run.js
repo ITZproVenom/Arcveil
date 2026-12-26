@@ -1,11 +1,5 @@
-// Runs the checks on the scripts the app runs in the web page.
-//
-// The scripts are taken out of the Swift source, so what is checked is
-// what the app actually runs. Each script is checked for being valid
-// JavaScript, and the three that decide what the page is told are run
-// against a fake answer: the session request, the sign-in answer and a
-// pad.
-//
+// Exercise the current login scripts and native Swift components.
+// Archived page fixtures test prior behavior outside the app target.
 //   node scripts/tests/run.js
 
 const { execFileSync } = require('child_process');
@@ -128,10 +122,10 @@ try {
     console.error('FAIL touch controls', String(e.stderr || e).slice(0, 700));
 }
 
-// Compile and exercise the same Swift route state machine used by WKWebView.
+// Keep historical URL migration behavior under test in the fixture suite.
 try {
     const binary = path.join(outdir, 'legacy-route-checks');
-    run('swiftc', [path.join(root, 'GameStream', 'Core', 'LegacyXboxRoute.swift'),
+    run('swiftc', [path.join(root, 'scripts', 'tests', 'legacy', 'LegacyXboxRoute.swift'),
                    path.join(root, 'scripts', 'tests', 'legacy_route.swift'), '-o', binary]);
     console.log(run(binary, []).trim());
 } catch (e) {
@@ -175,7 +169,7 @@ try {
     const discovery = path.join(outdir, 'discovery-checks');
     run('swiftc', ['-O', path.join(root, 'GameStream', 'Models', 'Game.swift'),
                    path.join(root, 'GameStream', 'Services', 'Discovery.swift'),
-                   path.join(root, 'GameStream', 'Services', 'XboxSearch.swift'),
+                   path.join(root, 'scripts', 'tests', 'legacy', 'XboxSearch.swift'),
                    path.join(root, 'scripts', 'tests', 'discovery_checks.swift'), '-o', discovery]);
     console.log(run(discovery, []).trim());
     const catalog = path.join(outdir, 'market-checks');

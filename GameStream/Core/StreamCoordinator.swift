@@ -248,18 +248,8 @@ final class StreamCoordinator: ObservableObject {
         // Automatic selection must clear a previous explicit choice.
         CloudServers.shared.chosen = server?.name ?? ""
         if let server { log.info("servers", "playing on \(server.shortName)") }
-        guard XboxAuth.shared.state.isSignedIn else {
-            log.warn("stream", "refused to launch \(game.title): not signed in")
-            needsSignIn = true
-            phase = .failed("Sign in to your Microsoft account before starting a game.")
-            self.game = game
-            return
-        }
-
-        // A launch that is allowed to go ahead clears the sign-in flag: it
-        // was only ever set, so one refused launch left every later failure
-        // screen offering "Sign in" instead of "Try again", even after the
-        // player had signed in and the failure was something else entirely.
+        // NativeStreamSession verifies the login before contacting Xbox.
+        // Keep its recovery UI available if the grant expires after selection.
         needsSignIn = false
         log.info("stream", "launching \(game.title) (\(game.id))")
         self.game = game
@@ -563,7 +553,7 @@ final class StreamCoordinator: ObservableObject {
             connectionLost(message.trimmingCharacters(in: .whitespacesAndNewlines))
             return
         }
-        // Ignore duplicate errors from the old page during the backoff.
+        // Ignore duplicate errors from a previous peer during the backoff.
         guard case .connecting = phase, reconnectTask == nil else { return }
         watchdog?.cancel()
         watchdog = nil

@@ -1,15 +1,21 @@
 # Native Xbox streaming in the iOS 26 beta
 
-This is an opt-in iPhone and iPad test path. The existing web player remains the default until access, gameplay, display, performance and [control parity](NATIVE-CONTROLS.md) pass verification. The setting named **Use native controls only** still belongs to the web player. Android, stable releases and home-console Remote Play are outside this change.
+The iPhone and iPad build from this branch uses native playback for every game, retry and reconnect. **Play native** opens a screen labeled **Native WebRTC · Metal**. The same label appears in the expanded in-game menu, next to the current color mode. A beta installed before this change can still use the old player. Confirm the commit in Diagnostics.
+
+## Xbox login
+
+Without an app registration, the sign-in window is the only web interface. The login check uses the same Microsoft and Xbox website data store. The Xbox account grant stays on the verified Xbox origin. Login completes only after Xbox returns a short-lived streaming grant and a trusted regional endpoint. The app retains the streaming grant in memory and closes the login view. The catalogue, session, queue, signaling and keepalive use native HTTP requests. If a grant expires during launch, **Reconnect Microsoft account** opens login again and retains the game selection.
+
+Xbox may request separate console transfer authorization. Web login alone cannot supply it. If the service requests that grant, use a build configured for authorized system sign-in as described below. The beta reports an access error if the grant is unavailable. It has no web playback fallback. Keep stable releases separate pending live access, [control parity](NATIVE-CONTROLS.md) and device verification. Android and home-console Remote Play are outside this change.
 
 ## Try the display without a Microsoft registration
 
-1. Install a signed copy of the draft build. On the sign-in screen choose **Test SDR and HDR**. The same button appears under **Settings → Better xCloud → Native streaming beta**.
+1. Install a signed copy of the draft build. On the sign-in screen choose **Test SDR and HDR**. The same button appears under **Settings → Native player**.
 2. Choose SDR, PQ or HLG. Each pattern contains eleven steps and a smooth ramp. Confirm the reported input bit depth, primaries, transfer and output. Go back to SDR and look for lingering brightness changes or black crush.
 3. Choose **Movie…** to open a local reference video from Files. This silent test reads a video track with AVAssetReader. It requests P010 for confirmed 10-bit HEVC configurations and NV12 otherwise. Test clips stay on the device. The harness shares the player’s Metal renderer. It does not exercise the network decoder or establish that Xbox sends HDR.
-4. **Stream settings** opens all five native tabs. In a web session, **Copy Better xCloud preferences** imports supported values from the existing play.xbox.com store once, on request. It can copy global and per-title picture, HUD, keyboard and controller settings. Select imported controller presets by player. The import omits sign-in data, microphone consent and settings stored solely on other origins. Arcveil already shares its resolution, bitrate and touch-mode choices between players.
+4. **Stream settings** opens all five native tabs. Preferences live on the device. The beta does not open Xbox storage to import web player settings.
 
-## Enable the account test
+## Optional system sign-in
 
 Use Arcveil’s own Microsoft public application registration for personal accounts. Register the iOS redirect URI `com.arcveil.app.auth://oauth` and confirm that the app is authorized for Xbox Live, cloud gaming offerings and console transfer. The registration’s client ID is a public UUID. Never put a client secret, password, cookie or token in the app, repository, Actions variables or issue reports.
 
@@ -25,11 +31,11 @@ xcodebuild -project GameStream.xcodeproj -scheme GameStream \
 
 Use the Xcode signing team and a matching callback registration for installed test builds. An empty, malformed or all-zero ID keeps native sign-in disabled.
 
-- Choose **Use native streaming beta** on the welcome screen or **Native sign-in and playback** in Settings. Switching players resets the in-memory session, region and title data. Each player keeps its own credentials. Sign out of each separately to clear both.
+- Choose **Use iOS system sign-in** on the welcome screen or in **Settings → Native player**. Switching login methods clears the in-memory session, region and title data. Each login method keeps its own credentials. Sign out of each separately to clear both.
 - Continue in the iOS ASWebAuthenticationSession sheet. Check cancellation, a fresh sign-in and a cold restart. Arcveil checks the exact callback and state, exchanges a PKCE code, then checks Xbox user authentication, XSTS, GSSV offering and trusted regional origins. Only the rotating refresh credential goes into the device-only Keychain. The sheet uses an ephemeral session.
 - Launch a game available to the account. Verify the native catalogue, region, queue, grant for console transfer, SDP, ICE, data channels, audio and displayed frames. The cloud login alone does not establish that console transfer is allowed. Playback starts after the messaging handshake, open control and input channels, and the first presented Metal drawable.
 - Check expired-token recovery, grant denial, unsupported title, an interrupted queue, Wi-Fi changes, background and foreground, and retry. Confirm that **Leave stream** disconnects, **Quit game** requests server termination and cancelled launches clean up allocated sessions. Test sign-out and re-entry. Do not copy raw network responses into diagnostics.
-- To roll back, leave the stream and switch to the web player from Settings or the welcome screen. The native session does not fall back to an embedded sign-in or silently open a web game.
+- Check that choosing Xbox web sign-in changes only login. Both methods should show **Native WebRTC · Metal** when launching a game.
 
 ## What the video path does
 
@@ -50,6 +56,6 @@ Run **node scripts/tests/run.js** for the offline suite and **python3 scripts/sc
 | iPad with EDR | Pending | Pending | Pending | Pending |
 | iPad with SDR output | Pending | Pending SDR tone mapping | Pending | Pending |
 
-For each row record the device, display, OS, beta build, game, region, negotiated codec, transfer, resolution, bitrate and network conditions. Compare against the web player using the same scene, quality settings and network. Alternate the order of at least three paired runs. Measure first-frame time separately from queue time. Use high-frame-rate video of the controller and screen for controller-to-photon median and p95. Compare small text, motion and dark-detail crops with filters off, then with sharpening enabled. Check audio sync and clipping, sustained FPS, decode time, replaced and dropped frames, heat and battery over a 30-minute session. Do not claim a latency or quality improvement without measurements.
+For each row record the device, display, OS, beta build, game, region, negotiated codec, transfer, resolution, bitrate and network conditions. Compare against the previous web build using the same scene, quality settings and network. Alternate the order of at least three paired runs. Measure first-frame time separately from queue time. Use high-frame-rate video of the controller and screen for controller-to-photon median and p95. Compare small text, motion and dark-detail crops with filters off, then with sharpening enabled. Check audio sync and clipping, sustained FPS, decode time, replaced and dropped frames, heat and battery over a 30-minute session. Do not claim a latency or quality improvement without measurements.
 
-Verify rotations, window resizing, headroom changes, HDR-to-SDR transitions, microphone permission, simultaneous pads, keyboard and mouse, touch controls, haptics, screenshots, recording and all [applicable menu rows](NATIVE-CONTROLS.md). Keep this path optional while any required behavior or account entitlement remains unverified.
+Verify rotations, window resizing, headroom changes, HDR-to-SDR transitions, microphone permission, simultaneous pads, keyboard and mouse, touch controls, haptics, screenshots, recording and all [applicable menu rows](NATIVE-CONTROLS.md). Record outstanding gaps before promotion to stable.

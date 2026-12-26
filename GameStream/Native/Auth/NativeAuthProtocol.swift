@@ -37,7 +37,7 @@ enum NativeAuthError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unconfigured: return "This build has no registered Microsoft client for native streaming."
+        case .unconfigured: return "This build has no registered Microsoft client for system sign-in."
         case .signInRequired: return "Sign in to Microsoft again to continue streaming."
         case .unavailable: return "Couldn’t open Microsoft sign-in. Return to Arcveil and try again."
         case .invalidCallback: return "Arcveil couldn’t verify the Microsoft sign-in response."
@@ -45,7 +45,7 @@ enum NativeAuthError: LocalizedError {
         case .microsoft: return "Microsoft did not authorize this app for Xbox sign-in."
         case .xbox: return "Xbox did not authorize cloud gaming. Check your Xbox profile and account permissions."
         case .offering: return "Xbox Cloud Gaming is unavailable for this account or region."
-        case .transfer: return "Microsoft did not authorize cloud session transfer for this app. Native streaming requires Xbox approval."
+        case .transfer: return "Xbox requires a separate console transfer grant for this session. It needs an authorized Microsoft app registration and system sign-in."
         case .response: return "Xbox returned an incomplete sign-in response."
         case .network: return "Couldn’t reach Xbox or Microsoft. Check your connection and try again."
         case .keychain: return "Couldn’t access the iOS Keychain. Unlock your device and try again."

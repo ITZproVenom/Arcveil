@@ -37,6 +37,15 @@ struct NativeTests {
                     "https://example.org@us.gssv-play-prod.xboxlive.com","https://us.gssv-play-prod.xboxlive.com:8080",
                     "https://us.gssv-play-prod.xboxlive.com/path"] { precondition(NativeRegion.trustedURL(url) == nil) }
 
+        let webResult = #"{"gsToken":"cloud-only","durationInSeconds":600,"offeringSettings":{"regions":[{"name":"us","baseUri":"https://us.gssv-play-prod.xboxlive.com","isDefault":true}]}}"#
+        let account = try API.cloudLogin(from: data(webResult), gamertag: "Fixture")
+        precondition(account.regions.count == 1 && account.token == "cloud-only" && account.expires > Date())
+        precondition(!String(reflecting: account).contains(account.token))
+        for (field, bad) in [("600","0"), ("cloud-only",""), ("cloud-only","bad header"),
+                             ("us.gssv-play-prod.xboxlive.com","untrusted.invalid")] {
+            let invalid = data(webResult.replacingOccurrences(of: field, with: bad))
+            precondition((try? API.cloudLogin(from: invalid, gamertag: "Fixture")) == nil)
+        }
         let api = API(clientID: id) { request in
             precondition(request.httpMethod == "POST")
             let body = String(decoding: request.httpBody!, as: UTF8.self)

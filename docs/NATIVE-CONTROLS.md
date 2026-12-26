@@ -2,7 +2,7 @@
 
 The two bundled Better xCloud builds expose 48 global and 32 stream keys. This is a source inventory. Device acceptance is still open. Changing a value in a sheet is only the first check. For each applicable row confirm its effect in a live session, its persistence after relaunch, and its behavior on reset and reconnect.
 
-**Stream**, **Picture**, **Controller**, **Keys** and **Stats** refer to tabs in the native stream settings. **App** refers to standard Arcveil controls or behavior. **Web** identifies a browser or userscript feature with no corresponding page or DOM in the native path. **Excluded** identifies Remote Play. **Gap** requires a decision or working alternative before cutover.
+**Stream**, **Picture**, **Controller**, **Keys** and **Stats** refer to tabs in the native stream settings. **App** refers to standard Arcveil controls or behavior. **Web** identifies a browser or userscript feature with no corresponding page or DOM in the native path. **Excluded** identifies Remote Play. **Gap** requires a decision or working alternative before stable release.
 
 ## Global settings
 
@@ -97,6 +97,6 @@ The two bundled Better xCloud builds expose 48 global and 32 stream keys. This i
 ## Verification still required
 
 - Verify representative game-specific touch layouts, virtual input, iPad pointer capture, multi-controller rumble and every shortcut with physical devices. Native touch currently sends a virtual gamepad. Xbox-authored touch overlays and raw touch-only games have no verified equivalent.
-- Confirm the supported server and edition options for entitled accounts. Keep the web player accessible until the region gap above and any other missing cloud behavior are resolved.
+- Confirm the supported server and edition options for entitled accounts. The native beta exposes only account-authorized regions. Record any remaining gaps before release.
 - Check the app’s standard shortcuts and the native menu together. Website-only links, such as the browser’s achievement lookup, do not launch from the native player.
 - The inventory test compares the key sets and scopes of both pinned scripts with the tables. It cannot establish gameplay parity.

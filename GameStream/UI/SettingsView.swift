@@ -49,7 +49,7 @@ enum SystemPage: String, CaseIterable, Identifiable {
         case .controller: "sticks invert dpad overlay view button gamepad"
         case .haptics: "vibration intensity phone fallback haptics test report controller"
         case .catalog: "market catalogue country region games refresh"
-        case .session: "mute ads audio sound free tier start launch xbox page loading statistics fps panel awake battery timer time limit"
+        case .session: "statistics fps panel awake battery timer time limit"
         case .clips: "microphone audio recording quality video duration stop bitrate"
         case .storage: "clear cache artwork history activity recent delete"
         case .about: "diagnostics log report crash version build device"
@@ -154,7 +154,7 @@ struct SettingsView: View {
         case .appearance: return reload ? ink.theme.title : "Classic · " + settings.theme.title
         case .streaming: return settings.quality.title + " · " + (settings.maxBitrateMbps == 0 ? "Unlimited" : "\(settings.maxBitrateMbps) Mbps")
         case .player: return "Native WebRTC · Metal"
-        case .picture: return settings.enhancerEnabled ? "Codec and image adjustments" : "Enhancements off"
+        case .picture: return "Codec, HDR and image adjustments"
         case .network: return settings.region.title + " · Servers and connection test"
         case .touch: return settings.touchControls.title
         case .controller: return "Sticks, D-pad and overlay"
@@ -255,7 +255,7 @@ private struct PreferenceScreen: View {
             Level("Quality", $settings.recordingBitrateMbps, 4...40, step: 2, unit: " Mbps")
             Level("Stop after", $settings.recordingLimitMinutes, 1...30, unit: " min")
             Toggle("Record your voice", isOn: $settings.recordMicrophone)
-            Hint("The microphone applies to screen capture. Clips captured directly from the stream include only game audio and video.")
+            Hint("ReplayKit records the screen and game audio. Touch controls can appear in clips.")
         }
     }
 }
@@ -525,14 +525,13 @@ private struct PicturePreferences: View {
 
     var body: some View {
         OptionGroup("Native picture") {
-                Toggle("Prefer H.265 when offered", isOn: $settings.preferHEVC)
-                Level("Sharpness", $prefs.options.sharpness, 0...10, zero: "Off")
-                Level("Brightness", $prefs.options.brightness, 50...150, step: 5, unit: "%")
-                Level("Saturation", $prefs.options.saturation, 50...150, step: 5, unit: "%")
-                Level("Contrast", $prefs.options.contrast, 50...150, step: 5, unit: "%")
-                NativeVideoCheckButton()
-            }
-
+            Toggle("Prefer H.265 when offered", isOn: $settings.preferHEVC)
+            Level("Sharpness", $prefs.options.sharpness, 0...10, zero: "Off")
+            Level("Brightness", $prefs.options.brightness, 50...150, step: 5, unit: "%")
+            Level("Saturation", $prefs.options.saturation, 50...150, step: 5, unit: "%")
+            Level("Contrast", $prefs.options.contrast, 50...150, step: 5, unit: "%")
+            NativeVideoCheckButton()
+        }
     }
 }
 
