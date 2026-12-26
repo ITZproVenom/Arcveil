@@ -1,19 +1,8 @@
 import Foundation
 import GameController
 
-/// Opens GameStream's overlay from the controller.
-///
-/// The player's own controls are drawn over a web page that owns every touch
-/// on the video. The dedicated menu handle at the top is not useful to
-/// someone playing on a pad across the room, so the View button can be
-/// asked to open the overlay instead.
-///
-/// This observes the button rather than claiming it. The page still receives
-/// the same input, so the game keeps whatever it does with View; this only
-/// adds a listener alongside it. It deliberately uses
-/// `pressedChangedHandler` on the one button rather than the whole pad's
-/// `valueChangedHandler`, which the rumble test installs and clears for its
-/// own purposes.
+/// A double press of View opens the native menu. Leave the same button
+/// available to the game and the rumble test.
 @MainActor
 final class ControllerShortcuts {
     static let shared = ControllerShortcuts()
@@ -51,8 +40,6 @@ final class ControllerShortcuts {
     /// Settings so the on-screen controls can get out of the way.
     func presenceChanged() {
         install()
-        // The page cannot see the controller on its own, so it has to be told
-        // that there is one - and told again when it goes away.
         GamepadBridge.shared.controllerChanged()
         AppLog.shared.info("controller", hasController
                            ? "a controller is attached"

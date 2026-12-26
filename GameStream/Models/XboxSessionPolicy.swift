@@ -1,11 +1,20 @@
 import Foundation
 
-/// No credentials are persisted by Arcveil. These are public routing and freshness checks.
+/// Public routing and freshness checks for the web account.
 enum XboxSessionPolicy {
     static let microsoft = URL(string: "https://login.live.com/")!
     static let pairing = URL(string: "https://play.xbox.com/auth/device-code")!
 
+    // The official Microsoft device approval page behind xbox.com/tvsetup.
+    // Never use a URL supplied by web content to present a system auth sheet.
+    static let passkeyVerification = URL(string: "https://www.microsoft.com/link")!
     static let verification = URL(string: "https://www.xbox.com/tvsetup")!
+
+    static func isPlayOrigin(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        return url.scheme?.lowercased() == "https" && url.host?.lowercased() == "play.xbox.com"
+            && url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
+    }
 
     static func accountLanding(_ url: URL) -> Bool {
         guard url.scheme == "https", url.host == "account.microsoft.com",
