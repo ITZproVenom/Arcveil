@@ -56,7 +56,7 @@ private struct NativeSessionView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .fullScreenCover(isPresented: $renew, onDismiss: { stream.resumeAfterSignIn() }) {
-            SignInView(route: auth.privateSession ? .privatePairing : .xbox, recovery: true).environmentObject(auth)
+            SignInView(route: auth.privateSession ? .privatePairing : .microsoft, recovery: true).environmentObject(auth)
         }
         .sheet(isPresented: $deviceLogin) { MicrosoftDeviceSignIn() }
         .sheet(isPresented: $session.menuOpen) {

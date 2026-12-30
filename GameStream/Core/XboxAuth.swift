@@ -47,8 +47,6 @@ final class XboxAuth: NSObject, ObservableObject {
     @Published private(set) var lastCheck: Date?
     @Published private(set) var lastError: String?
 
-    static let playURL = URL(string: "https://play.xbox.com/")!
-
     // The sign-in sheet owns its view. Keep a weak reference only while it
     // is presented. A separate view is used only to restore a saved login.
     private weak var loginView: WKWebView?
@@ -569,7 +567,7 @@ final class XboxAuth: NSObject, ObservableObject {
             probeLoading = true
             probeLoadGeneration += 1
             let generation = probeLoadGeneration
-            let request = URLRequest(url: Self.playURL, cachePolicy: .reloadIgnoringLocalCacheData)
+            let request = URLRequest(url: XboxSessionPolicy.play, cachePolicy: .reloadIgnoringLocalCacheData)
             let navigation = probeView.load(request)
             probeNavigationID = navigation.map { ObjectIdentifier($0) }
             guard navigation != nil else {

@@ -2,22 +2,11 @@ import SwiftUI
 import SafariServices
 import AuthenticationServices
 
-/// Xbox owns the session. Arcveil only observes readiness on the Play origin.
-enum XboxSignInRoute: String, CaseIterable, Identifiable {
-    case xbox, microsoft, code, privatePairing
-    var isPairing: Bool { self == .code || self == .privatePairing }
-    var id: String { rawValue }
-    @MainActor var url: URL {
-        switch self {
-        case .xbox: XboxAuth.playURL
-        case .microsoft: XboxSessionPolicy.microsoft
-        case .code, .privatePairing: XboxSessionPolicy.pairing
-        }
-    }
+private extension XboxSignInRoute {
     var title: String {
         switch self {
         case .xbox: "Xbox sign-in"
-        case .microsoft: "Microsoft account"
+        case .microsoft: "Email and password"
         case .code: "Xbox code or passkey"
         case .privatePairing: "Private sign-in"
         }
@@ -32,7 +21,7 @@ struct SignInView: View {
     @State private var reloadToken = 0
     private let recovery: Bool
 
-    init(route: XboxSignInRoute = .xbox, recovery: Bool = false) {
+    init(route: XboxSignInRoute = .microsoft, recovery: Bool = false) {
         _route = State(initialValue: route)
         self.recovery = recovery
     }
@@ -118,7 +107,7 @@ struct SignInView: View {
                 else { Image(systemName: route.isPairing ? "qrcode" : "person.badge.key") }
                 Text(route == .privatePairing ? "Remember the code above. This won’t replace your saved Xbox login." :
                     route.isPairing ? "Remember the code above. Enter it on Microsoft’s site, then choose your saved passkey." :
-                    route == .microsoft ? "Sign in with Microsoft, then continue to Xbox." :
+                    route == .microsoft ? "Enter your email on Microsoft’s page. If prompted, choose Use your password under Sign-in options." :
                     verified ? "Cloud gaming is ready." :
                     auth.lastError != nil ? "Check again after signing in." : "Finish sign-in on Xbox. Arcveil checks automatically.")
                     .font(.footnote).fixedSize(horizontal: false, vertical: true)
@@ -262,10 +251,15 @@ struct WelcomeView: View {
 
                         Button {
                             if auth.usesSystemSignIn { Task { await auth.nativeSignIn() } }
-                            else { method = .xbox }
+                            else { method = .microsoft }
                         } label: {
                             HStack {
-                                Text("Continue with Microsoft").font(.headline)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Continue with Microsoft").font(.headline)
+                                    if !auth.usesSystemSignIn {
+                                        Text("Email and password").font(.subheadline)
+                                    }
+                                }
                                 Spacer()
                                 Image(systemName: "arrow.up.right")
                             }
@@ -284,11 +278,12 @@ struct WelcomeView: View {
                                     deviceLogin = true
                                 }.disabled(auth.isChecking)
                             } else {
+                                Button("Xbox sign-in", systemImage: "gamecontroller") { method = .xbox }
                                 Button("Use a saved passkey", systemImage: "person.badge.key") { method = .code }
                                 Button("Private sign-in", systemImage: "person.crop.circle.dashed") { method = .privatePairing }
                             }
                             if NativeXboxAuth.shared.isConfigured {
-                                Button(auth.usesSystemSignIn ? "Use Xbox web sign-in" : "Use iOS system sign-in") {
+                                Button(auth.usesSystemSignIn ? "Use email and password" : "Use iOS system sign-in") {
                                     Task { await auth.chooseSystemSignIn(!auth.usesSystemSignIn) }
                                 }.disabled(auth.isChecking)
                             }

@@ -13,6 +13,12 @@ struct XboxSessionTests {
             precondition(!Session.isPlayOrigin(URL(string: url)))
         }
         precondition(!Session.isPlayOrigin(nil))
+        precondition(XboxSignInRoute.microsoft.url.absoluteString == "https://login.live.com/")
+        precondition(!Session.isPlayOrigin(XboxSignInRoute.microsoft.url))
+        precondition(!Session.accountLanding(XboxSignInRoute.microsoft.url))
+        precondition(!Session.accountLanding(URL(string: "https://login.live.com/ppsecure/post.srf")!))
+        precondition(XboxSignInRoute.xbox.url.absoluteString == "https://play.xbox.com/")
+        precondition(XboxSignInRoute.code.url == Session.pairing && XboxSignInRoute.privatePairing.url == Session.pairing)
         precondition(Session.pairing.absoluteString == "https://play.xbox.com/auth/device-code")
         precondition(Session.passkeyVerification.absoluteString == "https://www.microsoft.com/link")
         precondition(Session.verification.absoluteString == "https://www.xbox.com/tvsetup")

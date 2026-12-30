@@ -1,7 +1,22 @@
 import Foundation
 
+/// Xbox owns the session. Arcveil only observes readiness on the Play origin.
+enum XboxSignInRoute: String, CaseIterable, Identifiable {
+    case microsoft, xbox, code, privatePairing
+    var isPairing: Bool { self == .code || self == .privatePairing }
+    var id: String { rawValue }
+    var url: URL {
+        switch self {
+        case .xbox: XboxSessionPolicy.play
+        case .microsoft: XboxSessionPolicy.microsoft
+        case .code, .privatePairing: XboxSessionPolicy.pairing
+        }
+    }
+}
+
 /// Public routing and freshness checks for the web account.
 enum XboxSessionPolicy {
+    static let play = URL(string: "https://play.xbox.com/")!
     static let microsoft = URL(string: "https://login.live.com/")!
     static let pairing = URL(string: "https://play.xbox.com/auth/device-code")!
 
