@@ -4,7 +4,23 @@ import Foundation
 struct XboxSessionTests {
     static func main() {
         typealias Session = XboxSessionPolicy
+        for url in ["https://play.xbox.com/", "https://play.xbox.com:443/auth/msa", "https://play.xbox.com/auth/device-code"] {
+            precondition(Session.isPlayOrigin(URL(string: url)))
+        }
+        for url in ["about:blank", "https://login.live.com/", "https://www.xbox.com/",
+                    "https://play.xbox.com.invalid/", "http://play.xbox.com/", "https://play.xbox.com:9000/",
+                    "https://user@play.xbox.com/"] {
+            precondition(!Session.isPlayOrigin(URL(string: url)))
+        }
+        precondition(!Session.isPlayOrigin(nil))
+        precondition(XboxSignInRoute.microsoft.url.absoluteString == "https://login.live.com/")
+        precondition(!Session.isPlayOrigin(XboxSignInRoute.microsoft.url))
+        precondition(!Session.accountLanding(XboxSignInRoute.microsoft.url))
+        precondition(!Session.accountLanding(URL(string: "https://login.live.com/ppsecure/post.srf")!))
+        precondition(XboxSignInRoute.xbox.url.absoluteString == "https://play.xbox.com/")
+        precondition(XboxSignInRoute.code.url == Session.pairing && XboxSignInRoute.privatePairing.url == Session.pairing)
         precondition(Session.pairing.absoluteString == "https://play.xbox.com/auth/device-code")
+        precondition(Session.passkeyVerification.absoluteString == "https://www.microsoft.com/link")
         precondition(Session.verification.absoluteString == "https://www.xbox.com/tvsetup")
         for path in ["", "/", "/en-US/", "/en-in"] {
             precondition(Session.accountLanding(URL(string: "https://account.microsoft.com" + path)!))

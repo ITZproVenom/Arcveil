@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const [root, outdir] = process.argv.slice(2);
-const pinSource = fs.readFileSync(path.join(root, 'GameStream', 'Services', 'BetterXCloud.swift'), 'utf8');
+const pinSource = fs.readFileSync(path.join(root, 'scripts', 'tests', 'legacy', 'BetterXCloud.swift'), 'utf8');
 const version = pinSource.match(/pinnedVersion\s*=\s*"([^"]+)"/)?.[1];
 const digest = pinSource.match(/pinnedScriptSHA256\s*=\s*"([a-f0-9]{64})"/)?.[1];
 assert.ok(version && digest, 'missing upstream version or SHA-256 pin');
@@ -33,8 +33,8 @@ const suffix = fs.readFileSync(path.join(outdir, 'betterXCloudBootstrapSuffixJS.
 const bundled = path.join(root, 'GameStream', 'Resources', 'BetterXCloud-' + version + '.txt');
 assert.ok(bytes.equals(fs.readFileSync(bundled)), 'bundled copy differs from the official release');
 const binary = path.join(outdir, 'bx-components');
-execFileSync('swiftc', [path.join(root, 'GameStream', 'Core', 'WebScripts.swift'),
-    path.join(root, 'GameStream', 'Core', 'BetterXCloudPlayer.swift'),
+execFileSync('swiftc', [path.join(root, 'scripts', 'tests', 'legacy', 'WebScripts.swift'),
+    path.join(root, 'scripts', 'tests', 'legacy', 'BetterXCloudPlayer.swift'),
     path.join(root, 'scripts', 'tests', 'bx_components.swift'), '-o', binary]);
 const play = path.join(root, 'GameStream', 'Resources', 'BetterXCloud-Play.txt');
 const playDigest = pinSource.match(/playDigest = "([a-f0-9]{64})"/)[1];

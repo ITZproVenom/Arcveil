@@ -14,7 +14,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "GameStream", "Core", "WebScripts.swift")
-RUMBLE = os.path.join(ROOT, "GameStream", "Services", "Rumble.swift")
+LEGACY = os.path.join(ROOT, "scripts", "tests", "legacy")
 
 WANTED = ["touchInputJS", "cloudServersJS", "gamepadBridgeJS", "streamChromeJS",
           "streamEnhancerCoreJS", "streamCommandsJS", "arcveilBxBridgeJS", "betterXCloudScopeJS", "betterXCloudBootstrapPrefixJS", "betterXCloudBootstrapSuffixJS", "betterXCloudPreferenceWriterJS", "betterXCloudPurgeOnceJS", "xboxSearchResultsJS", "cloudCatalogueJS",
@@ -38,8 +38,8 @@ def main():
     outdir = sys.argv[1] if len(sys.argv) > 1 else "/tmp/gamestream-scripts"
     os.makedirs(outdir, exist_ok=True)
     scripts = extract(SOURCE)
-    scripts.update(extract(RUMBLE))
-    scripts.update(extract(os.path.join(ROOT, "GameStream", "Services", "StreamEnhancer.swift")))
+    scripts.update(extract(os.path.join(LEGACY, "WebScripts.swift")))
+    scripts.update(extract(os.path.join(LEGACY, "StreamEnhancer.swift")))
     written = []
     for name in WANTED:
         if name not in scripts:

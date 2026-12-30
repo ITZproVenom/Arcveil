@@ -1,66 +1,28 @@
 # GameStream Architecture
 
-GameStream is split around one deliberate boundary: **native app experience vs. cloud streaming session**.
+## iOS beta
 
-## iOS
+SwiftUI owns the library, catalogue, search, settings, controller navigation and the player interface. The [native player](NATIVE-PLAYER.md) has a single launch path.
 
 ```text
-SwiftUI
-  │
-  ├── GameHub
-  ├── Search
-  ├── Settings
-  ├── Library / Favorites / Recents
-  └── Controller navigation
-        │
-        ├── SessionStore
-        ├── GameCatalog
-        ├── AppearanceStore
-        └── ControllerRumble
-                 │
-                 ▼
-          Streaming boundary
-                 │
-                 ├── MicrosoftAuth
-                 ├── SignInWebView
-                 ├── StreamPlayerView
-                 └── BetterXCloudInjector
-                         │
-                         ▼
-                 Xbox Cloud Gaming
+Xbox web login or registered Microsoft system sign-in
+    ↓
+XboxAuth → short-lived Xbox cloud login
+    ├── NativeGameCards → cloud titles and queue estimates
+    └── StreamCoordinator → NativeStreamSession
+            ├── XboxStreamingAPI → session, SDP, ICE, keepalive
+            ├── NativePeer → WebRTC media and data channels
+            ├── NativeVideoRenderer → Metal
+            └── NativeInput → GameController, touch, mouse and keyboard
 ```
 
-### Native layer
+### Sign-in boundary
 
-The native layer owns the parts of the product that should behave like a normal iOS application:
+Only Xbox sign-in and its session check create WebKit views. Login uses persistent Microsoft and Xbox website data. The isolated login script completes the Xbox offering exchange on the verified Play origin. Only a scoped streaming response with validated Xbox endpoints reaches the native client. Sign-in windows block cloud session provisioning. The registered system sign-in option uses an iOS authentication sheet, PKCE and the device-only Keychain.
 
-- navigation
-- catalog presentation
-- search
-- game details
-- favorites and recents
-- queues and activity
-- appearance
-- settings
-- controller navigation
-- physical controller haptics
+For Xbox pairing, a Safari sheet opens the verification site on the same device or the user can enter the displayed code on another device. Closing Safari never establishes access. Arcveil requires an Xbox cloud login before opening a session. If renewal is needed, it keeps the selected game while the login sheet is open. A separate console transfer challenge requires a registered, authorized login.
 
-### Streaming boundary
-
-The WebView is intentionally retained for the pieces that depend on the Xbox web client:
-
-- Microsoft authentication
-- Xbox Cloud Gaming playback
-- Better xCloud injection
-- WebRTC input and stream communication
-
-This boundary keeps the native UI independent from the cloud site's catalog UI while preserving the actual streaming stack.
-
-### Passkeys and Xbox pairing
-
-Arcveil loads Xbox’s device-code page in the same persistent WebKit data store as the player. Users can approve the code on another device. For a passkey on the same iPhone, the user opens Xbox’s verification site in a Safari sheet and enters the displayed code. Microsoft decides which credentials it can offer. This flow does not rely on Arcveil being authorized to use Microsoft’s passkeys directly.
-
-The app never copies a code or imports a Safari session. Closing Safari or returning from the Microsoft account site does not establish streaming access. Arcveil checks for a usable cloud gaming session on the Play origin. After a launch rejection, the player tries one refresh and then offers sign-in with the selected game retained. Only explicit sign-out clears website data.
+The five-tab [native settings menu](NATIVE-CONTROLS.md) replaces the browser controls. Historical page contracts live under `scripts/tests/legacy` and the old userscripts are excluded from the app bundle.
 
 ## Controller rumble
 
@@ -71,7 +33,7 @@ Xbox Cloud
    ↓
 WebRTC input channel
    ↓
-GameStream bridge
+NativeInput
    ↓
 ControllerRumble
    ↓
@@ -96,7 +58,7 @@ Experimental changes must not replace the stable pointer.
 
 ## Android
 
-Android follows the same product boundary with Kotlin + Jetpack Compose on the native side and WebView + Better xCloud for the cloud session.
+Android uses Kotlin + Jetpack Compose on the native side and WebView + Better xCloud for the cloud session.
 
 ## Guiding principles
 

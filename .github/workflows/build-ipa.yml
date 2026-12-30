@@ -143,15 +143,13 @@ jobs:
           # main actor. It has caught four mistakes that a build did not.
           python3 scripts/scan.py
 
-      - name: Check the scripts the page runs
+      - name: Check native playback, Xbox login and reference fixtures
         run: |
           set -euo pipefail
-          # The scripts the app runs in the web page are checked here: each
-          # one must be valid JavaScript, and the three that decide what the
-          # page is told - the session request, the sign-in answer and the
-          # pad - are run against a fake answer. They are taken out of the
-          # Swift source, so what is checked is what the app runs.
           node scripts/tests/run.js
+          swiftc -warnings-as-errors GameStream/Core/WebScripts.swift GameStream/Native/Auth/NativeAuthProtocol.swift \
+            scripts/tests/login_webkit.swift -o "$RUNNER_TEMP/login-webkit"
+          "$RUNNER_TEMP/login-webkit"
 
       - name: Confirm every source file is in the target
         run: |
@@ -173,14 +171,26 @@ jobs:
           echo "All $(find GameStream -name '*.swift' | wc -l | tr -d ' ') Swift files are in the target."
 
       - name: Archive (unsigned)
+        env:
+          ARCVEIL_MICROSOFT_CLIENT_ID: ${{ vars.ARCVEIL_MICROSOFT_CLIENT_ID }}
         run: |
           set -euo pipefail
+          # A public registration enables system sign-in. Web sign-in alone cannot authorize ReadyToConnect.
+          if [[ -n "$ARCVEIL_MICROSOFT_CLIENT_ID" && ! "$ARCVEIL_MICROSOFT_CLIENT_ID" =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]; then
+            echo "::error::Expected a Microsoft public client UUID"
+            exit 1
+          fi
+          if [[ "$ARCVEIL_MICROSOFT_CLIENT_ID" == "00000000-0000-0000-0000-000000000000" ]]; then
+            echo "::error::Microsoft client ID must not be the zero UUID"
+            exit 1
+          fi
           xcodebuild archive \
             -project GameStream.xcodeproj \
             -scheme GameStream \
             -archivePath build/GameStream.xcarchive \
             -destination "generic/platform=iOS" \
             -quiet \
+            ARCVEIL_MICROSOFT_CLIENT_ID="$ARCVEIL_MICROSOFT_CLIENT_ID" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -197,13 +207,17 @@ jobs:
           # entitlements when they re-sign or install.
           APP="build/GameStream.xcarchive/Products/Applications/GameStream.app"
           codesign --remove-signature "$APP" 2>/dev/null || true
-          codesign --sign - --force --deep \
+          # Frameworks must not inherit the app's associated domains.
+          for framework in "$APP"/Frameworks/*.framework; do
+            if [[ -d "$framework" ]]; then codesign --sign - --force "$framework"; fi
+          done
+          codesign --sign - --force \
             --identifier com.arcveil.app \
             --entitlements GameStream/GameStream.entitlements \
             "$APP"
           echo "Embedded entitlements:"
           codesign --display --entitlements - "$APP" | sed -n '1,20p'
-          codesign --verify --verbose "$APP"
+          codesign --verify --verbose --deep --strict "$APP"
 
       - name: Package IPA
         run: |
@@ -228,12 +242,19 @@ jobs:
           import plistlib, sys, zipfile
           archive = zipfile.ZipFile("build/Arcveil-unsigned.ipa")
           names = archive.namelist()
+          for asset in ["Frameworks/WebRTC.framework/WebRTC", "default.metallib", "WebRTC-LICENSE.txt", "iGreenLight-LICENSE.txt"]:
+              if "Payload/GameStream.app/" + asset not in names:
+                  sys.exit(f"Native streaming dependency missing in IPA: {asset}")
+          if any(name.endswith(("BetterXCloud-6.7.13.txt", "BetterXCloud-Play.txt")) for name in names):
+              sys.exit("The native iOS beta must not package a browser player script")
           if not any(name.endswith("Assets.car") for name in names):
               sys.exit("IPA has no asset catalog - the app icon would be blank")
           plist = [n for n in names if n.endswith("GameStream.app/Info.plist")]
           if not plist:
               sys.exit("IPA has no Info.plist")
           info = plistlib.loads(archive.read(plist[0]))
+          if not info.get("ArcveilMicrosoftClientID"):
+              print("::warning::Web login only. This IPA cannot connect when Xbox requests console authorization (ReadyToConnect).")
           print("version", info.get("CFBundleShortVersionString"), "build", info.get("CFBundleVersion"))
           expected = {
               "CFBundleDisplayName": "Arcveil",

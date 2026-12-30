@@ -76,9 +76,6 @@ struct GameDetailView: View {
                         Label("Add to list", systemImage: "folder.badge.plus")
                     }
                     if let url = game.storeURL {
-                        Link(destination: url) {
-                            Label("Open on xbox.com", systemImage: "safari")
-                        }
                         ShareLink(item: url) {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }
@@ -130,7 +127,7 @@ struct GameDetailView: View {
                 Button {
                     stream.play(game)
                 } label: {
-                    Label(reload ? "PLAY NOW" : "Play now", systemImage: "play.fill")
+                    Label(reload ? "PLAY NATIVE" : "Play native", systemImage: "play.fill")
                         .font(reload ? ink.type(23) : .headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)

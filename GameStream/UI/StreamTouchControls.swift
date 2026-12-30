@@ -8,6 +8,8 @@ struct StreamTouchControls: View {
     typealias Group = TouchPadLayout.Group
     let bridge: GamepadBridge
     @Binding var editing: Bool
+    var style = "Classic"
+    var editedStyle = "Classic"
     @AppStorage("pad.size") private var zoom = 1.0
     @AppStorage("pad.opacity") private var opacity = 0.75
     @AppStorage("pad.landscape") private var landscape = Data()
@@ -20,6 +22,7 @@ struct StreamTouchControls: View {
             let wide = size.width >= size.height && size.width >= 480
             let saved = (try? JSONDecoder().decode(TouchPadLayout.Positions.self, from: wide ? landscape : portrait)) ?? [:]
             let pad = TouchPadLayout(size: size, zoom: zoom, positions: saved)
+            let appearance = saved.isEmpty ? style : editedStyle
             ZStack(alignment: .topLeading) {
                 if editing {
                     Color.black.opacity(0.38).contentShape(Rectangle()).onTapGesture {}
@@ -46,7 +49,9 @@ struct StreamTouchControls: View {
                 ForEach(Group.allCases, id: \.self) { group in
                     if let rect = pad.frames[group] {
                         let delta = drag?.group == group ? drag?.delta ?? .zero : .zero
-                        controls(group)
+                        controls(group, appearance: appearance)
+                            .saturation(appearance == "Muted" ? 0.3 : 1)
+                            .contrast(appearance == "High contrast" ? 1.5 : 1)
                             .frame(width: group.size.width, height: group.size.height)
                             .scaleEffect(pad.scale)
                             .frame(width: rect.width, height: rect.height)
@@ -84,7 +89,7 @@ struct StreamTouchControls: View {
         if wide { landscape = data } else { portrait = data }
     }
 
-    @ViewBuilder private func controls(_ group: Group) -> some View {
+    @ViewBuilder private func controls(_ group: Group, appearance: String) -> some View {
         switch group {
         case .leftShoulder:
             HStack(spacing: 6) { key("LT", 6, width: 56); key("LB", 4, width: 56) }
@@ -97,10 +102,10 @@ struct StreamTouchControls: View {
         case .directions: PadCross { bridge.setDirections(x: $0.x, y: $0.y) }
         case .actions:
             ZStack {
-                key("Y", 3, color: .yellow).position(x: 68, y: 23)
-                key("X", 2, color: .cyan).position(x: 23, y: 68)
-                key("B", 1, color: .red).position(x: 113, y: 68)
-                key("A", 0, color: .green).position(x: 68, y: 113)
+                key("Y", 3, color: appearance == "White" ? .white : .yellow).position(x: 68, y: 23)
+                key("X", 2, color: appearance == "White" ? .white : .cyan).position(x: 23, y: 68)
+                key("B", 1, color: appearance == "White" ? .white : .red).position(x: 113, y: 68)
+                key("A", 0, color: appearance == "White" ? .white : .green).position(x: 68, y: 113)
             }
         case .menu:
             HStack(spacing: 12) { key("View", 8); key("Menu", 9) }

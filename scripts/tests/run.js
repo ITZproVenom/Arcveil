@@ -1,11 +1,5 @@
-// Runs the checks on the scripts the app runs in the web page.
-//
-// The scripts are taken out of the Swift source, so what is checked is
-// what the app actually runs. Each script is checked for being valid
-// JavaScript, and the three that decide what the page is told are run
-// against a fake answer: the session request, the sign-in answer and a
-// pad.
-//
+// Exercise the current login scripts and native Swift components.
+// Archived page fixtures test prior behavior outside the app target.
 //   node scripts/tests/run.js
 
 const { execFileSync } = require('child_process');
@@ -90,21 +84,21 @@ for (const [test, script] of suites) {
     }
 }
 
-// 4. The names the app and the page scripts agree on.
+// 4. WebKit stays inside sign-in, including on retry.
 try {
-    const output = run('node', [path.join(root, 'scripts', 'tests', 'names.test.js')]);
+    const output = run('node', [path.join(root, 'scripts', 'tests', 'native_route.test.js')]);
     const lines = output.trim().split('\n');
     const bad = lines.filter((l) => l.startsWith('FAIL'));
     if (bad.length) {
         failed++;
-        console.log('FAIL names.test.js');
+        console.log('FAIL native_route.test.js');
         bad.forEach((l) => console.log('     ' + l));
     } else {
-        console.log('ok   names.test.js (' + lines.length + ' checks)');
+        console.log('ok   native_route.test.js (' + lines.length + ' checks)');
     }
 } catch (e) {
     failed++;
-    console.log('FAIL names.test.js');
+    console.log('FAIL native_route.test.js');
     console.log(String(e.stdout || '') + String(e.stderr || ''));
 }
 
@@ -128,10 +122,10 @@ try {
     console.error('FAIL touch controls', String(e.stderr || e).slice(0, 700));
 }
 
-// Compile and exercise the same Swift route state machine used by WKWebView.
+// Keep historical URL migration behavior under test in the fixture suite.
 try {
     const binary = path.join(outdir, 'legacy-route-checks');
-    run('swiftc', [path.join(root, 'GameStream', 'Core', 'LegacyXboxRoute.swift'),
+    run('swiftc', [path.join(root, 'scripts', 'tests', 'legacy', 'LegacyXboxRoute.swift'),
                    path.join(root, 'scripts', 'tests', 'legacy_route.swift'), '-o', binary]);
     console.log(run(binary, []).trim());
 } catch (e) {
@@ -175,7 +169,7 @@ try {
     const discovery = path.join(outdir, 'discovery-checks');
     run('swiftc', ['-O', path.join(root, 'GameStream', 'Models', 'Game.swift'),
                    path.join(root, 'GameStream', 'Services', 'Discovery.swift'),
-                   path.join(root, 'GameStream', 'Services', 'XboxSearch.swift'),
+                   path.join(root, 'scripts', 'tests', 'legacy', 'XboxSearch.swift'),
                    path.join(root, 'scripts', 'tests', 'discovery_checks.swift'), '-o', discovery]);
     console.log(run(discovery, []).trim());
     const catalog = path.join(outdir, 'market-checks');
@@ -208,6 +202,19 @@ try {
 } catch (e) {
     failed++;
     console.log('FAIL redaction or release swap checks');
+    console.log(String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''));
+}
+try {
+    console.log(run('node', [path.join(root,'scripts','tests','native_controls.test.js')]).trim());
+    const native = path.join(outdir, 'native-player');
+    const files = ['Auth/NativeAuthProtocol', 'Cloud/XboxStreamingAPI', 'Input/NativePadState',
+                   'RTC/NativeRTCProtocol', 'Video/NativeVideoPolicy', 'Menu/NativePreferences'];
+    run('swiftc', [...files.map(f => path.join(root, 'GameStream', 'Native', f + '.swift')),
+                   path.join(root, 'scripts', 'tests', 'native.swift'), '-o', native]);
+    console.log(run(native, []).trim());
+} catch (e) {
+    failed++;
+    console.log('FAIL native player checks');
     console.log(String(e.stdout || '') + String(e.stderr || '') + String(e.message || ''));
 }
 fs.rmSync(outdir, { recursive: true, force: true });

@@ -195,8 +195,6 @@ actor BetterXCloud {
         await log(.info, "reinstalling Better xCloud")
         let idle = await MainActor.run {
             guard !StreamCoordinator.shared.phase.isActive else { return false }
-            XboxWebView.Registry.shared.purgeBetterXCloudStorage()
-            XboxWebView.Registry.shared.release()
             return true
         }
         guard idle else {
